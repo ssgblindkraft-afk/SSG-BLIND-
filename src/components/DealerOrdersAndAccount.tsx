@@ -765,7 +765,9 @@ export function DealerOrdersAndAccount({
           </div>
         </div>
 
-        <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
+        <div className="flex justify-end">
+          <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="bg-white border-2 border-[#CBD5E1] rounded-xl p-5 shadow-sm">

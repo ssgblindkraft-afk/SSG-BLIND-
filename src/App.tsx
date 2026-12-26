@@ -87,6 +87,7 @@ import { DealerOrdersAndAccount } from './components/DealerOrdersAndAccount';
 import { CustomProductConfiguratorModal } from './components/CustomProductConfiguratorModal';
 import { AdminPanel, type AdminSection } from './components/AdminPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { AndroidAppDownloadCard } from './components/AndroidAppDownloadCard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 type DealerView = 'quick-order' | 'catalog' | 'configurator' | 'orders' | 'account';
@@ -1572,15 +1573,15 @@ function PlatformApp() {
         );
       })()}
 
-      <header className="sticky top-0 z-30 bg-[#0F172A]/95 backdrop-blur-md text-white border-b border-slate-800 shadow-sm no-print">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-6">
+      <header className="sticky top-0 z-30 bg-[#0F172A]/95 backdrop-blur-md text-white border-b border-slate-800 shadow-sm no-print pt-[env(safe-area-inset-top,0px)]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-14 sm:min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-6">
           <button
             type="button"
             onClick={() => {
               if (workspaceRole === 'admin') setAdminSection('orders');
               else setDealerView('quick-order');
             }}
-            className="inline-flex items-center gap-2 sm:gap-2.5 text-[13px] sm:text-base lg:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 sm:gap-2.5 text-[13px] sm:text-base lg:text-lg font-bold tracking-tight text-white min-w-0 cursor-pointer"
           >
             <img
               src={COMPANY_LOGO_URL}
@@ -1588,7 +1589,7 @@ function PlatformApp() {
               referrerPolicy="no-referrer"
               className="h-7 w-7 sm:h-9 sm:w-9 rounded-lg bg-white object-contain p-0.5 border border-white/20 shrink-0"
             />
-            <span>{t.brandName}</span>
+            <span className="truncate">{t.brandName}</span>
           </button>
 
           {workspaceRole === 'admin' && isAdmin ? (
@@ -1648,8 +1649,10 @@ function PlatformApp() {
             </nav>
           )}
 
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <PWAInstallButton />
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 ml-auto">
+            <div className="hidden sm:inline-flex">
+              <PWAInstallButton />
+            </div>
             <LanguageSwitcher darkSurface />
             {workspaceRole === 'dealer' && activeDealer ? (
               <button
@@ -1663,7 +1666,7 @@ function PlatformApp() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium text-white bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.signOut}</span>
@@ -1776,6 +1779,15 @@ function PlatformApp() {
                     <span className="hidden sm:inline">{t.ordRefresh}</span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-700 hover:text-red-800 bg-red-50 hover:bg-red-100 border-2 border-red-200 cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                    <span>{t.signOut}</span>
+                  </button>
+
                   <div className="inline-flex items-center gap-1 p-1 bg-slate-200 border-2 border-slate-300 rounded-lg shrink-0">
                     <button
                       type="button"
@@ -1815,6 +1827,8 @@ function PlatformApp() {
                   <span>{t.signOut}</span>
                 </button>
               )}
+
+              <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
             </div>
           </div>
 
@@ -2060,7 +2074,7 @@ function PlatformApp() {
       </main>
 
       <footer className="relative z-10 bg-white/90 backdrop-blur-md border-t border-[#E2E5E9]/90 mt-16 no-print">
-        <div className="max-w-7xl mx-auto px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#475569]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#475569]">
           <div className="flex items-center gap-2.5">
             <img
               src={COMPANY_LOGO_URL}
@@ -2070,7 +2084,10 @@ function PlatformApp() {
             />
             <span className="font-semibold text-[#0F172A]">{t.footerLeft}</span>
           </div>
-          <span className="font-mono text-[#334155]">SSG Window Blinds · {t.footerRight}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
+            <span className="font-mono text-[#334155]">SSG Window Blinds · {t.footerRight}</span>
+          </div>
         </div>
       </footer>
 

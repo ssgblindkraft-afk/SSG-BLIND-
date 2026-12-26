@@ -6307,7 +6307,7 @@ async function startServer() {
     return {
       apkUrl: rawApkUrl || resolvedSourceUrl,
       downloadUrl: resolvedSourceUrl ? '/api/public/android-app/download' : '',
-      versionLabel: cleanStr(saved?.versionLabel, 40) || 'v1.0',
+      versionLabel: cleanStr(saved?.versionLabel, 40) || 'v1.5',
       notes: cleanStr(saved?.notes, 240),
       hasUploadedApk,
       uploadedFileSizeBytes,

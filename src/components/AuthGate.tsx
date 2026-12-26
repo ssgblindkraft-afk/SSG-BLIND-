@@ -1118,7 +1118,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
   }
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden overflow-y-auto bg-[#0F141B] flex flex-col justify-between p-3 sm:p-6">
+    <div className="relative min-h-screen w-full overflow-x-hidden overflow-y-auto bg-[#0F141B] flex flex-col justify-between px-3 pb-4 pt-[calc(env(safe-area-inset-top,0px)+14px)] sm:p-6">
       {/* Background Room Image */}
       <img
         src={AUTH_HERO_BACKDROP || HERO_BANNER_URL}
@@ -1894,8 +1894,8 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
               )}
             </>
           )}
-          <div className="flex justify-center pt-3 mt-2 empty:hidden">
-            <AndroidAppDownloadCard variant="badge" />
+          <div className="pt-4 mt-3 border-t border-slate-200/80 empty:hidden">
+            <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="banner" />
           </div>
         </div>
       </div>

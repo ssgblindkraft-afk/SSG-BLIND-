@@ -612,7 +612,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-B7xcKXSq.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-CGO_E2zj.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -21974,7 +21974,7 @@ _setExternalJSProvider({
 });
 registerAuth("Browser");
 // node_modules/@capgo/capacitor-social-login/dist/esm/index.js
-var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-B7JZsrzo.js").then((m) => new m.SocialLoginWeb()), []) });
+var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-B5G2DEWj.js").then((m) => new m.SocialLoginWeb()), []) });
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -59087,7 +59087,7 @@ function usePWAInstall() {
 // src/utils/androidAppDistribution.ts
 var LIVE_PUBLIC_APP_URL = "https://ais-pre-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app";
 var DEFAULT_ANDROID_APK_URL = "https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk";
-var DEFAULT_ANDROID_APK_VERSION = "v1.2";
+var DEFAULT_ANDROID_APK_VERSION = "v1.5";
 function isAndroidBrowser() {
 	if (typeof window === "undefined" || typeof navigator === "undefined") return false;
 	if (Capacitor.isNativePlatform() || window.location.protocol === "capacitor:") return false;
@@ -59183,7 +59183,7 @@ function useAndroidAppDistribution() {
 			setInfo({
 				apkUrl: chosenUrl || "https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk",
 				downloadUrl: resolvedHref,
-				versionLabel: chosenVersion || "v1.2",
+				versionLabel: chosenVersion || "v1.5",
 				notes: chosenNotes,
 				hasUploadedApk: Boolean(srvResult?.hasUploadedApk),
 				uploadedFileSizeBytes: Number(srvResult?.uploadedFileSizeBytes || 0),
@@ -59332,34 +59332,63 @@ function AndroidAppDownloadCard({ showAlwaysWhenApkAvailable = false, variant = 
 	const { lang } = useI18n();
 	if (Capacitor.isNativePlatform()) return null;
 	const shouldShowApk = hasApk && downloadUrl && (isAndroid || showAlwaysWhenApkAvailable);
-	const label = lang === "gu" ? "Android એપ" : "Android App";
+	const label = lang === "gu" ? "Android એપ (.apk)" : "Android App (.apk)";
 	const installLabel = lang === "gu" ? "એપ ઇન્સ્ટોલ" : "Get App";
 	const ariaTitle = lang === "gu" ? `SSG Window Blinds ${label} ${info.versionLabel || ""}`.trim() : `Download SSG Window Blinds ${label} ${info.versionLabel || ""}`.trim();
 	if (shouldShowApk) {
-		if (variant === "inline") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-			className: "flex items-center justify-end",
-			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
-				href: downloadUrl,
-				download: "SSG-BLINDS.apk",
-				title: ariaTitle,
-				"aria-label": ariaTitle,
-				className: "group inline-flex items-center gap-2 rounded-full bg-[#0F172A] hover:bg-[#1E293B] text-white pl-2.5 pr-3 py-1.5 shadow-sm ring-1 ring-slate-900/10 transition-all duration-150 cursor-pointer no-print",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-emerald-400",
-						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark, { className: "h-3.5 w-3.5" })
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "text-[11px] font-semibold tracking-wide whitespace-nowrap",
-						children: label
-					}),
-					info.versionLabel && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "text-[10px] font-mono text-slate-400 hidden sm:inline",
-						children: info.versionLabel
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3.5 w-3.5 text-slate-300 group-hover:text-white group-hover:translate-y-0.5 transition-all shrink-0" })
-				]
-			})
+		if (variant === "banner") return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+			href: downloadUrl,
+			download: "SSG-BLINDS.apk",
+			title: ariaTitle,
+			"aria-label": ariaTitle,
+			className: "group w-full flex items-center justify-between gap-3 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-white px-3.5 py-2.5 border border-slate-700/80 shadow-md transition-all duration-150 cursor-pointer no-print",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "flex items-center gap-2.5 min-w-0",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+					className: "flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-400 shrink-0",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark, { className: "h-4 w-4" })
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "min-w-0 text-left",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-1.5 flex-wrap",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "text-xs font-bold text-white",
+							children: lang === "gu" ? "SSG Android એપ ડાઉનલોડ કરો" : "Download SSG Android App"
+						}), info.versionLabel && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-white/10 text-emerald-300",
+							children: info.versionLabel
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "text-[11px] text-slate-300 block truncate",
+						children: lang === "gu" ? "ફોન માટે ડાયરેક્ટ .apk ઇન્સ્ટોલર (૧ ક્લિક ડાઉનલોડ)" : "1-click .apk download for Android phones"
+					})]
+				})]
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+				className: "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-extrabold shrink-0 group-hover:bg-emerald-400 transition-colors",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3.5 w-3.5 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: ".APK" })]
+			})]
+		});
+		if (variant === "inline") return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+			href: downloadUrl,
+			download: "SSG-BLINDS.apk",
+			title: ariaTitle,
+			"aria-label": ariaTitle,
+			className: "group inline-flex items-center gap-2 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white px-2.5 py-1.5 shadow-sm ring-1 ring-slate-900/15 transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 no-print",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+					className: "flex h-5 w-5 items-center justify-center rounded-md bg-white/10 text-emerald-400 shrink-0",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark, { className: "h-3.5 w-3.5" })
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+					className: "text-xs font-bold tracking-wide whitespace-nowrap",
+					children: label
+				}),
+				info.versionLabel && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+					className: "text-[10px] font-mono text-emerald-300 hidden sm:inline",
+					children: info.versionLabel
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3.5 w-3.5 text-slate-300 group-hover:text-white group-hover:translate-y-0.5 transition-all shrink-0" })
+			]
 		});
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
 			href: downloadUrl,
@@ -60145,7 +60174,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 		}
 	}
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "relative min-h-screen w-full overflow-x-hidden overflow-y-auto bg-[#0F141B] flex flex-col justify-between p-3 sm:p-6",
+		className: "relative min-h-screen w-full overflow-x-hidden overflow-y-auto bg-[#0F141B] flex flex-col justify-between px-3 pb-4 pt-[calc(env(safe-area-inset-top,0px)+14px)] sm:p-6",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
 				src: AUTH_HERO_BACKDROP,
@@ -60901,8 +60930,11 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 							]
 						})
 					] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "flex justify-center pt-3 mt-2 empty:hidden",
-						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidAppDownloadCard, { variant: "badge" })
+						className: "pt-4 mt-3 border-t border-slate-200/80 empty:hidden",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidAppDownloadCard, {
+							showAlwaysWhenApkAvailable: true,
+							variant: "banner"
+						})
 					})]
 				})]
 			}),
@@ -124810,9 +124842,12 @@ function DealerOrdersAndAccount({ dealer, token, activeTab, isAdmin = false, tra
 					})
 				]
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidAppDownloadCard, {
-				showAlwaysWhenApkAvailable: true,
-				variant: "inline"
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "flex justify-end",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidAppDownloadCard, {
+					showAlwaysWhenApkAvailable: true,
+					variant: "inline"
+				})
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "grid grid-cols-1 sm:grid-cols-2 gap-4",
@@ -170677,7 +170712,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-C4mKAU7x.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-wRm5FFod.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -171844,7 +171879,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-Aww20cXq.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-C0rZLlO5.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -176493,7 +176528,7 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 			const fsApkUrl = (fsApk?.apkUrl || "").trim();
 			const chosenUrl = srvApk?.hasUploadedApk && srvApkUrl ? srvApkUrl : fsApkUrl || srvApkUrl || "https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk";
 			setApkUrlDraft(chosenUrl);
-			setApkVersionDraft((fsApk?.versionLabel || srvApk?.versionLabel || "v1.2").trim());
+			setApkVersionDraft((fsApk?.versionLabel || srvApk?.versionLabel || "v1.5").trim());
 			setApkNotesDraft((fsApk?.notes || srvApk?.notes || "").trim());
 			setHasUploadedApk(Boolean(srvApk?.hasUploadedApk));
 			setUploadedApkBytes(Number(srvApk?.uploadedFileSizeBytes || 0));
@@ -177536,86 +177571,82 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 						className: "grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-white border border-[#E2E6ED] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-xs font-medium text-[#475569] block mb-1.5",
-										children: t.admKpiSubmitted
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums",
-										children: kpis.submitted
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[11px] text-[#64748B] block mt-1",
-										children: "Awaiting review"
-									})
-								] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "p-2.5 rounded-lg bg-[#EFF6FF] text-[#2563EB] shrink-0",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BellRing, { className: "w-4 h-4" })
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-white border border-[#E2E6ED] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-xs font-medium text-[#475569] block mb-1.5",
-										children: t.admKpiManufacturing
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums",
-										children: kpis.inProd
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[11px] text-[#64748B] block mt-1",
-										children: "In production & QC"
-									})
-								] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "p-2.5 rounded-lg bg-[#FFFBEB] text-[#D97706] shrink-0",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Layers, { className: "w-4 h-4" })
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-white border border-[#E2E6ED] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-xs font-medium text-[#475569] block mb-1.5",
-										children: t.admKpiDispatches
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums",
-										children: kpis.dispatched
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[11px] text-[#64748B] block mt-1",
-										children: "In transit to dealers"
-									})
-								] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "p-2.5 rounded-lg bg-[#ECFDF5] text-[#15803D] shrink-0",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PackageCheck, { className: "w-4 h-4" })
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-white border border-[#E2E6ED] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3",
+								className: "bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "min-w-0",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-xs font-medium text-[#475569] block mb-1.5",
-											children: t.admKpiPipeline
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-xl sm:text-2xl lg:text-[26px] font-mono font-bold text-[#0F172A] tabular-nums block truncate",
-											children: formatCurrency(kpis.pipeline)
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[11px] text-[#64748B] block mt-1",
-											children: "Active order value"
-										})
-									]
+									className: "flex items-start justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-xs font-medium text-[#475569] leading-snug",
+										children: t.admKpiSubmitted
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "p-2 rounded-lg bg-[#EFF6FF] text-[#2563EB] shrink-0",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BellRing, { className: "w-4 h-4" })
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight",
+									children: kpis.submitted
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "p-2.5 rounded-lg bg-[#F1F5F9] text-[#0F172A] shrink-0",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IndianRupee, { className: "w-4 h-4" })
+									className: "text-[11px] text-[#64748B] block mt-1",
+									children: "Awaiting review"
+								})] })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-xs font-medium text-[#475569] leading-snug",
+										children: t.admKpiManufacturing
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "p-2 rounded-lg bg-[#FFFBEB] text-[#D97706] shrink-0",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Layers, { className: "w-4 h-4" })
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight",
+									children: kpis.inProd
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[11px] text-[#64748B] block mt-1",
+									children: "In production & QC"
+								})] })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-xs font-medium text-[#475569] leading-snug",
+										children: t.admKpiDispatches
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "p-2 rounded-lg bg-[#ECFDF5] text-[#15803D] shrink-0",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PackageCheck, { className: "w-4 h-4" })
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight",
+									children: kpis.dispatched
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[11px] text-[#64748B] block mt-1",
+									children: "In transit to dealers"
+								})] })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-xs font-medium text-[#475569] leading-snug",
+										children: t.admKpiPipeline
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "p-2 rounded-lg bg-[#F1F5F9] text-[#0F172A] shrink-0",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IndianRupee, { className: "w-4 h-4" })
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `${formatCurrency(kpis.pipeline).length > 11 ? "text-sm sm:text-lg lg:text-2xl" : "text-[15px] min-[400px]:text-base sm:text-xl lg:text-2xl"} font-mono font-bold text-[#0F172A] tabular-nums block leading-tight break-words`,
+										children: formatCurrency(kpis.pipeline)
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[11px] text-[#64748B] block mt-1",
+										children: "Active order value"
+									})]
 								})]
 							})
 						]
@@ -182232,9 +182263,9 @@ function PlatformApp() {
 				});
 			})(),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("header", {
-				className: "sticky top-0 z-30 bg-[#0F172A]/95 backdrop-blur-md text-white border-b border-slate-800 shadow-sm no-print",
+				className: "sticky top-0 z-30 bg-[#0F172A]/95 backdrop-blur-md text-white border-b border-slate-800 shadow-sm no-print pt-[env(safe-area-inset-top,0px)]",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-6",
+					className: "max-w-7xl mx-auto px-3 sm:px-6 min-h-14 sm:min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-6",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
@@ -182242,13 +182273,16 @@ function PlatformApp() {
 								if (workspaceRole === "admin") setAdminSection("orders");
 								else setDealerView("quick-order");
 							},
-							className: "inline-flex items-center gap-2 sm:gap-2.5 text-[13px] sm:text-base lg:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer",
+							className: "inline-flex items-center gap-2 sm:gap-2.5 text-[13px] sm:text-base lg:text-lg font-bold tracking-tight text-white min-w-0 cursor-pointer",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
 								src: COMPANY_LOGO_URL,
 								alt: "SSG Window Blinds Logo",
 								referrerPolicy: "no-referrer",
 								className: "h-7 w-7 sm:h-9 sm:w-9 rounded-lg bg-white object-contain p-0.5 border border-white/20 shrink-0"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.brandName })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "truncate",
+								children: t.brandName
+							})]
 						}),
 						workspaceRole === "admin" && isAdmin ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("nav", {
 							"aria-label": "Admin sections",
@@ -182292,9 +182326,12 @@ function PlatformApp() {
 							})
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1.5 sm:gap-3 shrink-0",
+							className: "flex items-center gap-1.5 sm:gap-3 shrink-0 ml-auto",
 							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PWAInstallButton, {}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "hidden sm:inline-flex",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PWAInstallButton, {})
+								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LanguageSwitcher, { darkSurface: true }),
 								workspaceRole === "dealer" && activeDealer ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
@@ -182304,7 +182341,7 @@ function PlatformApp() {
 								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
 									onClick: handleLogout,
-									className: "inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium text-white bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer",
+									className: "hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogOut, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.signOut })]
 								})
 							]
@@ -182372,58 +182409,71 @@ function PlatformApp() {
 							]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex flex-wrap items-center gap-2",
-							children: [isAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: handleToggleSound,
-									title: soundEnabled ? "Mute new-order ringtone" : "Enable new-order ringtone",
-									className: `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm ${soundEnabled ? "bg-blue-100 text-blue-900 border-blue-400 hover:bg-blue-200" : "bg-slate-100 text-slate-900 border-slate-300 hover:bg-slate-200"}`,
-									children: [soundEnabled ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Volume2, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VolumeX, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: soundEnabled ? "Ring: ON" : "Ring: Muted" })]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: handleTestRing,
-									title: "Test order alert sound on this device",
-									className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BellRing, { className: "w-4 h-4 text-amber-600 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Test Ring" })]
-								}),
-								browserNotifPermission === "default" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: handleEnableBrowserPopups,
-									className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-100 text-amber-950 border-2 border-amber-300 hover:bg-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bell, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enable Alerts" })]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									disabled: adminSyncBusy,
-									onClick: () => void handleManualRefreshAll(),
-									title: "Sync latest orders now",
-									className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-100 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 shrink-0 stroke-[2.5] ${adminSyncBusy ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "hidden sm:inline",
-										children: t.ordRefresh
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "inline-flex items-center gap-1 p-1 bg-slate-200 border-2 border-slate-300 rounded-lg shrink-0",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							children: [
+								isAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
-										onClick: () => setWorkspaceRole("admin"),
-										className: `inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${workspaceRole === "admin" ? "bg-slate-900 text-white shadow" : "text-slate-800 hover:text-slate-950 hover:bg-slate-100"}`,
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.adminPanel })]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										onClick: handleToggleSound,
+										title: soundEnabled ? "Mute new-order ringtone" : "Enable new-order ringtone",
+										className: `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm ${soundEnabled ? "bg-blue-100 text-blue-900 border-blue-400 hover:bg-blue-200" : "bg-slate-100 text-slate-900 border-slate-300 hover:bg-slate-200"}`,
+										children: [soundEnabled ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Volume2, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VolumeX, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: soundEnabled ? "Ring: ON" : "Ring: Muted" })]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
-										onClick: () => setWorkspaceRole("dealer"),
-										className: `inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${workspaceRole === "dealer" ? "bg-blue-600 text-white shadow" : "text-slate-800 hover:text-slate-950 hover:bg-slate-100"}`,
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.dealerPortal })]
-									})]
+										onClick: handleTestRing,
+										title: "Test order alert sound on this device",
+										className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BellRing, { className: "w-4 h-4 text-amber-600 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Test Ring" })]
+									}),
+									browserNotifPermission === "default" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: handleEnableBrowserPopups,
+										className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-100 text-amber-950 border-2 border-amber-300 hover:bg-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bell, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enable Alerts" })]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										disabled: adminSyncBusy,
+										onClick: () => void handleManualRefreshAll(),
+										title: "Sync latest orders now",
+										className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-100 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 shrink-0 stroke-[2.5] ${adminSyncBusy ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "hidden sm:inline",
+											children: t.ordRefresh
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: handleLogout,
+										className: "sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-700 hover:text-red-800 bg-red-50 hover:bg-red-100 border-2 border-red-200 cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogOut, { className: "w-3.5 h-3.5 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.signOut })]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "inline-flex items-center gap-1 p-1 bg-slate-200 border-2 border-slate-300 rounded-lg shrink-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => setWorkspaceRole("admin"),
+											className: `inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${workspaceRole === "admin" ? "bg-slate-900 text-white shadow" : "text-slate-800 hover:text-slate-950 hover:bg-slate-100"}`,
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.adminPanel })]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => setWorkspaceRole("dealer"),
+											className: `inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${workspaceRole === "dealer" ? "bg-blue-600 text-white shadow" : "text-slate-800 hover:text-slate-950 hover:bg-slate-100"}`,
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.dealerPortal })]
+										})]
+									})
+								] }),
+								workspaceRole === "dealer" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleLogout,
+									className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-900 hover:text-red-700 bg-white hover:bg-red-50 border-2 border-slate-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogOut, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.signOut })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidAppDownloadCard, {
+									showAlwaysWhenApkAvailable: true,
+									variant: "inline"
 								})
-							] }), workspaceRole === "dealer" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: handleLogout,
-								className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-900 hover:text-red-700 bg-white hover:bg-red-50 border-2 border-slate-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0 shadow-sm",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogOut, { className: "w-4 h-4 shrink-0 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.signOut })]
-							})]
+							]
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 						className: "lg:hidden pt-1 border-t border-[#F1F5F9]",
@@ -182651,7 +182701,7 @@ function PlatformApp() {
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("footer", {
 				className: "relative z-10 bg-white/90 backdrop-blur-md border-t border-[#E2E5E9]/90 mt-16 no-print",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "max-w-7xl mx-auto px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#475569]",
+					className: "max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#475569]",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center gap-2.5",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
@@ -182663,9 +182713,15 @@ function PlatformApp() {
 							className: "font-semibold text-[#0F172A]",
 							children: t.footerLeft
 						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-						className: "font-mono text-[#334155]",
-						children: ["SSG Window Blinds · ", t.footerRight]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex flex-wrap items-center gap-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidAppDownloadCard, {
+							showAlwaysWhenApkAvailable: true,
+							variant: "inline"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "font-mono text-[#334155]",
+							children: ["SSG Window Blinds · ", t.footerRight]
+						})]
 					})]
 				})
 			}),
@@ -182703,6 +182759,7 @@ function App() {
 }
 // src/main.tsx
 if (Capacitor.isNativePlatform()) {
+	StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
 	StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
 	StatusBar.setBackgroundColor({ color: "#0F172A" }).catch(() => {});
 	SplashScreen.hide().catch(() => {});

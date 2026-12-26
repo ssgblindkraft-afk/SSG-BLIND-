@@ -1734,72 +1734,86 @@ export function AdminPanel({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-[#E2E6ED] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3">
-          <div>
-            <span className="text-xs font-medium text-[#475569] block mb-1.5">
+        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-medium text-[#475569] leading-snug">
               {t.admKpiSubmitted}
             </span>
-            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums">
+            <span className="p-2 rounded-lg bg-[#EFF6FF] text-[#2563EB] shrink-0">
+              <BellRing className="w-4 h-4" />
+            </span>
+          </div>
+          <div>
+            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight">
               {kpis.submitted}
             </span>
             <span className="text-[11px] text-[#64748B] block mt-1">
               Awaiting review
             </span>
           </div>
-          <span className="p-2.5 rounded-lg bg-[#EFF6FF] text-[#2563EB] shrink-0">
-            <BellRing className="w-4 h-4" />
-          </span>
         </div>
 
-        <div className="bg-white border border-[#E2E6ED] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3">
-          <div>
-            <span className="text-xs font-medium text-[#475569] block mb-1.5">
+        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-medium text-[#475569] leading-snug">
               {t.admKpiManufacturing}
             </span>
-            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums">
+            <span className="p-2 rounded-lg bg-[#FFFBEB] text-[#D97706] shrink-0">
+              <Layers className="w-4 h-4" />
+            </span>
+          </div>
+          <div>
+            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight">
               {kpis.inProd}
             </span>
             <span className="text-[11px] text-[#64748B] block mt-1">
               In production &amp; QC
             </span>
           </div>
-          <span className="p-2.5 rounded-lg bg-[#FFFBEB] text-[#D97706] shrink-0">
-            <Layers className="w-4 h-4" />
-          </span>
         </div>
 
-        <div className="bg-white border border-[#E2E6ED] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3">
-          <div>
-            <span className="text-xs font-medium text-[#475569] block mb-1.5">
+        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-medium text-[#475569] leading-snug">
               {t.admKpiDispatches}
             </span>
-            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums">
+            <span className="p-2 rounded-lg bg-[#ECFDF5] text-[#15803D] shrink-0">
+              <PackageCheck className="w-4 h-4" />
+            </span>
+          </div>
+          <div>
+            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight">
               {kpis.dispatched}
             </span>
             <span className="text-[11px] text-[#64748B] block mt-1">
               In transit to dealers
             </span>
           </div>
-          <span className="p-2.5 rounded-lg bg-[#ECFDF5] text-[#15803D] shrink-0">
-            <PackageCheck className="w-4 h-4" />
-          </span>
         </div>
 
-        <div className="bg-white border border-[#E2E6ED] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <span className="text-xs font-medium text-[#475569] block mb-1.5">
+        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-medium text-[#475569] leading-snug">
               {t.admKpiPipeline}
             </span>
-            <span className="text-xl sm:text-2xl lg:text-[26px] font-mono font-bold text-[#0F172A] tabular-nums block truncate">
+            <span className="p-2 rounded-lg bg-[#F1F5F9] text-[#0F172A] shrink-0">
+              <IndianRupee className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="min-w-0">
+            <span
+              className={`${
+                formatCurrency(kpis.pipeline).length > 11
+                  ? 'text-sm sm:text-lg lg:text-2xl'
+                  : 'text-[15px] min-[400px]:text-base sm:text-xl lg:text-2xl'
+              } font-mono font-bold text-[#0F172A] tabular-nums block leading-tight break-words`}
+            >
               {formatCurrency(kpis.pipeline)}
             </span>
             <span className="text-[11px] text-[#64748B] block mt-1">
               Active order value
             </span>
           </div>
-          <span className="p-2.5 rounded-lg bg-[#F1F5F9] text-[#0F172A] shrink-0">
-            <IndianRupee className="w-4 h-4" />
-          </span>
         </div>
       </div>
 
