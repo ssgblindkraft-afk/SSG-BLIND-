@@ -1,0 +1,1144 @@
+{
+  "entities": {
+    "Dealer": {
+      "title": "Dealer",
+      "description": "Registered wholesale window blind dealer account with trade terms, discount percentage, GST details, and approval status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dealerCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "contactName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "authorizedPhones": {
+          "type": "array",
+          "description": "Bounded list of up to 25 authorized team phone entries."
+        },
+        "authorizedEmails": {
+          "type": "array",
+          "description": "Bounded list of up to 25 authorized team email entries."
+        },
+        "tradeLicenseId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "shippingAddress": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "savedAddresses": {
+          "type": "array",
+          "description": "Bounded list of up to 15 saved delivery/site addresses."
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["approved", "review", "suspended"]
+        },
+        "paymentTerms": {
+          "type": "string",
+          "enum": ["Prepaid", "Net-60"]
+        },
+        "creditLimit": {
+          "type": "number"
+        },
+        "committedBalance": {
+          "type": "number"
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["Trade Standard", "Trade Preferred", "Commercial Partner"]
+        },
+        "discountPercent": {
+          "type": "number"
+        },
+        "gstSlab": {
+          "type": "string",
+          "enum": ["auto", "5", "9", "18"]
+        },
+        "defaultCourierCharge": {
+          "type": "number"
+        },
+        "approvedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "approvedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "dealerCode",
+        "companyName",
+        "contactName",
+        "email",
+        "phone",
+        "authorizedPhones",
+        "authorizedEmails",
+        "tradeLicenseId",
+        "shippingAddress",
+        "accountStatus",
+        "paymentTerms",
+        "creditLimit",
+        "committedBalance",
+        "tier",
+        "discountPercent",
+        "approvedAt",
+        "approvedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DealerInvite": {
+      "title": "DealerInvite",
+      "description": "Admin-created pre-approved customer invite bound by verified email address.",
+      "type": "object",
+      "properties": {
+        "dealerCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "contactName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "tradeLicenseId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "shippingAddress": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["approved", "review", "suspended"]
+        },
+        "paymentTerms": {
+          "type": "string",
+          "enum": ["Prepaid", "Net-60"]
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["Trade Standard", "Trade Preferred", "Commercial Partner"]
+        },
+        "discountPercent": {
+          "type": "number"
+        },
+        "gstSlab": {
+          "type": "string",
+          "enum": ["auto", "5", "9", "18"]
+        },
+        "defaultCourierCharge": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "dealerCode",
+        "companyName",
+        "contactName",
+        "email",
+        "phone",
+        "tradeLicenseId",
+        "shippingAddress",
+        "accountStatus",
+        "paymentTerms",
+        "tier",
+        "discountPercent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized manufacturing administrator registry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "role": {
+          "type": "string",
+          "enum": ["operations_admin", "super_admin"]
+        }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "AdminEmail": {
+      "title": "AdminEmail",
+      "description": "Dynamic administrator Google email allowlist entry managed by Main Admin.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "label": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "source": {
+          "type": "string",
+          "enum": ["bootstrap", "panel"]
+        },
+        "addedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "label", "source", "addedAt", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Wholesale custom blind purchase order with GST, weight, and dispatch tracking.",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "dealerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dealerCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "dealerCompany": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dealerEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "poNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "projectRef": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "requestedDeliveryDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "paymentTerms": {
+          "type": "string",
+          "enum": ["Prepaid", "Net-60"]
+        },
+        "paymentDeferred": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "in_production",
+            "quality_check",
+            "dispatched",
+            "delivered",
+            "cancelled"
+          ]
+        },
+        "itemCount": {
+          "type": "number"
+        },
+        "totalUnits": {
+          "type": "number"
+        },
+        "totalSqFt": {
+          "type": "number"
+        },
+        "shadeSummary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "wholesaleTotal": {
+          "type": "number"
+        },
+        "gstSlab": {
+          "type": "string",
+          "enum": ["auto", "5", "9", "18"]
+        },
+        "requestedAdditionalDiscountPercent": {
+          "type": "number"
+        },
+        "requestedAdditionalDiscountNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "additionalDiscountPercent": {
+          "type": "number"
+        },
+        "additionalDiscountAmount": {
+          "type": "number"
+        },
+        "quoteStatus": {
+          "type": "string",
+          "enum": ["none", "pending_customer", "accepted", "rejected"]
+        },
+        "quoteAdditionalDiscountPercent": {
+          "type": "number"
+        },
+        "quoteMessage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "quoteSentAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "quoteRespondedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "hasAttachmentPhoto": {
+          "type": "boolean"
+        },
+        "attachmentStatus": {
+          "type": "string",
+          "enum": ["none", "pending", "confirmed", "unclear"]
+        },
+        "attachmentAdminNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "revisionNumber": {
+          "type": "number"
+        },
+        "revisedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "gst5Taxable": {
+          "type": "number"
+        },
+        "gst5Amount": {
+          "type": "number"
+        },
+        "gst9Taxable": {
+          "type": "number"
+        },
+        "gst9Amount": {
+          "type": "number"
+        },
+        "gst18Taxable": {
+          "type": "number"
+        },
+        "gst18Amount": {
+          "type": "number"
+        },
+        "gstTotal": {
+          "type": "number"
+        },
+        "grandTotal": {
+          "type": "number"
+        },
+        "totalWeightKg": {
+          "type": "number"
+        },
+        "chargeableWeightKg": {
+          "type": "number"
+        },
+        "transportCharge": {
+          "type": "number"
+        },
+        "manualCourierCharge": {
+          "type": "number"
+        },
+        "summaryPreview": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "shippingAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "dispatchCarrier": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "trackingNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "estimatedDispatchDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "crateCount": {
+          "type": "number"
+        },
+        "hasDispatchPhoto": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "dealerId",
+        "dealerCode",
+        "dealerCompany",
+        "dealerEmail",
+        "poNumber",
+        "projectRef",
+        "requestedDeliveryDate",
+        "paymentTerms",
+        "paymentDeferred",
+        "status",
+        "itemCount",
+        "totalUnits",
+        "totalSqFt",
+        "shadeSummary",
+        "wholesaleTotal",
+        "gst5Taxable",
+        "gst5Amount",
+        "gst18Taxable",
+        "gst18Amount",
+        "gstTotal",
+        "grandTotal",
+        "totalWeightKg",
+        "chargeableWeightKg",
+        "transportCharge",
+        "summaryPreview",
+        "shippingAddress",
+        "notes",
+        "dispatchCarrier",
+        "trackingNumber",
+        "estimatedDispatchDate",
+        "crateCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Custom-configured window blind line item belonging to an order.",
+      "type": "object",
+      "properties": {
+        "dealerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomTag": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "shadeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "materialName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "materialCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "swatchHex": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "unitSystem": {
+          "type": "string",
+          "enum": ["in", "cm"]
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "widthInches": {
+          "type": "number"
+        },
+        "heightInches": {
+          "type": "number"
+        },
+        "areaSqFt": {
+          "type": "number"
+        },
+        "withPelmet": {
+          "type": "boolean"
+        },
+        "pelmetType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "mountType": {
+          "type": "string",
+          "enum": ["Inside Mount", "Outside Mount"]
+        },
+        "controlSide": {
+          "type": "string",
+          "enum": ["Left", "Right", "Motorized"]
+        },
+        "mechanismSide": {
+          "type": "string",
+          "enum": ["Left", "Right"]
+        },
+        "calculatedMoq": {
+          "type": "number"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "rrpUnitPrice": {
+          "type": "number"
+        },
+        "discountPercent": {
+          "type": "number"
+        },
+        "unitWholesalePrice": {
+          "type": "number"
+        },
+        "lineTotal": {
+          "type": "number"
+        },
+        "blindGstRate": {
+          "type": "number"
+        },
+        "blindGstAmount": {
+          "type": "number"
+        },
+        "motorUnitPrice": {
+          "type": "number"
+        },
+        "motorGstAmount": {
+          "type": "number"
+        },
+        "gstAmount": {
+          "type": "number"
+        },
+        "lineTotalWithGst": {
+          "type": "number"
+        },
+        "unitWeightGrams": {
+          "type": "number"
+        },
+        "lineWeightKg": {
+          "type": "number"
+        },
+        "splitParts": {
+          "type": "number"
+        },
+        "windowQuantity": {
+          "type": "number"
+        },
+        "windowWidth": {
+          "type": "number"
+        },
+        "windowWidthInches": {
+          "type": "number"
+        },
+        "remoteType": {
+          "type": "string",
+          "enum": ["none", "single", "dual", "multi"]
+        },
+        "customSpecsText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400
+        },
+        "customDesignLink": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "dealerId",
+        "roomTag",
+        "shadeType",
+        "productId",
+        "productName",
+        "materialName",
+        "materialCode",
+        "swatchHex",
+        "unitSystem",
+        "width",
+        "height",
+        "widthInches",
+        "heightInches",
+        "areaSqFt",
+        "withPelmet",
+        "pelmetType",
+        "mountType",
+        "controlSide",
+        "mechanismSide",
+        "calculatedMoq",
+        "quantity",
+        "rrpUnitPrice",
+        "discountPercent",
+        "unitWholesalePrice",
+        "lineTotal",
+        "blindGstRate",
+        "blindGstAmount",
+        "motorUnitPrice",
+        "motorGstAmount",
+        "gstAmount",
+        "lineTotalWithGst",
+        "unitWeightGrams",
+        "lineWeightKg",
+        "splitParts",
+        "windowQuantity",
+        "windowWidth",
+        "windowWidthInches",
+        "remoteType",
+        "createdAt"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Client order status and dispatch update pushed by Administration.",
+      "type": "object",
+      "properties": {
+        "dealerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "in_production",
+            "quality_check",
+            "dispatched",
+            "delivered",
+            "cancelled"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "dealerId",
+        "orderId",
+        "orderNumber",
+        "status",
+        "title",
+        "message",
+        "read",
+        "createdAt"
+      ]
+    },
+    "TransportSetting": {
+      "title": "TransportSetting",
+      "description": "Global fabric weight per sq ft and courier rate settings configured by Admin.",
+      "type": "object",
+      "properties": {
+        "woodenGramsPerSqFt": {
+          "type": "number"
+        },
+        "romanGramsPerSqFt": {
+          "type": "number"
+        },
+        "rollerGramsPerSqFt": {
+          "type": "number"
+        },
+        "zebraGramsPerSqFt": {
+          "type": "number"
+        },
+        "ratePerKg": {
+          "type": "number"
+        },
+        "outOfGujaratRatePerKg": {
+          "type": "number"
+        },
+        "minimumCharge": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "woodenGramsPerSqFt",
+        "romanGramsPerSqFt",
+        "rollerGramsPerSqFt",
+        "zebraGramsPerSqFt",
+        "ratePerKg",
+        "outOfGujaratRatePerKg",
+        "minimumCharge",
+        "updatedAt"
+      ]
+    },
+    "ShadeImage": {
+      "title": "ShadeImage",
+      "description": "Custom compressed shade swatch photo stored individually per shade code (< 250KB).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "dataUrl", "updatedAt"]
+    },
+    "OrderCounter": {
+      "title": "OrderCounter",
+      "description": "Sequential Proforma Invoice counter for atomic order number generation.",
+      "type": "object",
+      "properties": {
+        "lastSerial": {
+          "type": "number"
+        },
+        "fyYear": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["lastSerial", "fyYear", "updatedAt"]
+    },
+    "OrderAttachment": {
+      "title": "OrderAttachment",
+      "description": "Compressed handwritten order sheet photo uploaded by customer for Admin review (< 250KB).",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dealerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260000
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["none", "pending", "confirmed", "unclear"]
+        },
+        "adminNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["orderId", "dealerId", "imageDataUrl", "fileName", "status", "updatedAt"]
+    },
+    "DispatchPhoto": {
+      "title": "DispatchPhoto",
+      "description": "Ultra-compact dispatch proof photo uploaded by Admin (max 90 KB).",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dealerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90000
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["orderId", "dealerId", "imageDataUrl", "fileName", "updatedAt"]
+    },
+    "CustomProduct": {
+      "title": "CustomProduct",
+      "description": "Admin-defined dynamic product with flexible fields, dimension limits, and pricing model.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "categoryLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400
+        },
+        "pricingModel": {
+          "type": "string",
+          "enum": ["per_sqft", "per_running_ft", "per_unit"]
+        },
+        "basePrice": {
+          "type": "number"
+        },
+        "minChargeableSqFt": {
+          "type": "number"
+        },
+        "minWidthIn": {
+          "type": "number"
+        },
+        "maxWidthIn": {
+          "type": "number"
+        },
+        "minHeightIn": {
+          "type": "number"
+        },
+        "maxHeightIn": {
+          "type": "number"
+        },
+        "allowHeightZero": {
+          "type": "boolean"
+        },
+        "gstRate": {
+          "type": "number"
+        },
+        "moq": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "fields": {
+          "type": "array",
+          "description": "Up to 25 configurable custom component fields."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "name",
+        "categoryLabel",
+        "description",
+        "pricingModel",
+        "basePrice",
+        "minChargeableSqFt",
+        "minWidthIn",
+        "maxWidthIn",
+        "minHeightIn",
+        "maxHeightIn",
+        "allowHeightZero",
+        "gstRate",
+        "moq",
+        "active",
+        "fields",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AndroidAppConfig": {
+      "title": "AndroidAppConfig",
+      "description": "Public Android APK download URL and version metadata configured by Admin.",
+      "type": "object",
+      "properties": {
+        "apkUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1500
+        },
+        "versionLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["apkUrl", "versionLabel", "notes", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/dealers/{dealerId}": {
+      "schema": { "$ref": "#/entities/Dealer" },
+      "description": "Dealer accounts with PII, approval status, discount %, GST slab, and trade terms."
+    },
+    "/dealerInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/DealerInvite" },
+      "description": "Pre-approved dealer invitations created by Admin keyed by safe email key."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Registry of additional operations administrators by UID."
+    },
+    "/adminEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AdminEmail" },
+      "description": "Dynamic administrator allowlist keyed by safe email key."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Purchase orders linked to a customer account."
+    },
+    "/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Line items specifying dimensions, shade material, split parts, GST, weight, and MOQ."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Order status and quotation notifications sent to customers."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/TransportSetting" },
+      "description": "Global weight and courier configuration settings."
+    },
+    "/shadeImages/{shadeCode}": {
+      "schema": { "$ref": "#/entities/ShadeImage" },
+      "description": "Individual uploaded shade swatch images stored separately to respect 1MB doc limits."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/OrderCounter" },
+      "description": "Sequential PI serial counters for atomic order creation."
+    },
+    "/orderAttachments/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderAttachment" },
+      "description": "Compressed handwritten/note photos attached to purchase orders."
+    },
+    "/dispatchPhotos/{orderId}": {
+      "schema": { "$ref": "#/entities/DispatchPhoto" },
+      "description": "Ultra-compact dispatch proof photos uploaded by Admin when orders ship."
+    },
+    "/customProducts/{productId}": {
+      "schema": { "$ref": "#/entities/CustomProduct" },
+      "description": "Dynamic product definitions configured by Admin."
+    },
+    "/publicConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AndroidAppConfig" },
+      "description": "Non-PII public app distribution configuration such as the Android APK link."
+    }
+  }
+}

@@ -1,0 +1,773 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function emailKey(email) {
+      return email.lower().replace('@', '_AT_').replace('\\.', '_DOT_').replace('[^a-z0-9_\\-]', '_');
+    }
+
+    function isPostResetTimestamp(ts) {
+      return ts is timestamp && ts >= timestamp.date(2026, 12, 16) + duration.time(10, 15, 0, 0);
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && (
+          request.auth.token.email.lower() == 'ssgblindkraft@gmail.com' ||
+          (
+            exists(/databases/$(database)/documents/adminEmails/$(emailKey(request.auth.token.email))) &&
+            get(/databases/$(database)/documents/adminEmails/$(emailKey(request.auth.token.email))).data.email == request.auth.token.email.lower() &&
+            isPostResetTimestamp(get(/databases/$(database)/documents/adminEmails/$(emailKey(request.auth.token.email))).data.createdAt)
+          )
+        );
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validation Blueprint: Dealer
+    function isValidDealer(data) {
+      return data.keys().hasAll([
+        'uid', 'dealerCode', 'companyName', 'contactName', 'email', 'phone',
+        'authorizedPhones', 'authorizedEmails', 'tradeLicenseId', 'shippingAddress',
+        'accountStatus', 'paymentTerms', 'creditLimit', 'committedBalance', 'tier',
+        'discountPercent', 'approvedAt', 'approvedBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'dealerCode', 'companyName', 'contactName', 'email', 'phone',
+        'authorizedPhones', 'authorizedEmails', 'tradeLicenseId', 'shippingAddress',
+        'accountStatus', 'paymentTerms', 'creditLimit', 'committedBalance', 'tier',
+        'discountPercent', 'approvedAt', 'approvedBy', 'createdAt', 'updatedAt',
+        'gstSlab'
+      ])
+      && isValidId(data.uid)
+      && isValidStr(data.dealerCode, 2, 40)
+      && isValidStr(data.companyName, 2, 120)
+      && isValidStr(data.contactName, 2, 100)
+      && isValidStr(data.email, 3, 150)
+      && isValidStr(data.phone, 0, 40)
+      && data.authorizedPhones is list
+      && data.authorizedPhones.size() <= 25
+      && (data.authorizedPhones.size() == 0 || data.authorizedPhones[0] is map)
+      && data.authorizedEmails is list
+      && data.authorizedEmails.size() <= 25
+      && (data.authorizedEmails.size() == 0 || data.authorizedEmails[0] is map)
+      && isValidStr(data.tradeLicenseId, 0, 60)
+      && isValidStr(data.shippingAddress, 0, 300)
+      && data.accountStatus in ['approved', 'review', 'suspended']
+      && data.paymentTerms in ['Prepaid', 'Net-60']
+      && data.creditLimit is number && data.creditLimit >= 0 && data.creditLimit <= 10000000
+      && data.committedBalance is number && data.committedBalance >= 0 && data.committedBalance <= 10000000
+      && data.tier in ['Trade Standard', 'Trade Preferred', 'Commercial Partner']
+      && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
+      && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
+      && isValidStr(data.approvedAt, 0, 60)
+      && isValidStr(data.approvedBy, 0, 150)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DealerInvite
+    function isValidDealerInvite(data) {
+      return data.keys().hasAll([
+        'dealerCode', 'companyName', 'contactName', 'email', 'phone',
+        'tradeLicenseId', 'shippingAddress', 'accountStatus',
+        'paymentTerms', 'tier', 'discountPercent', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'dealerCode', 'companyName', 'contactName', 'email', 'phone',
+        'tradeLicenseId', 'shippingAddress', 'accountStatus',
+        'paymentTerms', 'tier', 'discountPercent', 'createdAt', 'updatedAt',
+        'gstSlab'
+      ])
+      && isValidStr(data.dealerCode, 2, 40)
+      && isValidStr(data.companyName, 2, 120)
+      && isValidStr(data.contactName, 2, 100)
+      && isValidStr(data.email, 3, 150)
+      && isValidStr(data.phone, 0, 40)
+      && isValidStr(data.tradeLicenseId, 0, 60)
+      && isValidStr(data.shippingAddress, 0, 300)
+      && data.accountStatus in ['approved', 'review', 'suspended']
+      && data.paymentTerms in ['Prepaid', 'Net-60']
+      && data.tier in ['Trade Standard', 'Trade Preferred', 'Commercial Partner']
+      && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
+      && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AdminEmail
+    function isValidAdminEmail(data) {
+      return data.keys().hasAll(['email', 'label', 'source', 'addedAt', 'createdAt'])
+      && data.keys().hasOnly(['email', 'label', 'source', 'addedAt', 'createdAt'])
+      && isValidStr(data.email, 3, 150)
+      && isValidStr(data.label, 0, 80)
+      && data.source in ['bootstrap', 'panel']
+      && isValidStr(data.addedAt, 0, 60)
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: Order
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'orderNumber', 'dealerId', 'dealerCode', 'dealerCompany', 'dealerEmail',
+        'poNumber', 'projectRef', 'requestedDeliveryDate', 'paymentTerms',
+        'paymentDeferred', 'status', 'itemCount', 'totalUnits', 'totalSqFt',
+        'shadeSummary', 'wholesaleTotal', 'gst5Taxable', 'gst5Amount',
+        'gst18Taxable', 'gst18Amount', 'gstTotal', 'grandTotal',
+        'totalWeightKg', 'chargeableWeightKg', 'transportCharge',
+        'summaryPreview', 'shippingAddress', 'notes', 'dispatchCarrier',
+        'trackingNumber', 'estimatedDispatchDate', 'crateCount',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'orderNumber', 'dealerId', 'dealerCode', 'dealerCompany', 'dealerEmail',
+        'poNumber', 'projectRef', 'requestedDeliveryDate', 'paymentTerms',
+        'paymentDeferred', 'status', 'itemCount', 'totalUnits', 'totalSqFt',
+        'shadeSummary', 'wholesaleTotal', 'gst5Taxable', 'gst5Amount',
+        'gst18Taxable', 'gst18Amount', 'gstTotal', 'grandTotal',
+        'totalWeightKg', 'chargeableWeightKg', 'transportCharge',
+        'summaryPreview', 'shippingAddress', 'notes', 'dispatchCarrier',
+        'trackingNumber', 'estimatedDispatchDate', 'crateCount',
+        'createdAt', 'updatedAt',
+        'gstSlab', 'requestedAdditionalDiscountPercent', 'requestedAdditionalDiscountNote',
+        'additionalDiscountPercent', 'additionalDiscountAmount', 'gst9Taxable', 'gst9Amount',
+        'quoteStatus', 'quoteAdditionalDiscountPercent', 'quoteMessage', 'quoteSentAt', 'quoteRespondedAt',
+        'hasAttachmentPhoto', 'attachmentStatus', 'attachmentAdminNote'
+      ])
+      && isValidStr(data.orderNumber, 3, 40)
+      && isValidId(data.dealerId)
+      && isValidStr(data.dealerCode, 0, 40)
+      && isValidStr(data.dealerCompany, 1, 120)
+      && isValidStr(data.dealerEmail, 3, 150)
+      && isValidStr(data.poNumber, 1, 60)
+      && isValidStr(data.projectRef, 0, 120)
+      && isValidStr(data.requestedDeliveryDate, 0, 30)
+      && data.paymentTerms in ['Prepaid', 'Net-60']
+      && data.paymentDeferred is bool
+      && data.status in ['submitted', 'in_production', 'quality_check', 'dispatched', 'delivered', 'cancelled']
+      && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 300
+      && data.totalUnits is number && data.totalUnits >= 1 && data.totalUnits <= 50000
+      && data.totalSqFt is number && data.totalSqFt >= 0 && data.totalSqFt <= 1000000
+      && isValidStr(data.shadeSummary, 0, 240)
+      && data.wholesaleTotal is number && data.wholesaleTotal >= 0 && data.wholesaleTotal <= 100000000
+      && data.gst5Taxable is number && data.gst5Taxable >= 0 && data.gst5Taxable <= 100000000
+      && data.gst5Amount is number && data.gst5Amount >= 0 && data.gst5Amount <= 100000000
+      && data.gst18Taxable is number && data.gst18Taxable >= 0 && data.gst18Taxable <= 100000000
+      && data.gst18Amount is number && data.gst18Amount >= 0 && data.gst18Amount <= 100000000
+      && (!('gst9Taxable' in data) || (data.gst9Taxable is number && data.gst9Taxable >= 0 && data.gst9Taxable <= 100000000))
+      && (!('gst9Amount' in data) || (data.gst9Amount is number && data.gst9Amount >= 0 && data.gst9Amount <= 100000000))
+      && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
+      && (!('requestedAdditionalDiscountPercent' in data) || (data.requestedAdditionalDiscountPercent is number && data.requestedAdditionalDiscountPercent >= 0 && data.requestedAdditionalDiscountPercent <= 50))
+      && (!('requestedAdditionalDiscountNote' in data) || isValidStr(data.requestedAdditionalDiscountNote, 0, 300))
+      && (!('additionalDiscountPercent' in data) || (data.additionalDiscountPercent is number && data.additionalDiscountPercent >= 0 && data.additionalDiscountPercent <= 50))
+      && (!('additionalDiscountAmount' in data) || (data.additionalDiscountAmount is number && data.additionalDiscountAmount >= 0 && data.additionalDiscountAmount <= 100000000))
+      && (!('quoteStatus' in data) || data.quoteStatus in ['none', 'pending_customer', 'accepted', 'rejected'])
+      && (!('quoteAdditionalDiscountPercent' in data) || (data.quoteAdditionalDiscountPercent is number && data.quoteAdditionalDiscountPercent >= 0 && data.quoteAdditionalDiscountPercent <= 50))
+      && (!('quoteMessage' in data) || isValidStr(data.quoteMessage, 0, 300))
+      && (!('quoteSentAt' in data) || isValidStr(data.quoteSentAt, 0, 60))
+      && (!('quoteRespondedAt' in data) || isValidStr(data.quoteRespondedAt, 0, 60))
+      && (!('hasAttachmentPhoto' in data) || data.hasAttachmentPhoto is bool)
+      && (!('attachmentStatus' in data) || data.attachmentStatus in ['none', 'pending', 'confirmed', 'unclear'])
+      && (!('attachmentAdminNote' in data) || isValidStr(data.attachmentAdminNote, 0, 300))
+      && data.gstTotal is number && data.gstTotal >= 0 && data.gstTotal <= 100000000
+      && data.grandTotal is number && data.grandTotal >= 0 && data.grandTotal <= 100000000
+      && data.totalWeightKg is number && data.totalWeightKg >= 0 && data.totalWeightKg <= 1000000
+      && data.chargeableWeightKg is number && data.chargeableWeightKg >= 0 && data.chargeableWeightKg <= 1000000
+      && data.transportCharge is number && data.transportCharge >= 0 && data.transportCharge <= 1000000
+      && isValidStr(data.summaryPreview, 1, 240)
+      && isValidStr(data.shippingAddress, 1, 300)
+      && isValidStr(data.notes, 0, 500)
+      && isValidStr(data.dispatchCarrier, 0, 80)
+      && isValidStr(data.trackingNumber, 0, 80)
+      && isValidStr(data.estimatedDispatchDate, 0, 30)
+      && data.crateCount is number && data.crateCount >= 0 && data.crateCount <= 1000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: OrderItem
+    function isValidOrderItem(data) {
+      return data.keys().hasAll([
+        'dealerId', 'roomTag', 'shadeType', 'productId', 'productName',
+        'materialName', 'materialCode', 'swatchHex', 'unitSystem', 'width',
+        'height', 'widthInches', 'heightInches', 'areaSqFt', 'withPelmet',
+        'pelmetType', 'mountType', 'controlSide', 'mechanismSide',
+        'calculatedMoq', 'quantity', 'rrpUnitPrice', 'discountPercent',
+        'unitWholesalePrice', 'lineTotal', 'blindGstRate', 'blindGstAmount',
+        'motorUnitPrice', 'motorGstAmount', 'gstAmount', 'lineTotalWithGst',
+        'unitWeightGrams', 'lineWeightKg', 'splitParts', 'windowQuantity',
+        'windowWidth', 'windowWidthInches', 'remoteType', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'dealerId', 'roomTag', 'shadeType', 'productId', 'productName',
+        'materialName', 'materialCode', 'swatchHex', 'unitSystem', 'width',
+        'height', 'widthInches', 'heightInches', 'areaSqFt', 'withPelmet',
+        'pelmetType', 'mountType', 'controlSide', 'mechanismSide',
+        'calculatedMoq', 'quantity', 'rrpUnitPrice', 'discountPercent',
+        'unitWholesalePrice', 'lineTotal', 'blindGstRate', 'blindGstAmount',
+        'motorUnitPrice', 'motorGstAmount', 'gstAmount', 'lineTotalWithGst',
+        'unitWeightGrams', 'lineWeightKg', 'splitParts', 'windowQuantity',
+        'windowWidth', 'windowWidthInches', 'remoteType',
+        'customSpecsText', 'customDesignLink', 'createdAt'
+      ])
+      && isValidId(data.dealerId)
+      && isValidStr(data.roomTag, 0, 80)
+      && isValidStr(data.shadeType, 1, 60)
+      && isValidStr(data.productId, 1, 80)
+      && isValidStr(data.productName, 1, 120)
+      && isValidStr(data.materialName, 1, 120)
+      && isValidStr(data.materialCode, 1, 40)
+      && isValidStr(data.swatchHex, 4, 20)
+      && data.unitSystem in ['in', 'cm']
+      && data.width is number && data.width > 0 && data.width <= 2000
+      && data.height is number && data.height >= 0 && data.height <= 2000
+      && data.widthInches is number && data.widthInches >= 6 && data.widthInches <= 400
+      && data.heightInches is number && data.heightInches >= 0 && data.heightInches <= 400
+      && data.areaSqFt is number && data.areaSqFt >= 0 && data.areaSqFt <= 2000
+      && data.withPelmet is bool
+      && isValidStr(data.pelmetType, 1, 80)
+      && data.mountType in ['Inside Mount', 'Outside Mount']
+      && data.controlSide in ['Left', 'Right', 'Motorized']
+      && data.mechanismSide in ['Left', 'Right']
+      && data.calculatedMoq is number && data.calculatedMoq >= 1 && data.calculatedMoq <= 100
+      && data.quantity is number && data.quantity >= data.calculatedMoq && data.quantity <= 10000
+      && data.rrpUnitPrice is number && data.rrpUnitPrice >= 0 && data.rrpUnitPrice <= 1000000
+      && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
+      && data.unitWholesalePrice is number && data.unitWholesalePrice >= 0 && data.unitWholesalePrice <= 1000000
+      && data.lineTotal is number && data.lineTotal >= 0 && data.lineTotal <= 100000000
+      && data.blindGstRate in [5, 9, 18]
+      && data.blindGstAmount is number && data.blindGstAmount >= 0 && data.blindGstAmount <= 10000000
+      && data.motorUnitPrice is number && data.motorUnitPrice >= 0 && data.motorUnitPrice <= 100000
+      && data.motorGstAmount is number && data.motorGstAmount >= 0 && data.motorGstAmount <= 10000000
+      && data.gstAmount is number && data.gstAmount >= 0 && data.gstAmount <= 10000000
+      && data.lineTotalWithGst is number && data.lineTotalWithGst >= 0 && data.lineTotalWithGst <= 100000000
+      && data.unitWeightGrams is number && data.unitWeightGrams >= 0 && data.unitWeightGrams <= 100000
+      && data.lineWeightKg is number && data.lineWeightKg >= 0 && data.lineWeightKg <= 100000
+      && data.splitParts in [1, 2, 3, 4]
+      && data.windowQuantity is number && data.windowQuantity >= 1 && data.windowQuantity <= 10000
+      && data.windowWidth is number && data.windowWidth >= 0 && data.windowWidth <= 2000
+      && data.windowWidthInches is number && data.windowWidthInches >= 0 && data.windowWidthInches <= 500
+      && data.remoteType in ['none', 'single', 'dual', 'multi']
+      && (!('customSpecsText' in data) || isValidStr(data.customSpecsText, 0, 400))
+      && (!('customDesignLink' in data) || isValidStr(data.customDesignLink, 0, 300))
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: Notification
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'dealerId', 'orderId', 'orderNumber', 'status', 'title', 'message', 'read', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'dealerId', 'orderId', 'orderNumber', 'status', 'title', 'message', 'read', 'createdAt'
+      ])
+      && isValidId(data.dealerId)
+      && isValidId(data.orderId)
+      && isValidStr(data.orderNumber, 1, 40)
+      && data.status in ['submitted', 'in_production', 'quality_check', 'dispatched', 'delivered', 'cancelled']
+      && isValidStr(data.title, 1, 120)
+      && isValidStr(data.message, 1, 400)
+      && data.read is bool
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: TransportSetting
+    function isValidTransportSetting(data) {
+      return data.keys().hasAll([
+        'woodenGramsPerSqFt', 'romanGramsPerSqFt', 'rollerGramsPerSqFt',
+        'zebraGramsPerSqFt', 'ratePerKg', 'outOfGujaratRatePerKg',
+        'minimumCharge', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'woodenGramsPerSqFt', 'romanGramsPerSqFt', 'rollerGramsPerSqFt',
+        'zebraGramsPerSqFt', 'ratePerKg', 'outOfGujaratRatePerKg',
+        'minimumCharge', 'updatedAt'
+      ])
+      && data.woodenGramsPerSqFt is number && data.woodenGramsPerSqFt >= 10 && data.woodenGramsPerSqFt <= 5000
+      && data.romanGramsPerSqFt is number && data.romanGramsPerSqFt >= 10 && data.romanGramsPerSqFt <= 5000
+      && data.rollerGramsPerSqFt is number && data.rollerGramsPerSqFt >= 10 && data.rollerGramsPerSqFt <= 5000
+      && data.zebraGramsPerSqFt is number && data.zebraGramsPerSqFt >= 10 && data.zebraGramsPerSqFt <= 5000
+      && data.ratePerKg is number && data.ratePerKg >= 0 && data.ratePerKg <= 5000
+      && data.outOfGujaratRatePerKg is number && data.outOfGujaratRatePerKg >= 0 && data.outOfGujaratRatePerKg <= 5000
+      && data.minimumCharge is number && data.minimumCharge >= 0 && data.minimumCharge <= 100000
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ShadeImage (Individual doc per shade to avoid 1MB limit)
+    function isValidShadeImage(data) {
+      return data.keys().hasAll(['code', 'dataUrl', 'isPublicCatalogue', 'updatedAt'])
+      && data.keys().hasOnly(['code', 'dataUrl', 'isPublicCatalogue', 'updatedAt'])
+      && isValidId(data.code)
+      && data.code.size() <= 40
+      && isValidStr(data.dataUrl, 1, 250000)
+      && data.isPublicCatalogue == true
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: OrderCounter
+    function isValidOrderCounter(data) {
+      return data.keys().hasAll(['lastSerial', 'fyYear', 'updatedAt'])
+      && data.keys().hasOnly(['lastSerial', 'fyYear', 'updatedAt'])
+      && data.lastSerial is number && data.lastSerial >= 0 && data.lastSerial <= 10000000
+      && data.fyYear is number && data.fyYear >= 2020 && data.fyYear <= 2100
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: OrderAttachment
+    function isValidOrderAttachment(data) {
+      return data.keys().hasAll(['orderId', 'dealerId', 'imageDataUrl', 'fileName', 'status', 'updatedAt'])
+      && data.keys().hasOnly(['orderId', 'dealerId', 'imageDataUrl', 'fileName', 'status', 'adminNote', 'updatedAt'])
+      && isValidId(data.orderId)
+      && isValidId(data.dealerId)
+      && isValidStr(data.imageDataUrl, 1, 260000)
+      && isValidStr(data.fileName, 0, 120)
+      && data.status in ['none', 'pending', 'confirmed', 'unclear']
+      && (!('adminNote' in data) || isValidStr(data.adminNote, 0, 300))
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CustomProduct
+    function isValidCustomProduct(data) {
+      return data.keys().hasAll([
+        'id', 'code', 'name', 'categoryLabel', 'description',
+        'pricingModel', 'basePrice', 'minChargeableSqFt',
+        'minWidthIn', 'maxWidthIn', 'minHeightIn', 'maxHeightIn',
+        'allowHeightZero', 'gstRate', 'moq', 'active', 'fields',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'code', 'name', 'categoryLabel', 'description',
+        'pricingModel', 'basePrice', 'minChargeableSqFt',
+        'minWidthIn', 'maxWidthIn', 'minHeightIn', 'maxHeightIn',
+        'allowHeightZero', 'gstRate', 'moq', 'active', 'fields',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidStr(data.code, 1, 40)
+      && isValidStr(data.name, 2, 120)
+      && isValidStr(data.categoryLabel, 1, 60)
+      && isValidStr(data.description, 0, 400)
+      && data.pricingModel in ['per_sqft', 'per_running_ft', 'per_unit']
+      && data.basePrice is number && data.basePrice >= 0 && data.basePrice <= 1000000
+      && data.minChargeableSqFt is number && data.minChargeableSqFt >= 0 && data.minChargeableSqFt <= 1000
+      && data.minWidthIn is number && data.minWidthIn >= 6 && data.minWidthIn <= 400
+      && data.maxWidthIn is number && data.maxWidthIn >= data.minWidthIn && data.maxWidthIn <= 400
+      && data.minHeightIn is number && data.minHeightIn >= 0 && data.minHeightIn <= 400
+      && data.maxHeightIn is number && data.maxHeightIn >= data.minHeightIn && data.maxHeightIn <= 400
+      && data.allowHeightZero is bool
+      && data.gstRate in [5, 9, 18]
+      && data.moq is number && data.moq >= 1 && data.moq <= 100
+      && data.active is bool
+      && data.fields is list && data.fields.size() <= 25
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Admins collection
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Dynamic Admin Email Allowlist collection
+    match /adminEmails/{emailId} {
+      allow get: if isVerifiedUser() && isValidId(emailId) && (
+        isAdmin() ||
+        (request.auth.token.email is string &&
+          emailId == emailKey(request.auth.token.email) &&
+          (resource == null || existing().email == request.auth.token.email.lower()))
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(emailId)
+        && isValidAdminEmail(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(emailId)
+        && isValidAdminEmail(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'addedAt']);
+
+      allow delete: if isAdmin()
+        && isValidId(emailId)
+        && existing().email != 'ssgblindkraft@gmail.com';
+    }
+
+    // Admin-created pre-approved customer invites
+    match /dealerInvites/{inviteId} {
+      allow get: if isVerifiedUser() && isValidId(inviteId) && (
+        isAdmin() ||
+        (request.auth.token.email is string &&
+          inviteId == emailKey(request.auth.token.email) &&
+          (resource == null || existing().email == request.auth.token.email.lower()))
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(inviteId)
+        && isValidDealerInvite(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(inviteId)
+        && isValidDealerInvite(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    // Helper for authorized dealer access
+    function isAuthorizedDealer(data) {
+      return (
+        isAdmin() ||
+        (request.auth != null && data != null && data.uid == request.auth.uid) ||
+        (
+          request.auth != null &&
+          request.auth.token.email is string &&
+          data != null &&
+          (
+            data.email.lower() == request.auth.token.email.lower() ||
+            (data.authorizedEmails is list && data.authorizedEmails.size() > 0 && (
+              data.authorizedEmails[0].email.lower() == request.auth.token.email.lower() ||
+              (data.authorizedEmails.size() > 1 && data.authorizedEmails[1].email.lower() == request.auth.token.email.lower()) ||
+              (data.authorizedEmails.size() > 2 && data.authorizedEmails[2].email.lower() == request.auth.token.email.lower())
+            ))
+          )
+        )
+      );
+    }
+
+    // Dealers collection (PII isolated to owner, authorized email members, or Admin)
+    match /dealers/{dealerId} {
+      allow get: if isVerifiedUser() && isValidId(dealerId) && (
+        isOwner(dealerId) ||
+        isAdmin() ||
+        (resource != null && isAuthorizedDealer(resource.data))
+      );
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(dealerId)
+        && isValidDealer(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().uid == request.auth.uid
+            && dealerId == request.auth.uid
+            && incoming().creditLimit == 0
+            && incoming().committedBalance == 0
+            && (
+              (
+                incoming().accountStatus == 'review'
+                && incoming().paymentTerms == 'Prepaid'
+                && incoming().tier == 'Trade Standard'
+                && incoming().discountPercent == 0
+                && (!('gstSlab' in incoming()) || incoming().gstSlab == 'auto')
+              ) ||
+              (
+                request.auth.token.email is string
+                && exists(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email)))
+                && get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.email.lower() == request.auth.token.email.lower()
+                && isPostResetTimestamp(get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.createdAt)
+                && incoming().accountStatus == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.accountStatus
+                && incoming().dealerCode == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.dealerCode
+                && incoming().discountPercent == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.discountPercent
+                && incoming().tier == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.tier
+                && incoming().paymentTerms == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.paymentTerms
+              )
+            )
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(dealerId)
+        && isValidDealer(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isAuthorizedDealer(existing()) && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'companyName', 'contactName', 'phone', 'tradeLicenseId',
+                'shippingAddress', 'authorizedPhones', 'authorizedEmails', 'updatedAt'
+              ]) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['committedBalance', 'updatedAt'])
+                && incoming().committedBalance >= existing().committedBalance
+                && incoming().committedBalance <= 10000000
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(dealerId) && (
+        isAdmin() ||
+        (isVerifiedUser() && isOwner(dealerId) && (resource == null || existing().accountStatus != 'suspended'))
+      );
+    }
+
+    // Orders collection
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) && (existing().dealerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.dealerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().dealerId == request.auth.uid
+        && incoming().status == 'submitted'
+        && incoming().paymentDeferred == true
+        && incoming().dispatchCarrier == ''
+        && incoming().trackingNumber == ''
+        && incoming().crateCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (!('additionalDiscountPercent' in incoming()) || incoming().additionalDiscountPercent == 0)
+            && exists(/databases/$(database)/documents/dealers/$(request.auth.uid))
+            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus == 'approved'
+            && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.createdAt)
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().dealerId == existing().dealerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'dispatchCarrier', 'trackingNumber', 'estimatedDispatchDate', 'crateCount', 'notes', 'updatedAt',
+            'additionalDiscountPercent', 'additionalDiscountAmount', 'gstSlab',
+            'gst5Taxable', 'gst5Amount', 'gst9Taxable', 'gst9Amount', 'gst18Taxable', 'gst18Amount', 'gstTotal', 'grandTotal',
+            'quoteStatus', 'quoteAdditionalDiscountPercent', 'quoteMessage', 'quoteSentAt', 'quoteRespondedAt',
+            'hasAttachmentPhoto', 'attachmentStatus', 'attachmentAdminNote'
+          ])) ||
+          (existing().dealerId == request.auth.uid
+            && existing().quoteStatus == 'pending_customer'
+            && incoming().quoteStatus in ['accepted', 'rejected']
+            && ((incoming().quoteStatus == 'accepted' && incoming().status == 'in_production') || (incoming().quoteStatus == 'rejected' && incoming().status == existing().status))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['quoteStatus', 'quoteRespondedAt', 'status', 'updatedAt'])) ||
+          (existing().dealerId == request.auth.uid
+            && incoming().hasAttachmentPhoto == true
+            && incoming().attachmentStatus == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['hasAttachmentPhoto', 'attachmentStatus', 'updatedAt'])) ||
+          (existing().dealerId == request.auth.uid
+            && existing().status == 'submitted'
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if false;
+
+      // Subcollection: Order line items (Master Gate + Atomicity)
+      match /items/{itemId} {
+        allow get: if isVerifiedUser() && isValidId(orderId) && isValidId(itemId) && (
+          get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid || isAdmin()
+        );
+        allow list: if isVerifiedUser() && isValidId(orderId) && (
+          get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid || isAdmin()
+        );
+
+        allow create: if isVerifiedUser()
+          && isValidId(orderId)
+          && isValidId(itemId)
+          && isValidOrderItem(incoming())
+          && incoming().dealerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId))
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Notifications collection
+    match /notifications/{notificationId} {
+      allow get: if isVerifiedUser() && isValidId(notificationId) && (existing().dealerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.dealerId == request.auth.uid || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/orders/$(incoming().orderId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().dealerId == existing().dealerId
+        && incoming().orderId == existing().orderId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (existing().dealerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read'])) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // Global Transport Settings (Read by verified users, write by Admin)
+    match /settings/{settingId} {
+      allow get: if isVerifiedUser() && isValidId(settingId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && isValidTransportSetting(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && isValidTransportSetting(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Individual Custom Shade Photos (Non-PII catalogue swatches)
+    match /shadeImages/{shadeCode} {
+      allow get: if isVerifiedUser() && isValidId(shadeCode);
+      allow list: if isVerifiedUser() && resource.data.isPublicCatalogue == true;
+
+      allow create: if isAdmin()
+        && isValidId(shadeCode)
+        && isValidShadeImage(incoming())
+        && incoming().code == shadeCode
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(shadeCode)
+        && isValidShadeImage(incoming())
+        && incoming().code == shadeCode
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(shadeCode);
+    }
+
+    // Atomic PI Serial Counter
+    match /counters/{counterId} {
+      allow get: if isVerifiedUser() && isValidId(counterId);
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(counterId)
+        && isValidOrderCounter(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/dealers/$(request.auth.uid))
+            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus == 'approved'
+            && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.createdAt)
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(counterId)
+        && isValidOrderCounter(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().lastSerial == existing().lastSerial + 1
+            && exists(/databases/$(database)/documents/dealers/$(request.auth.uid))
+            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus == 'approved'
+            && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.createdAt)
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Handwritten / notebook measurement order photo attachments
+    match /orderAttachments/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) && (
+        isAdmin() ||
+        (resource != null && existing().dealerId == request.auth.uid) ||
+        (exists(/databases/$(database)/documents/orders/$(orderId)) && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid)
+      );
+      allow list: if isVerifiedUser() && (resource.data.dealerId == request.auth.uid || isAdmin());
+
+      allow create, update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrderAttachment(incoming())
+        && incoming().orderId == orderId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().dealerId == request.auth.uid
+            && incoming().status == 'pending'
+            && exists(/databases/$(database)/documents/orders/$(orderId))
+            && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Admin-configured dynamic products (Curtain Track, Customized Blind, Honeycomb, etc.)
+    match /customProducts/{productId} {
+      allow get, list: if isVerifiedUser();
+
+      allow create: if isAdmin()
+        && isValidId(productId)
+        && isValidCustomProduct(incoming())
+        && incoming().id == productId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(productId)
+        && isValidCustomProduct(incoming())
+        && incoming().id == productId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+  }
+}

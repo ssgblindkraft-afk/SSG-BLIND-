@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SSG Window Blinds</string>
+    <string name="title_activity_main">SSG Window Blinds</string>
+    <string name="package_name">com.ssg.blinds</string>
+    <string name="custom_url_scheme">com.ssg.blinds</string>
+</resources>

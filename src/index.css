@@ -1,0 +1,235 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", "Noto Sans Gujarati", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Public Sans", "Noto Sans Gujarati", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Noto Sans Gujarati", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #F1F5F9;
+    color: #0F172A;
+    font-weight: 500;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    color: #0F172A;
+  }
+
+  /* High contrast rules for maximum clarity and zero washout */
+  ::placeholder {
+    opacity: 1 !important;
+    color: #475569 !important;
+    font-weight: 500 !important;
+  }
+
+  input, select, textarea {
+    color: #0F172A;
+    font-weight: 600;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes ssgCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ssg-card-enter {
+  animation: ssgCardEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes ssgPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ssg-page-enter {
+  animation: ssgPageEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes ssgSplashReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ssgSplashGlow {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes ssgSplashBar {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.ssg-splash-reveal {
+  animation: ssgSplashReveal 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ssg-splash-glow {
+  animation: ssgSplashGlow 2.4s ease-in-out infinite;
+}
+
+.ssg-splash-bar {
+  animation: ssgSplashBar 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.ssg-blinds-texture {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.032) 0px,
+    rgba(255, 255, 255, 0.032) 1px,
+    transparent 1px,
+    transparent 26px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ssg-card-enter,
+  .ssg-page-enter,
+  .ssg-splash-reveal,
+  .ssg-splash-glow,
+  .ssg-splash-bar {
+    animation: none;
+  }
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+    size: auto;
+  }
+
+  html,
+  body,
+  .overflow-x-hidden {
+    background: #ffffff !important;
+    color: #11161D !important;
+    overflow: visible !important;
+    height: auto !important;
+    width: auto !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  header,
+  nav,
+  footer,
+  button,
+  [role="navigation"],
+  .no-print,
+  .ambient-bg-layer {
+    display: none !important;
+  }
+
+  main,
+  main > div {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-order-overlay {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+  }
+
+  .print-order-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    display: block !important;
+  }
+
+  .print-order-scroll,
+  .proforma-table-wrap {
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    padding: 0 !important;
+  }
+
+  .proforma-sheet,
+  .proforma-sheet * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .proforma-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .print-order-item,
+  .print-order-summary {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-order-summary {
+    margin-top: 16px !important;
+    padding: 14px 16px !important;
+    border: 1px solid #E2E5E9 !important;
+    border-radius: 8px !important;
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Remix Kestrel Shading — B2B Window Blinds Manufacturing \u0026 Wholesale Portal",
+  "description": "SSG window blinds manufacturing ordering platform with a Dealer Portal for custom dimension configuration, pelmet selection, and MOQ calculation, plus an Admin Panel for order fulfillment, customer account management, and live dispatch tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

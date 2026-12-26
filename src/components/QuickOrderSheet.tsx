@@ -1,0 +1,3040 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
+import {
+  AlertCircle,
+  ArrowRight,
+  Camera,
+  Check,
+  CheckCircle2,
+  CheckSquare,
+  Copy,
+  Download,
+  Edit3,
+  FileSpreadsheet,
+  Hexagon,
+  Layers,
+  MapPin,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Trash2,
+  Upload,
+  X,
+  ZoomIn,
+} from 'lucide-react';
+import { apiRequest } from '../api';
+import {
+  downloadCsvOrderTemplate,
+  downloadDecoratedExcelTemplate,
+} from '../utils/excelOrderTemplate';
+import {
+  COMPANY_LOGO_URL,
+  DEFAULT_TRANSPORT_SETTINGS,
+  aggregateOrderGst,
+  applyTradeDiscount,
+  calculateLineGst,
+  calculateLineWeight,
+  calculateTransportCharge,
+  calculateUnitWholesalePrice,
+  calculateWholesaleMoq,
+  convertFromInches,
+  convertToInches,
+  detectDeliveryRegion,
+  getChargeableWeightKg,
+  getGstSlabLabel,
+  getMinChargeableSqFt,
+  getSplitPartMechanismSides,
+} from '../data/catalog';
+import {
+  SPECIALTY_PRODUCT_IDS,
+  resolveSpecialtyProduct,
+} from '../data/customProductTemplates';
+import { useI18n } from '../i18n/I18nContext';
+import type {
+  ConfiguredLineItem,
+  ControlSide,
+  CustomProductDefinition,
+  DriveType,
+  GstSlab,
+  MechanismSide,
+  RemoteType,
+  SplitParts,
+  TransportSettings,
+  UnitSystem,
+} from '../types';
+import { formatCurrency, formatWholeCurrency, generateSafeId } from '../utils/formatters';
+import { compressImageFileToDataUrl, resolveShadeImageUrl } from '../utils/shadeImageLookup';
+import {
+  ALL_SHADE_INDEX,
+  getRollerProductVariant,
+  resolveShadeQuery,
+  type ShadeMatch,
+} from '../utils/shadeResolver';
+import {
+  loadQuickOrderState,
+  saveQuickOrderState,
+  type StoredQuickOrderRow,
+} from '../utils/draftStorage';
+import { CustomProductConfiguratorModal } from './CustomProductConfiguratorModal';
+
+const MAX_QUICK_ROWS = 200;
+
+interface QuickOrderRow {
+  id: string;
+  shadeQuery: string;
+  selectedMatch: ShadeMatch | null;
+  withPelmet: boolean;
+  unitSystem: UnitSystem;
+  width: string;
+  height: string;
+  driveType: DriveType;
+  remoteType: RemoteType;
+  mechanismSide: MechanismSide;
+  splitParts: SplitParts;
+  quantity: number;
+  roomTag: string;
+}
+
+interface QuickOrderSheetProps {
+  dealerUid?: string;
+  resetSignal?: number;
+  token?: string;
+  discountPercent?: number;
+  gstSlab?: GstSlab;
+  transportSettings?: TransportSettings;
+  shippingAddress?: string;
+  shadeImages?: Record<string, string>;
+  customProducts?: CustomProductDefinition[];
+  draftItemCount?: number;
+  pendingPhoto?: { dataUrl: string; fileName: string } | null;
+  onPendingPhotoChange?: (photo: { dataUrl: string; fileName: string } | null) => void;
+  onAddCustomLineItem?: (item: ConfiguredLineItem) => void;
+  onOpenDraftPo?: () => void;
+  onProceedToSubmitPo: (items: ConfiguredLineItem[]) => void;
+}
+
+function createBlankRow(unitSystem: UnitSystem): QuickOrderRow {
+  return {
+    id: generateSafeId('ROW'),
+    shadeQuery: '',
+    selectedMatch: null,
+    withPelmet: true,
+    unitSystem,
+    width: '',
+    height: '',
+    driveType: 'Manual',
+    remoteType: 'none',
+    mechanismSide: 'Right',
+    splitParts: 1,
+    quantity: 1,
+    roomTag: '',
+  };
+}
+
+interface HandwrittenReviewRow {
+  id: string;
+  included: boolean;
+  shadeCode: string;
+  width: string;
+  height: string;
+  unit: UnitSystem;
+  quantity: number;
+  parts: SplitParts;
+  pelmet: boolean;
+  drive: DriveType;
+  side: MechanismSide;
+  room: string;
+  matchedShade: ShadeMatch | null;
+  rawNote?: string;
+}
+
+function serializeQuickRows(rows: QuickOrderRow[]): StoredQuickOrderRow[] {
+  return rows.map((r) => ({
+    id: r.id,
+    shadeQuery: r.shadeQuery,
+    selectedMatchKey: r.selectedMatch ? r.selectedMatch.key : null,
+    withPelmet: r.withPelmet,
+    unitSystem: r.unitSystem,
+    width: r.width,
+    height: r.height,
+    driveType: r.driveType,
+    remoteType: r.remoteType,
+    mechanismSide: r.mechanismSide,
+    splitParts: r.splitParts,
+    quantity: r.quantity,
+    roomTag: r.roomTag,
+  }));
+}
+
+function hydrateQuickRows(stored: StoredQuickOrderRow[]): QuickOrderRow[] {
+  return stored.map((r) => {
+    let selectedMatch: ShadeMatch | null = null;
+    if (r.selectedMatchKey) {
+      selectedMatch = ALL_SHADE_INDEX.find((m) => m.key === r.selectedMatchKey) || null;
+    }
+    if (!selectedMatch && r.shadeQuery?.trim()) {
+      const { exactMatches } = resolveShadeQuery(r.shadeQuery);
+      if (exactMatches.length > 0) selectedMatch = exactMatches[0];
+    }
+    return {
+      id: r.id || generateSafeId('ROW'),
+      shadeQuery: r.shadeQuery || '',
+      selectedMatch,
+      withPelmet: typeof r.withPelmet === 'boolean' ? r.withPelmet : true,
+      unitSystem: r.unitSystem === 'cm' ? 'cm' : 'in',
+      width: typeof r.width === 'string' ? r.width : '',
+      height: typeof r.height === 'string' ? r.height : '',
+      driveType: r.driveType === 'Motorized' ? 'Motorized' : 'Manual',
+      remoteType: r.remoteType || 'none',
+      mechanismSide: r.mechanismSide === 'Left' ? 'Left' : 'Right',
+      splitParts: r.splitParts === 2 || r.splitParts === 3 ? r.splitParts : 1,
+      quantity: typeof r.quantity === 'number' && r.quantity >= 1 ? r.quantity : 1,
+      roomTag: typeof r.roomTag === 'string' ? r.roomTag : '',
+    };
+  });
+}
+
+export function QuickOrderSheet({
+  dealerUid,
+  resetSignal = 0,
+  token,
+  discountPercent = 0,
+  gstSlab = 'auto',
+  transportSettings = DEFAULT_TRANSPORT_SETTINGS,
+  shippingAddress = '',
+  shadeImages = {},
+  customProducts = [],
+  draftItemCount = 0,
+  pendingPhoto = null,
+  onPendingPhotoChange,
+  onAddCustomLineItem,
+  onOpenDraftPo,
+  onProceedToSubmitPo,
+}: QuickOrderSheetProps) {
+  const { t } = useI18n();
+  const [orderTab, setOrderTab] = useState<string>('standard');
+  const [customAddedNotice, setCustomAddedNotice] = useState<string | null>(null);
+  const [defaultUnit, setDefaultUnit] = useState<UnitSystem>(() => {
+    const saved = loadQuickOrderState(dealerUid);
+    return saved?.defaultUnit || 'in';
+  });
+  const [rows, setRows] = useState<QuickOrderRow[]>(() => {
+    const saved = loadQuickOrderState(dealerUid);
+    if (saved && saved.rows.length > 0) {
+      return hydrateQuickRows(saved.rows);
+    }
+    return [createBlankRow('in')];
+  });
+  const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
+  const [zoomPhoto, setZoomPhoto] = useState<{ code: string; url: string; label?: string } | null>(null);
+  const [excelNotice, setExcelNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [aiExtracting, setAiExtracting] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ type: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [handwrittenReviewModal, setHandwrittenReviewModal] = useState<{
+    photoUrl: string;
+    fileName: string;
+    rows: HandwrittenReviewRow[];
+    summaryNote?: string;
+  } | null>(null);
+
+  const hydratedUidRef = useRef<string | null>(dealerUid || null);
+  const prevSavedUidRef = useRef<string>('');
+  const prevResetSignalRef = useRef<number>(resetSignal);
+
+  useEffect(() => {
+    if (!dealerUid) {
+      hydratedUidRef.current = null;
+      return;
+    }
+    if (hydratedUidRef.current !== dealerUid) {
+      hydratedUidRef.current = dealerUid;
+      const saved = loadQuickOrderState(dealerUid);
+      if (saved && saved.rows.length > 0) {
+        setDefaultUnit(saved.defaultUnit);
+        setRows(hydrateQuickRows(saved.rows));
+      } else {
+        setDefaultUnit('in');
+        setRows([createBlankRow('in')]);
+      }
+    }
+  }, [dealerUid]);
+
+  useEffect(() => {
+    if (!dealerUid || hydratedUidRef.current !== dealerUid) {
+      prevSavedUidRef.current = '';
+      return;
+    }
+    if (prevSavedUidRef.current !== dealerUid) {
+      prevSavedUidRef.current = dealerUid;
+      return;
+    }
+    const hasMeaningfulContent = rows.some(
+      (r) =>
+        r.shadeQuery.trim() !== '' ||
+        r.width.trim() !== '' ||
+        r.height.trim() !== '' ||
+        r.roomTag.trim() !== '' ||
+        r.quantity > 1 ||
+        r.splitParts > 1 ||
+        r.driveType === 'Motorized'
+    );
+    if (!hasMeaningfulContent && rows.length <= 1 && defaultUnit === 'in') {
+      saveQuickOrderState(dealerUid, null);
+      return;
+    }
+    saveQuickOrderState(dealerUid, {
+      defaultUnit,
+      rows: serializeQuickRows(rows),
+    });
+  }, [dealerUid, defaultUnit, rows]);
+
+  useEffect(() => {
+    if (prevResetSignalRef.current !== resetSignal) {
+      prevResetSignalRef.current = resetSignal;
+      setRows([createBlankRow(defaultUnit)]);
+      setExcelNotice(null);
+      setAiStatus(null);
+      saveQuickOrderState(dealerUid, null);
+    }
+  }, [resetSignal, dealerUid, defaultUnit]);
+
+  const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const widthRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const heightRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const locationRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const qtyRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  function updateRow(rowId: string, updater: (prev: QuickOrderRow) => QuickOrderRow) {
+    setRows((prev) => prev.map((r) => (r.id === rowId ? updater(r) : r)));
+  }
+
+  function handleShadeInputChange(rowId: string, value: string) {
+    const { exactMatches } = resolveShadeQuery(value);
+    updateRow(rowId, (prev) => {
+      if (exactMatches.length > 0) {
+        const sameFamilyMatch =
+          prev.selectedMatch &&
+          exactMatches.find((m) => m.blindFamily === prev.selectedMatch?.blindFamily);
+        const picked = sameFamilyMatch || exactMatches[0];
+        return {
+          ...prev,
+          shadeQuery: value,
+          selectedMatch: picked,
+          withPelmet: picked.blindFamily === 'Roller' ? prev.withPelmet : true,
+        };
+      }
+      return {
+        ...prev,
+        shadeQuery: value,
+        selectedMatch: null,
+      };
+    });
+  }
+
+  function handlePickSuggestion(rowId: string, match: ShadeMatch) {
+    updateRow(rowId, (prev) => ({
+      ...prev,
+      shadeQuery: match.shadeCode,
+      selectedMatch: match,
+      withPelmet: match.blindFamily === 'Roller' ? prev.withPelmet : true,
+    }));
+    setFocusedRowId(null);
+  }
+
+  function handleRowUnitToggle(rowId: string, nextUnit: UnitSystem) {
+    updateRow(rowId, (prev) => {
+      if (prev.unitSystem === nextUnit) return prev;
+      const wVal = parseFloat(prev.width);
+      const hVal = parseFloat(prev.height);
+      const nextW =
+        Number.isFinite(wVal) && wVal > 0
+          ? String(convertFromInches(convertToInches(wVal, prev.unitSystem), nextUnit))
+          : prev.width;
+      const nextH =
+        prev.height.trim() !== '' && Number.isFinite(hVal) && hVal >= 0
+          ? String(convertFromInches(convertToInches(hVal, prev.unitSystem), nextUnit))
+          : prev.height;
+      return { ...prev, unitSystem: nextUnit, width: nextW, height: nextH };
+    });
+  }
+
+  function handleApplyDefaultUnitAll(nextUnit: UnitSystem) {
+    setDefaultUnit(nextUnit);
+    setRows((prev) =>
+      prev.map((row) => {
+        if (row.unitSystem === nextUnit) return row;
+        const wVal = parseFloat(row.width);
+        const hVal = parseFloat(row.height);
+        const nextW =
+          Number.isFinite(wVal) && wVal > 0
+            ? String(convertFromInches(convertToInches(wVal, row.unitSystem), nextUnit))
+            : row.width;
+        const nextH =
+          row.height.trim() !== '' && Number.isFinite(hVal) && hVal >= 0
+            ? String(convertFromInches(convertToInches(hVal, row.unitSystem), nextUnit))
+            : row.height;
+        return { ...row, unitSystem: nextUnit, width: nextW, height: nextH };
+      })
+    );
+  }
+
+  function handleAddRows(count: number) {
+    setRows((prev) => {
+      const remaining = Math.max(0, MAX_QUICK_ROWS - prev.length);
+      const toAdd = Math.min(count, remaining);
+      if (toAdd <= 0) return prev;
+      const newRows = Array.from({ length: toAdd }, () => createBlankRow(defaultUnit));
+      const firstNewId = newRows[0].id;
+      setTimeout(() => {
+        inputRefs.current[firstNewId]?.focus();
+      }, 30);
+      return [...prev, ...newRows];
+    });
+  }
+
+  function handleDuplicateRow(index: number) {
+    setRows((prev) => {
+      if (prev.length >= MAX_QUICK_ROWS) return prev;
+      const src = prev[index];
+      const copy: QuickOrderRow = {
+        ...src,
+        id: generateSafeId('ROW'),
+      };
+      const next = [...prev];
+      next.splice(index + 1, 0, copy);
+      return next;
+    });
+  }
+
+  function handleRemoveRow(rowId: string) {
+    setRows((prev) => {
+      if (prev.length <= 1) {
+        return [createBlankRow(defaultUnit)];
+      }
+      return prev.filter((r) => r.id !== rowId);
+    });
+  }
+
+  function handleResetSheet() {
+    setRows([createBlankRow(defaultUnit)]);
+    setExcelNotice(null);
+    setAiStatus(null);
+    saveQuickOrderState(dealerUid, null);
+  }
+
+  async function handleDownloadExcelTemplate() {
+    setExcelBusy(true);
+    try {
+      await downloadDecoratedExcelTemplate();
+    } catch (err) {
+      setExcelNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to generate Excel template.',
+      });
+    } finally {
+      setExcelBusy(false);
+    }
+  }
+
+  async function handleUploadExcelFile(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const sheetName = wb.SheetNames[0];
+      if (!sheetName) {
+        setExcelNotice({ type: 'err', text: 'Uploaded spreadsheet has no sheets.' });
+        return;
+      }
+
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], {
+        header: 1,
+        defval: '',
+      });
+      if (matrix.length === 0) {
+        setExcelNotice({ type: 'err', text: 'No order rows found in the uploaded file.' });
+        return;
+      }
+
+      // Scan first 15 rows to support both Row-4 decorated template headers & Row-1 plain CSV headers
+      let headerRowIdx = -1;
+      for (let i = 0; i < Math.min(15, matrix.length); i += 1) {
+        const rowCells = Array.isArray(matrix[i]) ? matrix[i] : [];
+        const normCells = rowCells.map((c) =>
+          String(c ?? '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '')
+        );
+        const hasShadeCol = normCells.some((k) =>
+          ['shadecode', 'shade', 'code', 'shadeno', 'materialcode'].includes(k)
+        );
+        const hasWidthCol = normCells.some((k) => ['width', 'w', 'widthinch'].includes(k));
+        if (hasShadeCol || hasWidthCol) {
+          headerRowIdx = i;
+          break;
+        }
+      }
+
+      if (headerRowIdx < 0) {
+        setExcelNotice({
+          type: 'err',
+          text: 'Could not detect column headers (Shade Code, Width, Height). Please use the downloadable template.',
+        });
+        return;
+      }
+
+      const headerKeys = (Array.isArray(matrix[headerRowIdx]) ? matrix[headerRowIdx] : []).map((c) =>
+        String(c ?? '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '')
+      );
+
+      const dataRows = matrix.slice(headerRowIdx + 1, headerRowIdx + 1 + MAX_QUICK_ROWS);
+      const imported: QuickOrderRow[] = [];
+      let matchedCount = 0;
+      let unmatchedCount = 0;
+
+      for (const cells of dataRows) {
+        if (!Array.isArray(cells)) continue;
+        const norm: Record<string, unknown> = {};
+        headerKeys.forEach((hk, idx) => {
+          if (hk) norm[hk] = cells[idx] ?? '';
+        });
+
+        const shadeRaw = String(
+          norm.shadecode ?? norm.shade ?? norm.code ?? norm.shadeno ?? norm.materialcode ?? ''
+        ).trim();
+        const widthRaw = norm.width ?? norm.w ?? norm.widthinch ?? '';
+        const heightRaw = norm.height ?? norm.h ?? norm.length ?? norm.heightinch ?? '';
+
+        // Skip footer instruction banner if encountered
+        if (shadeRaw.toLowerCase().startsWith('ssg window blinds')) {
+          continue;
+        }
+        if (!shadeRaw && String(widthRaw).trim() === '' && String(heightRaw).trim() === '') {
+          continue;
+        }
+
+        const unitRaw = String(norm.unitincm ?? norm.unit ?? defaultUnit)
+          .trim()
+          .toLowerCase();
+        const unitSystem: UnitSystem = unitRaw.startsWith('cm') ? 'cm' : 'in';
+
+        const qtyNum = Math.max(1, Math.min(5000, Math.round(Number(norm.qty ?? norm.quantity ?? 1) || 1)));
+        const partsNum = Number(norm.parts14 ?? norm.parts ?? norm.splitparts ?? 1);
+        const splitParts: SplitParts = ([1, 2, 3, 4].includes(partsNum) ? partsNum : 1) as SplitParts;
+
+        const pelmetRaw = String(norm.pelmetyesno ?? norm.pelmet ?? 'yes')
+          .trim()
+          .toLowerCase();
+        const withPelmet = !['no', 'n', 'false', '0', 'without'].includes(pelmetRaw);
+
+        const driveRaw = String(norm.drivemanualmotorized ?? norm.drive ?? 'manual')
+          .trim()
+          .toLowerCase();
+        const driveType: DriveType = driveRaw.includes('motor') ? 'Motorized' : 'Manual';
+
+        const sideRaw = String(norm.sideleftright ?? norm.side ?? norm.chainside ?? 'right')
+          .trim()
+          .toLowerCase();
+        const mechanismSide: MechanismSide = sideRaw.startsWith('l') ? 'Left' : 'Right';
+
+        const remoteRaw = String(norm.remotenonesingledualmulti ?? norm.remote ?? '')
+          .trim()
+          .toLowerCase();
+        let remoteType: RemoteType = driveType === 'Motorized' ? 'single' : 'none';
+        if (driveType === 'Motorized') {
+          if (remoteRaw.includes('multi')) remoteType = 'multi';
+          else if (remoteRaw.includes('dual')) remoteType = 'dual';
+          else remoteType = 'single';
+        }
+
+        const locationRaw = String(
+          norm.locationroom ?? norm.location ?? norm.room ?? norm.roomtag ?? ''
+        )
+          .replace(/\s*\(example\)\s*$/i, '')
+          .trim()
+          .slice(0, 80);
+
+        const { exactMatches, suggestions } = shadeRaw
+          ? resolveShadeQuery(shadeRaw)
+          : { exactMatches: [], suggestions: [] };
+        const picked = exactMatches[0] || (suggestions.length === 1 ? suggestions[0] : null);
+        if (picked) matchedCount += 1;
+        else unmatchedCount += 1;
+
+        imported.push({
+          id: generateSafeId('ROW'),
+          shadeQuery: picked ? picked.shadeCode : shadeRaw,
+          selectedMatch: picked,
+          withPelmet: picked?.blindFamily === 'Roller' ? withPelmet : true,
+          unitSystem,
+          width: String(widthRaw).trim(),
+          height: String(heightRaw).trim() === '' ? '0' : String(heightRaw).trim(),
+          driveType,
+          remoteType,
+          mechanismSide,
+          splitParts,
+          quantity: qtyNum,
+          roomTag: locationRaw,
+        });
+      }
+
+      if (imported.length === 0) {
+        setExcelNotice({
+          type: 'err',
+          text: 'Could not read any filled order rows. Enter sizes & shade codes below the column headers and re-upload.',
+        });
+        return;
+      }
+
+      setRows((prev) => {
+        const isFreshBlank =
+          prev.length === 1 && !prev[0].shadeQuery.trim() && !prev[0].width && !prev[0].height;
+        const base = isFreshBlank ? imported : [...prev, ...imported];
+        return base.slice(0, MAX_QUICK_ROWS);
+      });
+
+      setExcelNotice({
+        type: 'ok',
+        text: `Imported ${imported.length} row(s): ${matchedCount} auto-matched${unmatchedCount > 0 ? `, ${unmatchedCount} need shade selection` : ''}.`,
+      });
+    } catch (err) {
+      setExcelNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to parse spreadsheet file.',
+      });
+    }
+  }
+
+  async function handleExtractFromPhoto(imageDataUrl: string, fileName?: string) {
+    setAiExtracting(true);
+    setAiStatus(null);
+    try {
+      const res = await apiRequest<{
+        rows: Array<{
+          shadeCode?: string;
+          width?: number;
+          height?: number;
+          unit?: 'in' | 'cm';
+          quantity?: number;
+          parts?: 1 | 2 | 3 | 4;
+          pelmet?: boolean;
+          drive?: 'Manual' | 'Motorized';
+          side?: 'Left' | 'Right';
+          room?: string;
+          rawNote?: string;
+        }>;
+        summaryNote?: string;
+      }>('/api/extract-handwritten-order', token || null, {
+        method: 'POST',
+        body: JSON.stringify({ imageDataUrl }),
+      });
+
+      const rawRows = Array.isArray(res?.rows) ? res.rows : [];
+      if (rawRows.length === 0) {
+        setAiStatus({
+          type: 'warn',
+          text: 'No clear blind dimensions were detected automatically. You can still review this photo or submit directly to Admin.',
+        });
+        setHandwrittenReviewModal({
+          photoUrl: imageDataUrl,
+          fileName: fileName || pendingPhoto?.fileName || 'Handwritten Order Sheet',
+          rows: [],
+          summaryNote: 'No clear dimensions could be read. You can enter rows manually or send this photo directly to Admin.',
+        });
+        return;
+      }
+
+      let matchedCount = 0;
+      const converted: HandwrittenReviewRow[] = rawRows.slice(0, MAX_QUICK_ROWS).map((r, i) => {
+        const query = (r.shadeCode || '').trim();
+        const { exactMatches, suggestions } = query
+          ? resolveShadeQuery(query)
+          : { exactMatches: [], suggestions: [] };
+        const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
+        if (picked) matchedCount += 1;
+        const driveType: DriveType = r.drive === 'Motorized' ? 'Motorized' : 'Manual';
+        return {
+          id: `hw-${i}-${Date.now()}`,
+          included: true,
+          shadeCode: picked ? picked.shadeCode : query,
+          matchedShade: picked,
+          width: r.width && r.width > 0 ? String(r.width) : '',
+          height: r.height !== undefined && r.height >= 0 ? String(r.height) : '0',
+          unit: (r.unit === 'cm' ? 'cm' : 'in') as UnitSystem,
+          quantity: Math.max(1, Math.min(5000, Math.round(r.quantity || 1))),
+          parts: (r.parts && [1, 2, 3, 4].includes(r.parts) ? r.parts : 1) as SplitParts,
+          pelmet: picked?.blindFamily === 'Roller' ? r.pelmet !== false : true,
+          drive: driveType,
+          side: r.side === 'Left' ? 'Left' : 'Right',
+          room: (r.room || '').trim().slice(0, 80),
+          rawNote: r.rawNote || '',
+        };
+      });
+
+      setHandwrittenReviewModal({
+        photoUrl: imageDataUrl,
+        fileName: fileName || pendingPhoto?.fileName || 'Handwritten Order Sheet',
+        rows: converted,
+        summaryNote: res?.summaryNote || `Detected ${converted.length} size line(s) (${matchedCount} shade(s) auto-matched).`,
+      });
+
+      setAiStatus({
+        type: 'ok',
+        text: `AI scanned ${converted.length} line(s) (${matchedCount} matched). Review popup opened for verification!`,
+      });
+    } catch (err) {
+      setAiStatus({
+        type: 'warn',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Auto-read could not complete. You can still send this photo directly to Admin.',
+      });
+    } finally {
+      setAiExtracting(false);
+    }
+  }
+
+  function handleConfirmHandwrittenReview() {
+    if (!handwrittenReviewModal) return;
+    const included = handwrittenReviewModal.rows.filter((r) => r.included);
+    if (included.length === 0) {
+      setHandwrittenReviewModal(null);
+      return;
+    }
+
+    const converted: QuickOrderRow[] = included.map((r) => {
+      const { exactMatches, suggestions } = r.shadeCode.trim()
+        ? resolveShadeQuery(r.shadeCode.trim())
+        : { exactMatches: [], suggestions: [] };
+      const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
+
+      return {
+        id: generateSafeId('ROW'),
+        shadeQuery: picked ? picked.shadeCode : r.shadeCode,
+        selectedMatch: picked,
+        withPelmet: picked?.blindFamily === 'Roller' ? r.pelmet : true,
+        unitSystem: r.unit,
+        width: r.width.trim(),
+        height: r.height.trim() === '' ? '0' : r.height.trim(),
+        driveType: r.drive,
+        remoteType: r.drive === 'Motorized' ? 'single' : 'none',
+        mechanismSide: r.side,
+        splitParts: r.parts,
+        quantity: Math.max(1, r.quantity || 1),
+        roomTag: r.room.trim(),
+      };
+    });
+
+    setRows((prev) => {
+      const isFreshBlank =
+        prev.length === 1 && !prev[0].shadeQuery.trim() && !prev[0].width && !prev[0].height;
+      const base = isFreshBlank ? converted : [...prev, ...converted];
+      return base.slice(0, MAX_QUICK_ROWS);
+    });
+
+    setAiStatus({
+      type: 'ok',
+      text: `Added ${converted.length} confirmed item(s) from handwritten note into your order sheet.`,
+    });
+    setHandwrittenReviewModal(null);
+  }
+
+  async function handleQuickPhotoSelect(files: FileList | null) {
+    if (!files || files.length === 0 || !onPendingPhotoChange) return;
+    setPhotoBusy(true);
+    setAiStatus(null);
+    try {
+      const file = files[0];
+      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.72, 95000);
+      onPendingPhotoChange({ dataUrl, fileName: file.name });
+      setPhotoBusy(false);
+      await handleExtractFromPhoto(dataUrl, file.name);
+    } catch (err) {
+      setAiStatus({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to process uploaded photo.',
+      });
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  const computedRows = useMemo(() => {
+    return rows.map((row, index) => {
+      const match = row.selectedMatch;
+      const resolution = row.shadeQuery.trim()
+        ? resolveShadeQuery(row.shadeQuery)
+        : { exactMatches: [], suggestions: [] };
+
+      const safeSplit: SplitParts = (
+        [1, 2, 3, 4].includes(Number(row.splitParts)) ? row.splitParts : 1
+      ) as SplitParts;
+      const safeWindowQty = Math.max(
+        1,
+        Number.isFinite(row.quantity) ? Math.floor(row.quantity) : 1
+      );
+      const totalPieces = safeWindowQty * safeSplit;
+
+      const parsedW = parseFloat(row.width) || 0;
+      const hasHeightInput = row.height.trim() !== '';
+      const rawParsedH = parseFloat(row.height);
+      const parsedH = hasHeightInput && Number.isFinite(rawParsedH) ? rawParsedH : 0;
+      const widthInches = convertToInches(parsedW, row.unitSystem);
+      const heightInches = convertToInches(parsedH, row.unitSystem);
+      const partWidthRaw = parsedW > 0 ? parsedW / safeSplit : 0;
+      const partWidthInches = widthInches > 0 ? widthInches / safeSplit : 0;
+      const actualSqFt =
+        partWidthInches > 0 && heightInches > 0
+          ? Number(((partWidthInches * heightInches) / 144).toFixed(2))
+          : 0;
+
+      const queryTrimmed = row.shadeQuery.trim();
+
+      if (!match) {
+        return {
+          row,
+          index,
+          resolution,
+          product: null,
+          safeSplit,
+          safeWindowQty,
+          totalPieces,
+          partWidthRaw,
+          partWidthInches,
+          widthInches: partWidthInches,
+          heightInches,
+          actualSqFt,
+          chargeableSqFt: 0,
+          isMinApplied: false,
+          rrpUnitPrice: 0,
+          rrpLineTotal: 0,
+          unitPrice: 0,
+          lineTotal: 0,
+          lineWeightKg: 0,
+          gramsPerSqFt: 0,
+          blindGstRate: (gstSlab === '9' ? 9 : gstSlab === '18' ? 18 : 5) as 5 | 9 | 18,
+          gstAmount: 0,
+          hasSplitMotorGst: false,
+          dimInvalid: false,
+          widthOutOfBounds: false,
+          heightOutOfBounds: false,
+          isAutoMatched: false,
+          isUnmatched: Boolean(queryTrimmed),
+          belowMoq: false,
+          moqBreakdown: null,
+          isReady: false,
+          lineItem: null as ConfiguredLineItem | null,
+        };
+      }
+
+      const effectiveWithPelmet = match.blindFamily === 'Roller' ? row.withPelmet : true;
+      const product =
+        match.blindFamily === 'Roller'
+          ? getRollerProductVariant(effectiveWithPelmet)
+          : match.product;
+
+      const minSqFt = getMinChargeableSqFt(product);
+      const hasValidDims = parsedW > 0 && hasHeightInput && Number.isFinite(rawParsedH) && rawParsedH >= 0;
+      const chargeableSqFt = hasValidDims
+        ? Number(Math.max(minSqFt, actualSqFt).toFixed(2))
+        : 0;
+      const isMinApplied = hasValidDims && actualSqFt < minSqFt;
+
+      const widthOutOfBounds =
+        hasValidDims &&
+        (partWidthInches < product.minWidthIn || partWidthInches > product.maxWidthIn);
+      const heightOutOfBounds =
+        hasValidDims &&
+        (heightInches < product.minHeightIn || heightInches > product.maxHeightIn);
+      const dimOutOfBounds = widthOutOfBounds || heightOutOfBounds;
+
+      const isAutoMatched = Boolean(
+        match &&
+          queryTrimmed.length > 0 &&
+          match.shadeCode.toLowerCase() !== queryTrimmed.toLowerCase()
+      );
+      const isUnmatched = false;
+
+      const effectiveControlSide: ControlSide =
+        row.driveType === 'Motorized' ? 'Motorized' : row.mechanismSide;
+      const effectiveRemoteType: RemoteType =
+        row.driveType === 'Motorized'
+          ? row.remoteType === 'none'
+            ? 'single'
+            : row.remoteType
+          : 'none';
+      const rrpUnitPrice = hasValidDims
+        ? calculateUnitWholesalePrice(
+            product,
+            match.material,
+            partWidthInches,
+            heightInches,
+            effectiveWithPelmet,
+            effectiveControlSide,
+            effectiveRemoteType
+          )
+        : 0;
+      const unitPrice = applyTradeDiscount(rrpUnitPrice, discountPercent);
+      const rrpLineTotal = Number((rrpUnitPrice * totalPieces).toFixed(2));
+      const lineTotal = Number((unitPrice * totalPieces).toFixed(2));
+
+      const moqBreakdown = calculateWholesaleMoq(
+        product,
+        partWidthInches || 48,
+        hasHeightInput && Number.isFinite(rawParsedH) ? heightInches : 60,
+        effectiveWithPelmet
+      );
+      const belowMoq = hasValidDims && totalPieces < moqBreakdown.finalMoq;
+      const isReady =
+        hasValidDims &&
+        !dimOutOfBounds &&
+        !belowMoq &&
+        totalPieces >= 1 &&
+        rrpUnitPrice > 0;
+
+      const weightInfo = calculateLineWeight(
+        product.category,
+        actualSqFt,
+        totalPieces,
+        transportSettings,
+        effectiveControlSide
+      );
+
+      const gstInfo = calculateLineGst({
+        shadeType: product.category,
+        controlSide: effectiveControlSide,
+        unitWholesalePrice: unitPrice,
+        motorRrpPrice: product.motorPricePerUnit,
+        discountPercent,
+        quantity: totalPieces,
+        remoteType: effectiveRemoteType,
+        gstSlab,
+      });
+
+      const lineItem: ConfiguredLineItem | null = isReady
+        ? {
+            localId: generateSafeId('LI'),
+            roomTag: row.roomTag.trim().slice(0, 80),
+            shadeType: product.category,
+            productId: product.id,
+            productName: product.name,
+            materialName: `${match.material.collection} — ${match.material.name}`,
+            materialCode: match.shadeCode,
+            swatchHex: match.material.swatchHex,
+            unitSystem: row.unitSystem,
+            width: Number(partWidthRaw.toFixed(1)),
+            height: Number(parsedH.toFixed(1)),
+            widthInches: Number(partWidthInches.toFixed(2)),
+            heightInches: Number(heightInches.toFixed(2)),
+            areaSqFt: Number(chargeableSqFt.toFixed(2)),
+            withPelmet: effectiveWithPelmet,
+            pelmetType: effectiveWithPelmet ? product.pelmetName : product.noPelmetLabel,
+            mountType: 'Inside Mount',
+            controlSide: effectiveControlSide,
+            mechanismSide: row.mechanismSide,
+            calculatedMoq: moqBreakdown.finalMoq,
+            moqBreakdown,
+            quantity: totalPieces,
+            splitParts: safeSplit,
+            windowQuantity: safeWindowQty,
+            windowWidth: Number(parsedW.toFixed(1)),
+            windowWidthInches: Number(widthInches.toFixed(2)),
+            rrpUnitPrice,
+            discountPercent,
+            unitWholesalePrice: unitPrice,
+            lineTotal,
+            blindGstRate: gstInfo.blindGstRate,
+            blindGstAmount: gstInfo.blindGstAmount,
+            motorUnitPrice: gstInfo.motorUnitPrice,
+            motorGstAmount: gstInfo.motorGstAmount,
+            gstAmount: gstInfo.gstAmount,
+            lineTotalWithGst: gstInfo.lineTotalWithGst,
+            unitWeightGrams: weightInfo.unitWeightGrams,
+            lineWeightKg: weightInfo.lineWeightKg,
+            ...(effectiveRemoteType !== 'none' ? { remoteType: effectiveRemoteType } : {}),
+          }
+        : null;
+
+      return {
+        row,
+        index,
+        resolution,
+        product,
+        safeSplit,
+        safeWindowQty,
+        totalPieces,
+        partWidthRaw,
+        partWidthInches,
+        widthInches: partWidthInches,
+        heightInches,
+        actualSqFt,
+        chargeableSqFt,
+        isMinApplied,
+        rrpUnitPrice,
+        rrpLineTotal,
+        unitPrice,
+        lineTotal,
+        lineWeightKg: isReady ? weightInfo.lineWeightKg : 0,
+        gramsPerSqFt: weightInfo.gramsPerSqFt,
+        blindGstRate: gstInfo.blindGstRate,
+        gstAmount: isReady ? gstInfo.gstAmount : 0,
+        hasSplitMotorGst: gstInfo.motorUnitPrice > 0 && gstInfo.blindGstRate === 5,
+        dimInvalid: dimOutOfBounds,
+        widthOutOfBounds,
+        heightOutOfBounds,
+        isAutoMatched,
+        isUnmatched,
+        belowMoq,
+        moqBreakdown,
+        isReady,
+        lineItem,
+      };
+    });
+  }, [rows, discountPercent, gstSlab, transportSettings]);
+
+  const summary = useMemo(() => {
+    const readyItems: ConfiguredLineItem[] = [];
+    let totalUnits = 0;
+    let totalSqFt = 0;
+    let totalRrpAmount = 0;
+    let totalAmount = 0;
+    let totalWeightKg = 0;
+
+    for (const c of computedRows) {
+      if (c.isReady && c.lineItem) {
+        readyItems.push(c.lineItem);
+        totalUnits += c.lineItem.quantity;
+        totalSqFt += c.chargeableSqFt * c.lineItem.quantity;
+        totalRrpAmount += c.rrpLineTotal;
+        totalAmount += c.lineTotal;
+        totalWeightKg += c.lineWeightKg;
+      }
+    }
+
+    const roundedWeightKg = Number(totalWeightKg.toFixed(2));
+    const chargeableWeightKg = getChargeableWeightKg(roundedWeightKg);
+    const deliveryRegion = detectDeliveryRegion(shippingAddress);
+    const isAhmedabad = deliveryRegion === 'ahmedabad';
+    const rawTransport = calculateTransportCharge(
+      roundedWeightKg,
+      transportSettings,
+      shippingAddress
+    );
+    const transportCharge = isAhmedabad
+      ? 0
+      : rawTransport > 1000
+        ? 300
+        : rawTransport;
+    const gstSummary = aggregateOrderGst(readyItems, { gstSlab });
+
+    return {
+      readyItems,
+      validCount: readyItems.length,
+      totalUnits,
+      totalSqFt: totalSqFt.toFixed(2),
+      totalWeightKg: roundedWeightKg,
+      chargeableWeightKg,
+      deliveryRegion,
+      isAhmedabad,
+      rawTransport,
+      transportCharge,
+      totalRrpAmount: Number(totalRrpAmount.toFixed(2)),
+      totalAmount: Number(totalAmount.toFixed(2)),
+      gstSummary,
+    };
+  }, [computedRows, gstSlab, transportSettings, shippingAddress]);
+
+  const familyBadgeStyles: Record<'Roller' | 'Zebra' | 'Wooden' | 'Roman', string> = {
+    Roller: 'bg-blue-100 text-blue-900 border-2 border-blue-400 font-bold',
+    Zebra: 'bg-purple-100 text-purple-900 border-2 border-purple-400 font-bold',
+    Wooden: 'bg-amber-100 text-amber-950 border-2 border-amber-400 font-bold',
+    Roman: 'bg-emerald-100 text-emerald-950 border-2 border-emerald-400 font-bold',
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Compact Editorial Header & Global Unit Toolbar (keeps Row #1 visible above the fold) */}
+      <div className="relative rounded-2xl overflow-hidden border border-white/70 shadow-lg bg-[#0F172A]">
+        <img
+          src="/src/assets/images/portal_hero_livingroom_1797917725023.jpg"
+          alt="Modern living room with architectural roller and zebra window blinds"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-70"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/92 via-[#0F172A]/74 to-[#0F172A]/45"
+        />
+
+        <div className="relative z-10 px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div className="max-w-2xl space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-blue-200 font-medium">
+              <img
+                src={COMPANY_LOGO_URL}
+                alt="SSG Window Blinds Logo"
+                referrerPolicy="no-referrer"
+                className="h-5 w-5 rounded bg-white object-contain p-0.5 border border-white/40 shrink-0"
+              />
+              <span className="font-bold text-white tracking-wide">SSG Window Blinds</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-emerald-300">Discount {discountPercent}% RRP</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-white/90">{getGstSlabLabel(gstSlab)}</span>
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight text-balance leading-tight">
+              {t.qoTitle}
+            </h1>
+            <p className="hidden sm:block text-xs font-medium text-slate-200 leading-snug max-w-xl">
+              {t.qoSubtitle}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-xs font-semibold text-slate-200">{t.qoDefaultUnit}</span>
+              <div className="flex items-center gap-1 p-0.5 bg-white/15 backdrop-blur-sm border border-white/25 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => handleApplyDefaultUnitAll('in')}
+                  className={`px-2.5 py-1 text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    defaultUnit === 'in'
+                      ? 'bg-[#2563EB] text-white shadow'
+                      : 'text-slate-100 hover:bg-white/15'
+                  }`}
+                >
+                  in ({t.qoApplyUnitAll})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyDefaultUnitAll('cm')}
+                  className={`px-2.5 py-1 text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    defaultUnit === 'cm'
+                      ? 'bg-[#2563EB] text-white shadow'
+                      : 'text-slate-100 hover:bg-white/15'
+                  }`}
+                >
+                  cm ({t.qoApplyUnitAll})
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetSheet}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-slate-900 bg-white/95 hover:bg-white border border-white/80 rounded-lg cursor-pointer whitespace-nowrap shadow-sm"
+              >
+                <RotateCcw className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>{t.qoClearAll}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Compact Mini Blind Showcase Strip */}
+          <div className="hidden md:grid grid-cols-4 lg:grid-cols-2 gap-2 lg:w-[232px] shrink-0">
+            {[
+              {
+                label: 'Roller',
+                src: '/src/assets/images/shade_roller_solar_1796669424852.jpg',
+                tabId: 'standard',
+              },
+              {
+                label: 'Zebra',
+                src: '/src/assets/images/shade_zebra_dual_1796669424548.jpg',
+                tabId: 'standard',
+              },
+              {
+                label: 'Custom Print',
+                src: '/src/assets/images/custom_printed_blind_showcase_1797917725434.jpg',
+                tabId: SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
+              },
+              {
+                label: 'Curtain Track',
+                src: '/src/assets/images/curtain_track_arabian_wave_1797917724224.jpg',
+                tabId: SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
+              },
+            ].map((tile) => (
+              <button
+                key={tile.label}
+                type="button"
+                onClick={() => {
+                  setOrderTab(tile.tabId);
+                  setCustomAddedNotice(null);
+                }}
+                className="group relative aspect-[16/9] rounded-lg overflow-hidden border border-white/30 bg-slate-900/60 shadow-md cursor-pointer text-left"
+              >
+                <img
+                  src={tile.src}
+                  alt={tile.label}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+                <span className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-[9px] font-semibold text-white truncate">
+                  {tile.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 4-Option Product Type Slider */}
+      {(() => {
+        const customizedRollerProd = resolveSpecialtyProduct(
+          SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
+          customProducts
+        );
+        const curtainTrackProd = resolveSpecialtyProduct(
+          SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
+          customProducts
+        );
+        const honeycombProd = resolveSpecialtyProduct(
+          SPECIALTY_PRODUCT_IDS.HONEYCOMB,
+          customProducts
+        );
+        const builtinIds = new Set<string>([
+          SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
+          SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
+          SPECIALTY_PRODUCT_IDS.HONEYCOMB,
+        ]);
+        const extraActiveProducts = customProducts.filter(
+          (cp) => cp.active && !builtinIds.has(cp.id)
+        );
+
+        const tabs: Array<{
+          id: string;
+          title: string;
+          subtitle: string;
+          icon: 'standard' | 'custom' | 'track' | 'honeycomb';
+          product?: CustomProductDefinition | null;
+        }> = [
+          {
+            id: 'standard',
+            title: 'Roller · Zebra · Wooden · Roman',
+            subtitle: 'Direct shade entry',
+            icon: 'standard',
+          },
+          ...(customizedRollerProd
+            ? [
+                {
+                  id: customizedRollerProd.id,
+                  title: 'Customized Blind',
+                  subtitle: 'Roller · Zebra',
+                  icon: 'custom' as const,
+                  product: customizedRollerProd,
+                },
+              ]
+            : []),
+          ...(curtainTrackProd
+            ? [
+                {
+                  id: curtainTrackProd.id,
+                  title: 'Curtain Track',
+                  subtitle: 'Arabian / 3-Pleat',
+                  icon: 'track' as const,
+                  product: curtainTrackProd,
+                },
+              ]
+            : []),
+          ...(honeycombProd &&
+          customProducts.some((cp) => cp.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && cp.active)
+            ? [
+                {
+                  id: honeycombProd.id,
+                  title: 'Honeycomb',
+                  subtitle: 'Cellular / TDBU',
+                  icon: 'honeycomb' as const,
+                  product: honeycombProd,
+                },
+              ]
+            : []),
+          ...extraActiveProducts.map((cp) => ({
+            id: cp.id,
+            title: cp.categoryLabel || cp.name,
+            subtitle: cp.code,
+            icon: 'custom' as const,
+            product: cp,
+          })),
+        ];
+
+        const activeSpecialtyTab = tabs.find((tb) => tb.id === orderTab && tb.id !== 'standard');
+        const isHoneycombUpcoming =
+          activeSpecialtyTab?.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB &&
+          !customProducts.some((cp) => cp.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && cp.active);
+
+        return (
+          <>
+            <div className="bg-white/92 backdrop-blur-md border-2 border-white/80 rounded-2xl p-2 shadow-[0_8px_28px_rgba(15,23,42,0.14)]">
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5 snap-x">
+                {tabs.map((tab) => {
+                  const isActive = orderTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setOrderTab(tab.id);
+                        setCustomAddedNotice(null);
+                      }}
+                      className={`snap-start shrink-0 flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-left border-2 transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#0F172A] text-white border-[#0F172A] shadow-md'
+                          : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                          isActive
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-white text-blue-700 border border-slate-200'
+                        }`}
+                      >
+                        {tab.icon === 'standard' && <Layers className="w-4 h-4" />}
+                        {tab.icon === 'custom' && <Sparkles className="w-4 h-4" />}
+                        {tab.icon === 'track' && <SlidersHorizontal className="w-4 h-4" />}
+                        {tab.icon === 'honeycomb' && <Hexagon className="w-4 h-4" />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs sm:text-sm font-extrabold leading-tight whitespace-nowrap">
+                          {tab.title}
+                        </span>
+                        <span
+                          className={`block text-[10px] sm:text-[11px] font-medium whitespace-nowrap ${
+                            isActive ? 'text-slate-300' : 'text-slate-500'
+                          }`}
+                        >
+                          {tab.subtitle}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {customAddedNotice && (
+              <div className="p-3.5 bg-emerald-50 border-2 border-emerald-300 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-900">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>{customAddedNotice}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {onOpenDraftPo && (
+                    <button
+                      type="button"
+                      onClick={onOpenDraftPo}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer shadow-sm"
+                    >
+                      <span>Open Draft PO{draftItemCount > 0 ? ` (${draftItemCount})` : ''}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCustomAddedNotice(null)}
+                    aria-label="Dismiss"
+                    className="p-1 text-emerald-800 hover:bg-emerald-100 rounded cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isHoneycombUpcoming ? (
+              <div className="bg-white/95 backdrop-blur-sm border border-[#E2E8F0] rounded-2xl shadow-md overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch">
+                <div className="md:col-span-5 relative min-h-[220px] bg-slate-100">
+                  <img
+                    src="/src/assets/images/honeycomb_cellular_blind_1797917726411.jpg"
+                    alt="Honeycomb cellular window blind"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="md:col-span-7 p-8 sm:p-10 flex flex-col justify-center space-y-4">
+                  <p className="text-xs font-semibold text-amber-700">Upcoming soon</p>
+                  <h2 className="text-2xl font-extrabold text-slate-900">
+                    Honeycomb Cellular Blind
+                  </h2>
+                  <p className="text-sm text-slate-600 leading-relaxed max-w-md">
+                    Online ordering for Honeycomb blinds is launching soon. Until then, please place orders for Roller, Zebra, Wooden, Roman, Customized Blind, or Curtain Track.
+                  </p>
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setOrderTab('standard')}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#0F172A] hover:bg-slate-800 rounded-xl cursor-pointer shadow-sm"
+                    >
+                      <span>Order Roller / Zebra / Wooden / Roman</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              activeSpecialtyTab?.product && (
+                <div className="space-y-4">
+                  {(activeSpecialtyTab.id === SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER ||
+                    activeSpecialtyTab.id === SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK ||
+                    activeSpecialtyTab.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB) && (
+                    <div className="relative rounded-2xl overflow-hidden border border-[#CBD5E1] shadow-sm bg-[#0F172A] grid grid-cols-1 md:grid-cols-12 items-stretch">
+                      <div className="md:col-span-4 aspect-[16/9] md:aspect-auto relative overflow-hidden">
+                        <img
+                          src={
+                            activeSpecialtyTab.id === SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER
+                              ? '/src/assets/images/custom_printed_blind_showcase_1797917725434.jpg'
+                              : activeSpecialtyTab.id === SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK
+                                ? '/src/assets/images/curtain_track_arabian_wave_1797917724224.jpg'
+                                : '/src/assets/images/honeycomb_cellular_blind_1797917726411.jpg'
+                          }
+                          alt={activeSpecialtyTab.product.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="md:col-span-8 p-5 sm:p-6 flex flex-col justify-center text-white bg-gradient-to-r from-[#0F172A] to-[#1E293B]">
+                        <p className="text-xs font-medium text-blue-300 mb-1">
+                          {activeSpecialtyTab.product.categoryLabel} · {activeSpecialtyTab.product.code}
+                        </p>
+                        <h2 className="text-lg sm:text-xl font-bold text-white">
+                          {activeSpecialtyTab.product.name}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl leading-relaxed">
+                          {activeSpecialtyTab.product.description}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                  <CustomProductConfiguratorModal
+                    key={activeSpecialtyTab.product.id}
+                    inline
+                    product={activeSpecialtyTab.product}
+                    discountPercent={discountPercent}
+                    gstSlab={gstSlab}
+                    transportSettings={transportSettings}
+                    onAddLineItem={(item) => {
+                      if (onAddCustomLineItem) {
+                        onAddCustomLineItem(item);
+                      } else {
+                        onProceedToSubmitPo([item]);
+                      }
+                      setCustomAddedNotice(
+                        `Added "${item.productName}" (${item.quantity} ${item.quantity === 1 ? 'unit' : 'units'} · ${formatWholeCurrency(item.lineTotalWithGst ?? item.lineTotal)} incl. GST) to Draft PO.`
+                      );
+                    }}
+                  />
+                  {draftItemCount > 0 && onOpenDraftPo && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={onOpenDraftPo}
+                        className="inline-flex items-center gap-2 px-5 py-3 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md cursor-pointer"
+                      >
+                        <span>Review Draft PO &amp; Confirm ({draftItemCount})</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+          </>
+        );
+      })()}
+
+      {orderTab === 'standard' && (
+      <>
+      {/* Clean Full-Width Excel Template Import Toolbar */}
+      <div className="bg-white/92 backdrop-blur-md border-2 border-white/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_8px_28px_rgba(15,23,42,0.12)]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center justify-center shrink-0">
+            <FileSpreadsheet className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-bold text-slate-900">Bulk Excel / CSV Import</p>
+            <p className="text-[11px] text-slate-600">
+              Download styled Excel sheet with borders &amp; dropdowns, fill &amp; upload back
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={excelBusy}
+            onClick={() => void handleDownloadExcelTemplate()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer disabled:opacity-60"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{excelBusy ? 'Creating…' : 'Template (.xlsx)'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={downloadCsvOrderTemplate}
+            title="Download plain CSV format"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer"
+          >
+            <span>CSV</span>
+          </button>
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            <span>Upload Excel / CSV</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={(e) => {
+                void handleUploadExcelFile(e.target.files);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+          </label>
+          {onPendingPhotoChange && (
+            <label
+              title="Printed Excel format ya handwritten size sheet ka photo upload karein — Admin verify karke order final kar denge"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer ${
+                photoBusy ? 'opacity-60 pointer-events-none' : ''
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{photoBusy ? 'Compressing…' : pendingPhoto ? 'Replace Photo' : 'Upload Size Photo'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  void handleQuickPhotoSelect(e.target.files);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+            </label>
+          )}
+        </div>
+      </div>
+
+      {/* Attached Printed Excel / Handwritten Size Sheet Photo Preview */}
+      {pendingPhoto && (
+        <div className="bg-blue-50/95 border-2 border-blue-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() =>
+                setZoomPhoto({
+                  code: 'SIZE SHEET',
+                  url: pendingPhoto.dataUrl,
+                  label: pendingPhoto.fileName,
+                })
+              }
+              className="relative h-14 w-14 rounded-lg overflow-hidden border-2 border-white shadow shrink-0 cursor-zoom-in group"
+              title="Tap to zoom photo"
+            >
+              <img
+                src={pendingPhoto.dataUrl}
+                alt={pendingPhoto.fileName}
+                className="h-full w-full object-cover"
+              />
+              <span className="absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center transition-colors">
+                <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100" />
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-blue-950 truncate">
+                Size Sheet Photo Attached · {Math.max(1, Math.round((pendingPhoto.dataUrl.length * 3) / 4 / 1024))} KB
+              </p>
+              <p className="text-[11px] text-blue-800 truncate">{pendingPhoto.fileName}</p>
+              <p className="text-[10px] font-medium text-blue-700 mt-0.5">
+                Order submit hone par ye photo Admin ko verification ke liye directly mil jayega.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={aiExtracting}
+              onClick={() => void handleExtractFromPhoto(pendingPhoto.dataUrl, pendingPhoto.fileName)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-900 bg-white hover:bg-blue-100 border border-blue-300 rounded-lg cursor-pointer disabled:opacity-60"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{aiExtracting ? 'Reading…' : 'Auto-Read Sizes'}</span>
+            </button>
+            {onPendingPhotoChange && (
+              <button
+                type="button"
+                onClick={() => onPendingPhotoChange(null)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-lg cursor-pointer"
+                title="Remove photo"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Remove</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+
+
+
+
+      {excelNotice && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+            excelNotice.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : 'bg-red-50 border-red-300 text-red-900'
+          }`}
+        >
+          <span>{excelNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setExcelNotice(null)}
+            className="p-1 rounded hover:bg-black/5 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Structured Order Lines Sheet */}
+      <div className="bg-white/93 backdrop-blur-md border-2 border-white/80 rounded-2xl overflow-visible shadow-[0_12px_36px_rgba(15,23,42,0.16)]">
+        <div className="px-4 sm:px-5 py-3 bg-slate-100 border-b-2 border-slate-300 rounded-t-2xl flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs sm:text-sm font-mono font-extrabold uppercase tracking-wider text-slate-900">
+              Order Lines ({rows.length})
+            </span>
+            <span className="hidden sm:inline text-xs font-medium text-slate-600">
+              · {t.qoColShade} · {t.qoColDimensions}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold">
+            {discountPercent > 0 && (
+              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 whitespace-nowrap">
+                -{discountPercent}% RRP
+              </span>
+            )}
+            <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-900 border border-blue-200 whitespace-nowrap">
+              {getGstSlabLabel(gstSlab)}
+            </span>
+          </div>
+        </div>
+
+        {/* Clean Card-Formatted Order Rows (1-col mobile, 2x2 md/lg, spacious 4-col xl) */}
+        <div className="divide-y-2 divide-slate-200">
+          {computedRows.map((c) => {
+            const { row, index, resolution, product } = c;
+            const match = row.selectedMatch;
+            const isRoller = match?.blindFamily === 'Roller';
+            const showSuggestions =
+              focusedRowId === row.id &&
+              row.shadeQuery.trim().length > 0 &&
+              (!match || resolution.exactMatches.length === 0) &&
+              resolution.suggestions.length > 0;
+
+            const dualFamilyOptions =
+              match && resolution.exactMatches.length > 1 ? resolution.exactMatches : [];
+
+            return (
+              <div
+                key={row.id}
+                className={`p-4 sm:px-5 sm:py-4 transition-colors space-y-3 ${
+                  c.isReady ? 'bg-white' : 'bg-slate-50/75'
+                }`}
+              >
+                {/* Row Header Strip: Line #, Auto-Detected Blind Type, Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center justify-center min-w-[30px] h-7 px-2 rounded-lg bg-[#0F172A] text-xs font-mono font-extrabold text-white tabular-nums shrink-0">
+                      #{index + 1}
+                    </span>
+
+                    {match ? (
+                      <>
+                        <span
+                          className={`px-2.5 py-0.5 text-xs font-extrabold rounded-md border-2 whitespace-nowrap ${
+                            familyBadgeStyles[match.blindFamily]
+                          }`}
+                        >
+                          {t.qoBlindFamilies[match.blindFamily]}
+                        </span>
+
+                        {dualFamilyOptions.length > 1 &&
+                          dualFamilyOptions
+                            .filter((opt) => opt.key !== match.key)
+                            .map((alt) => (
+                              <button
+                                key={alt.key}
+                                type="button"
+                                onClick={() => handlePickSuggestion(row.id, alt)}
+                                className="px-2 py-0.5 text-xs font-bold text-slate-800 hover:text-slate-950 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded cursor-pointer whitespace-nowrap"
+                              >
+                                Switch: {t.qoBlindFamilies[alt.blindFamily]} ({formatCurrency(alt.material.ratePerSqFt)})
+                              </button>
+                            ))}
+
+                        {c.isReady ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded whitespace-nowrap">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                            Ready
+                          </span>
+                        ) : c.dimInvalid ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-red-800 bg-red-50 border border-red-200 rounded whitespace-nowrap">
+                            <AlertCircle className="w-3 h-3" />
+                            Check size
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-500">
+                        {t.qoSearchingShade}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateRow(index)}
+                      title={t.qoDuplicateRow}
+                      aria-label={t.qoDuplicateRow}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-slate-950 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer transition-colors"
+                    >
+                      <Copy className="w-3.5 h-3.5 stroke-[2.25]" />
+                      <span className="hidden sm:inline">Copy</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRow(row.id)}
+                      title={t.qoRemoveRow}
+                      aria-label={t.qoRemoveRow}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-red-600 hover:text-red-800 bg-white hover:bg-red-50 border border-red-200 rounded-lg cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 stroke-[2.25]" />
+                      <span className="hidden sm:inline">Remove</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row Body: 4 Well-Spaced Sections (Zero Overlap at Any Width) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(255px,1.2fr)_minmax(225px,1fr)_minmax(275px,1.15fr)_minmax(215px,0.9fr)] gap-4 items-start">
+                  {/* Section 1: Shade # Search, Matched Swatch & Pelmet */}
+                  <div className="relative min-w-0 space-y-2">
+                    <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                      {t.qoColShade}
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none stroke-[2.5]" />
+                      <input
+                        ref={(el) => {
+                          inputRefs.current[row.id] = el;
+                        }}
+                        type="text"
+                        value={row.shadeQuery}
+                        onFocus={() => setFocusedRowId(row.id)}
+                        onBlur={() => {
+                          setTimeout(() => {
+                            setFocusedRowId((curr) => (curr === row.id ? null : curr));
+                          }, 160);
+                        }}
+                        onChange={(e) => handleShadeInputChange(row.id, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (resolution.suggestions.length > 0 && !match) {
+                              handlePickSuggestion(row.id, resolution.suggestions[0]);
+                            }
+                            widthRefs.current[row.id]?.focus();
+                          }
+                        }}
+                        placeholder={t.qoShadePlaceholder}
+                        className={`w-full pl-9 pr-3 py-2 text-sm font-mono font-bold text-slate-900 bg-white border-2 rounded-lg shadow-sm focus:outline-none placeholder:text-slate-500 placeholder:font-medium ${
+                          row.shadeQuery.trim() && !match && resolution.suggestions.length === 0
+                            ? 'border-red-500 focus:border-red-600 bg-red-50/20'
+                            : match
+                              ? 'border-blue-500 focus:border-blue-600 bg-blue-50/20'
+                              : 'border-slate-300 hover:border-slate-400 focus:border-blue-600'
+                        }`}
+                      />
+                    </div>
+
+                    {/* Matched swatch info + pelmet toggle */}
+                    {match ? (() => {
+                      const matchedPhotoUrl = resolveShadeImageUrl(
+                        shadeImages,
+                        match.shadeCode,
+                        match.material.code
+                      );
+                      return (
+                        <div className="space-y-2">
+                          <div className="flex items-start gap-2.5 text-xs text-slate-800">
+                            {matchedPhotoUrl ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setZoomPhoto({
+                                    code: match.shadeCode,
+                                    url: matchedPhotoUrl,
+                                    label: `${match.blindFamily} · ${match.material.name}`,
+                                  })
+                                }
+                                className="relative group w-10 h-10 rounded-lg overflow-hidden border-2 border-blue-500 shrink-0 bg-white cursor-pointer shadow-sm"
+                                title="Click to view shade catalogue photo"
+                              >
+                                <img
+                                  src={matchedPhotoUrl}
+                                  alt={match.shadeCode}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                  <ZoomIn className="w-4 h-4 text-white" />
+                                </span>
+                              </button>
+                            ) : (
+                              <span
+                                className="relative w-10 h-10 rounded-lg border-2 border-slate-300 shrink-0 shadow-inner overflow-hidden flex items-end justify-center"
+                                style={{
+                                  backgroundColor: match.material.swatchHex,
+                                  backgroundImage:
+                                    match.blindFamily === 'Wooden'
+                                      ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 2px, rgba(0,0,0,0.28) 2px, rgba(0,0,0,0.28) 6px)'
+                                      : match.blindFamily === 'Zebra'
+                                        ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.34) 0px, rgba(255,255,255,0.34) 5px, rgba(0,0,0,0.18) 5px, rgba(0,0,0,0.18) 10px)'
+                                        : match.blindFamily === 'Roman'
+                                          ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1px, rgba(0,0,0,0.16) 9px, rgba(0,0,0,0.16) 11px)'
+                                          : 'repeating-linear-gradient(90deg, rgba(255,255,255,0.16) 0px, rgba(255,255,255,0.16) 1px, transparent 1px, transparent 4px)',
+                                }}
+                                title={`${match.blindFamily} swatch · ${match.material.name}`}
+                              >
+                                <span className="w-full text-center text-[6.5px] font-extrabold tracking-wide bg-black/55 text-white py-px leading-none">
+                                  {match.blindFamily === 'Wooden' ? 'WOOD' : match.blindFamily.toUpperCase()}
+                                </span>
+                              </span>
+                            )}
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="font-extrabold text-slate-900 leading-snug break-words">
+                                {match.shadeCode}
+                                {match.colorName || match.catalogueCode
+                                  ? ` (${[match.colorName, match.catalogueCode && match.catalogueCode !== match.shadeCode ? `Cat: ${match.catalogueCode}` : ''].filter(Boolean).join(' · ')})`
+                                  : ''}{' '}
+                                · {match.material.name}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono font-bold text-blue-700">
+                                  {discountPercent > 0
+                                    ? `${formatCurrency(applyTradeDiscount(match.material.ratePerSqFt, discountPercent))}/sf net (${formatCurrency(match.material.ratePerSqFt)} RRP)`
+                                    : `${formatCurrency(match.material.ratePerSqFt)}/sf RRP`}
+                                </span>
+                                {c.isAutoMatched && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded px-1.5 py-0.5">
+                                    <Check className="w-2.5 h-2.5 text-amber-700" />
+                                    <span>Auto-matched</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {isRoller ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[11px] font-bold text-slate-600 shrink-0">
+                                Pelmet:
+                              </span>
+                              <div className="inline-flex items-center p-0.5 bg-slate-200 border border-slate-300 rounded-md">
+                                <button
+                                  type="button"
+                                  onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: true }))}
+                                  className={`px-2.5 py-1 text-xs font-bold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                                    row.withPelmet
+                                      ? 'bg-blue-600 text-white shadow-sm'
+                                      : 'text-slate-800 hover:text-slate-950'
+                                  }`}
+                                >
+                                  {t.qoPelmetWith}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: false }))}
+                                  className={`px-2.5 py-1 text-xs font-bold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                                    !row.withPelmet
+                                      ? 'bg-blue-600 text-white shadow-sm'
+                                      : 'text-slate-800 hover:text-slate-950'
+                                  }`}
+                                >
+                                  {t.qoPelmetWithout}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-xs font-semibold text-slate-600">
+                              {t.qoPelmetNotRequired(t.qoBlindFamilies[match.blindFamily])}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })() : row.shadeQuery.trim() ? (
+                      resolution.suggestions.length === 0 ? (
+                        <p className="text-xs font-bold text-red-600 flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                          <span>{t.qoNoShadeFound} (Check catalogue code)</span>
+                        </p>
+                      ) : (
+                        <p className="text-xs font-bold text-slate-700">
+                          {resolution.suggestions.length} matching shades
+                        </p>
+                      )
+                    ) : null}
+
+                    {/* Instant Autocomplete Popover */}
+                    {showSuggestions && (
+                      <div className="absolute left-0 right-0 top-[68px] z-30 bg-white border-2 border-slate-300 rounded-lg shadow-xl max-h-60 overflow-y-auto divide-y-2 divide-slate-100">
+                        {resolution.suggestions.map((sug) => {
+                          const sugImgUrl = resolveShadeImageUrl(
+                            shadeImages,
+                            sug.shadeCode,
+                            sug.material.code
+                          );
+                          return (
+                            <button
+                              key={sug.key}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                handlePickSuggestion(row.id, sug);
+                              }}
+                              className="w-full px-3 py-2 text-left hover:bg-blue-50 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                {sugImgUrl ? (
+                                  <img
+                                    src={sugImgUrl}
+                                    alt={sug.shadeCode}
+                                    className="w-8 h-8 rounded-md object-cover border-2 border-slate-300 shrink-0 bg-white shadow-sm"
+                                  />
+                                ) : (
+                                  <span
+                                    className="w-4 h-4 rounded-sm border border-black/20 shrink-0 shadow-sm"
+                                    style={{ backgroundColor: sug.material.swatchHex }}
+                                  />
+                                )}
+                                <span className="font-mono font-bold text-slate-900 shrink-0">
+                                  {sug.shadeCode}
+                                </span>
+                                {(sug.colorName || sug.catalogueCode) && (
+                                  <span className="text-xs font-bold text-blue-700 shrink-0">
+                                    {[
+                                      sug.colorName,
+                                      sug.catalogueCode && sug.catalogueCode !== sug.shadeCode
+                                        ? sug.catalogueCode
+                                        : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </span>
+                                )}
+                                <span className="text-slate-800 font-semibold truncate">{sug.material.name}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span
+                                  className={`px-2 py-0.5 text-xs font-bold rounded border ${
+                                    familyBadgeStyles[sug.blindFamily]
+                                  }`}
+                                >
+                                  {t.qoBlindFamilies[sug.blindFamily]}
+                                </span>
+                                <span className="font-mono font-bold text-slate-950 tabular-nums">
+                                  {formatCurrency(sug.material.ratePerSqFt)}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Section 2: Unit (in/cm) + Width × Height + Location */}
+                  <div className="min-w-0 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                        Dimensions (W × H)
+                      </span>
+                      <div className="inline-flex p-0.5 bg-slate-200 border border-slate-300 rounded-md shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleRowUnitToggle(row.id, 'in')}
+                          className={`px-2.5 py-0.5 text-[11px] font-mono font-bold rounded transition-colors cursor-pointer ${
+                            row.unitSystem === 'in'
+                              ? 'bg-blue-600 text-white shadow-sm'
+                              : 'text-slate-800 hover:text-slate-950'
+                          }`}
+                        >
+                          in
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRowUnitToggle(row.id, 'cm')}
+                          className={`px-2.5 py-0.5 text-[11px] font-mono font-bold rounded transition-colors cursor-pointer ${
+                            row.unitSystem === 'cm'
+                              ? 'bg-blue-600 text-white shadow-sm'
+                              : 'text-slate-800 hover:text-slate-950'
+                          }`}
+                        >
+                          cm
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="relative flex-1 min-w-[78px]">
+                        <span className="text-xs font-mono font-extrabold text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                          {t.qoWidthShort}
+                        </span>
+                        <input
+                          ref={(el) => {
+                            widthRefs.current[row.id] = el;
+                          }}
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          value={row.width}
+                          onChange={(e) =>
+                            updateRow(row.id, (p) => ({ ...p, width: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              heightRefs.current[row.id]?.focus();
+                            }
+                          }}
+                          placeholder="48"
+                          className={`w-full pl-7 pr-2 py-2 text-sm font-mono font-bold tabular-nums text-slate-900 bg-white border-2 rounded-lg shadow-sm focus:outline-none placeholder:text-slate-400 placeholder:font-medium ${
+                            c.dimInvalid
+                              ? 'border-red-500 focus:border-red-600 bg-red-50/20'
+                              : 'border-slate-300 hover:border-slate-400 focus:border-blue-600'
+                          }`}
+                        />
+                      </div>
+
+                      <span className="text-sm font-extrabold text-slate-500 shrink-0">×</span>
+
+                      <div className="relative flex-1 min-w-[78px]">
+                        <span className="text-xs font-mono font-extrabold text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                          {t.qoHeightShort}
+                        </span>
+                        <input
+                          ref={(el) => {
+                            heightRefs.current[row.id] = el;
+                          }}
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          value={row.height}
+                          onChange={(e) =>
+                            updateRow(row.id, (p) => ({ ...p, height: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              locationRefs.current[row.id]?.focus();
+                            }
+                          }}
+                          placeholder="60"
+                          className={`w-full pl-7 pr-2 py-2 text-sm font-mono font-bold tabular-nums text-slate-900 bg-white border-2 rounded-lg shadow-sm focus:outline-none placeholder:text-slate-400 placeholder:font-medium ${
+                            c.dimInvalid
+                              ? 'border-red-500 focus:border-red-600 bg-red-50/20'
+                              : 'border-slate-300 hover:border-slate-400 focus:border-blue-600'
+                          }`}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="relative">
+                      <MapPin className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[2.5]" />
+                      <input
+                        ref={(el) => {
+                          locationRefs.current[row.id] = el;
+                        }}
+                        type="text"
+                        maxLength={80}
+                        value={row.roomTag}
+                        onChange={(e) =>
+                          updateRow(row.id, (p) => ({ ...p, roomTag: e.target.value }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            qtyRefs.current[row.id]?.focus();
+                          }
+                        }}
+                        placeholder={t.qoRoomOptionalPlaceholder}
+                        aria-label="Blind location (optional)"
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 placeholder:font-medium bg-white border-2 border-slate-300 rounded-lg shadow-sm focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    {c.safeSplit > 1 && c.partWidthRaw > 0 && (
+                      <div className="text-[11px] font-mono font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md inline-block tabular-nums">
+                        Each part: {c.partWidthRaw.toFixed(1)} {row.unitSystem} wide
+                      </div>
+                    )}
+
+                    {(c.widthOutOfBounds || c.heightOutOfBounds) && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-md px-2 py-1">
+                        <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                        {c.widthOutOfBounds && (
+                          <span>W: {c.partWidthRaw}{row.unitSystem} out of range</span>
+                        )}
+                        {c.widthOutOfBounds && c.heightOutOfBounds && <span>•</span>}
+                        {c.heightOutOfBounds && (
+                          <span>H: {row.height}{row.unitSystem} out of range</span>
+                        )}
+                        {product && (
+                          <span className="font-mono">
+                            (Max W:{convertFromInches(product.maxWidthIn, row.unitSystem)}, H:
+                            {convertFromInches(product.maxHeightIn, row.unitSystem)} {row.unitSystem})
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Section 3: Drive, Side, Parts (1P-4P) & Quantity */}
+                  <div className="min-w-0 space-y-2">
+                    <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                      {t.qoColDriveQty}
+                    </div>
+
+                    {/* Drive + Chain Side */}
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+                      <select
+                        value={row.driveType}
+                        onChange={(e) => {
+                          const nextDrive = e.target.value as DriveType;
+                          updateRow(row.id, (p) => ({
+                            ...p,
+                            driveType: nextDrive,
+                            remoteType:
+                              nextDrive === 'Motorized'
+                                ? p.remoteType === 'none'
+                                  ? 'single'
+                                  : p.remoteType
+                                : 'none',
+                          }));
+                        }}
+                        className="flex-1 min-w-[110px] px-2.5 py-2 text-xs sm:text-sm font-bold text-slate-900 bg-white border-2 border-slate-300 rounded-lg shadow-sm focus:outline-none focus:border-blue-600"
+                      >
+                        <option value="Manual">{t.qoManualShort}</option>
+                        <option value="Motorized">{t.qoMotorShort}</option>
+                      </select>
+
+                      {c.safeSplit > 1 ? (
+                        <div
+                          className="px-2.5 py-1.5 text-xs font-mono font-extrabold bg-blue-100 text-blue-900 border border-blue-300 rounded-lg shrink-0 whitespace-nowrap shadow-sm"
+                          title="Auto chain side per part"
+                        >
+                          {getSplitPartMechanismSides(c.safeSplit, row.mechanismSide)
+                            .map((s) => (s === 'Left' ? 'L' : 'R'))
+                            .join(' · ')}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 p-0.5 bg-slate-200 border border-slate-300 rounded-lg shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateRow(row.id, (p) => ({ ...p, mechanismSide: 'Left' }))
+                            }
+                            className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                              row.mechanismSide === 'Left'
+                                ? 'bg-blue-600 text-white shadow-sm'
+                                : 'text-slate-800 hover:text-slate-950'
+                            }`}
+                          >
+                            {t.qoLeftShort}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateRow(row.id, (p) => ({ ...p, mechanismSide: 'Right' }))
+                            }
+                            className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                              row.mechanismSide === 'Right'
+                                ? 'bg-blue-600 text-white shadow-sm'
+                                : 'text-slate-800 hover:text-slate-950'
+                            }`}
+                          >
+                            {t.qoRightShort}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {row.driveType === 'Motorized' && (
+                      <select
+                        value={row.remoteType === 'none' ? 'single' : row.remoteType}
+                        onChange={(e) =>
+                          updateRow(row.id, (p) => ({
+                            ...p,
+                            remoteType: e.target.value as RemoteType,
+                          }))
+                        }
+                        aria-label={t.cfgRemoteLabel}
+                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-blue-50 border-2 border-blue-300 text-blue-900 rounded-lg shadow-sm focus:outline-none focus:border-blue-600"
+                      >
+                        <option value="single">
+                          {t.qoRemoteSingle} (+₹1,600{discountPercent > 0 ? ` / ${formatCurrency(applyTradeDiscount(1600, discountPercent))}` : ''})
+                        </option>
+                        <option value="dual">
+                          {t.qoRemoteDual} (+₹2,400{discountPercent > 0 ? ` / ${formatCurrency(applyTradeDiscount(2400, discountPercent))}` : ''})
+                        </option>
+                        <option value="multi">
+                          {t.qoRemoteMulti} (+₹4,000{discountPercent > 0 ? ` / ${formatCurrency(applyTradeDiscount(4000, discountPercent))}` : ''})
+                        </option>
+                      </select>
+                    )}
+
+                    {/* Parts Split Selector */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-11 shrink-0 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                        {t.qoPartsLabel}
+                      </span>
+                      <div className="flex-1 min-w-0 grid grid-cols-4 p-0.5 bg-slate-200 border border-slate-300 rounded-lg">
+                        {([1, 2, 3, 4] as const).map((parts) => (
+                          <button
+                            key={parts}
+                            type="button"
+                            onClick={() =>
+                              updateRow(row.id, (p) => ({ ...p, splitParts: parts }))
+                            }
+                            className={`py-1.5 text-xs font-mono font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                              c.safeSplit === parts
+                                ? 'bg-blue-600 text-white shadow-sm'
+                                : 'text-slate-800 hover:text-slate-950'
+                            }`}
+                          >
+                            {parts}P
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Qty Stepper + Total Pieces Badge */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-11 shrink-0 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                        Qty
+                      </span>
+                      <div className="flex-1 min-w-[104px] flex items-stretch border-2 border-slate-300 rounded-lg overflow-hidden bg-white shadow-sm focus-within:border-blue-600">
+                        <button
+                          type="button"
+                          aria-label="Decrease quantity"
+                          disabled={row.quantity <= 1}
+                          onClick={() =>
+                            updateRow(row.id, (p) => ({
+                              ...p,
+                              quantity: Math.max(1, (Number(p.quantity) || 1) - 1),
+                            }))
+                          }
+                          className="min-w-[32px] px-2 py-1.5 bg-slate-100 text-slate-900 hover:bg-slate-200 active:bg-slate-300 disabled:opacity-35 disabled:hover:bg-slate-100 disabled:cursor-not-allowed border-r border-slate-300 cursor-pointer flex items-center justify-center transition-colors font-bold"
+                        >
+                          <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        </button>
+                        <input
+                          ref={(el) => {
+                            qtyRefs.current[row.id] = el;
+                          }}
+                          type="number"
+                          min={1}
+                          max={5000}
+                          value={row.quantity}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) =>
+                            updateRow(row.id, (p) => ({
+                              ...p,
+                              quantity: Math.max(1, Math.min(5000, parseInt(e.target.value, 10) || 1)),
+                            }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (index < rows.length - 1) {
+                                const nextRowId = rows[index + 1].id;
+                                inputRefs.current[nextRowId]?.focus();
+                              } else {
+                                handleAddRows(1);
+                              }
+                            }
+                          }}
+                          className="w-full min-w-[36px] px-1 py-1.5 text-sm font-mono font-bold text-slate-900 text-center tabular-nums bg-white focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Increase quantity"
+                          disabled={row.quantity >= 5000}
+                          onClick={() =>
+                            updateRow(row.id, (p) => ({
+                              ...p,
+                              quantity: Math.min(5000, (Number(p.quantity) || 1) + 1),
+                            }))
+                          }
+                          className="min-w-[32px] px-2 py-1.5 bg-slate-100 text-slate-900 hover:bg-slate-200 active:bg-slate-300 disabled:opacity-35 disabled:hover:bg-slate-100 disabled:cursor-not-allowed border-l border-slate-300 cursor-pointer flex items-center justify-center transition-colors font-bold"
+                        >
+                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        </button>
+                      </div>
+                      <span
+                        title={`${c.safeWindowQty} × ${c.safeSplit} = ${c.totalPieces}`}
+                        className={`px-2.5 py-1.5 text-xs font-mono font-extrabold rounded-lg border-2 tabular-nums shrink-0 whitespace-nowrap shadow-sm ${
+                          c.belowMoq
+                            ? 'bg-red-100 text-red-900 border-red-400'
+                            : c.safeSplit > 1
+                              ? 'bg-blue-100 text-blue-900 border-blue-400'
+                              : 'bg-slate-100 text-slate-900 border-slate-300'
+                        }`}
+                      >
+                        {t.qoTotalPiecesShort(c.totalPieces)}
+                      </span>
+                    </div>
+
+                    {c.belowMoq && c.moqBreakdown && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const neededWindowQty = Math.max(
+                            1,
+                            Math.ceil(c.moqBreakdown!.finalMoq / c.safeSplit)
+                          );
+                          updateRow(row.id, (p) => ({ ...p, quantity: neededWindowQty }));
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 text-xs font-mono font-bold bg-red-100 hover:bg-red-200 text-red-900 border border-red-300 rounded-lg cursor-pointer transition-colors"
+                      >
+                        Min {c.moqBreakdown.finalMoq} pcs (&lt;4 sq ft) · Tap to set{' '}
+                        {Math.max(1, Math.ceil(c.moqBreakdown.finalMoq / c.safeSplit))}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Section 4: Dedicated Area & Price Summary Box */}
+                  <div className="min-w-0 rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                        {discountPercent > 0 ? t.qoColSqFtNetPrice : t.qoColSqFtPrice}
+                      </span>
+                      {c.isMinApplied && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-mono font-extrabold bg-amber-100 text-amber-950 border border-amber-300 rounded whitespace-nowrap">
+                          {t.qoMin12Badge}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-800 whitespace-nowrap">
+                      {c.chargeableSqFt > 0
+                        ? `${c.chargeableSqFt.toFixed(2)} ${t.qoSqFtUnit}${
+                            c.totalPieces > 1 ? ` × ${c.totalPieces}` : ''
+                          }`
+                        : `— ${t.qoSqFtUnit}`}
+                    </div>
+
+                    <div className="pt-1.5 border-t border-slate-200 space-y-0.5">
+                      {discountPercent > 0 && c.rrpLineTotal > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[11px] font-mono font-semibold text-slate-500 line-through tabular-nums whitespace-nowrap">
+                            {formatCurrency(c.rrpLineTotal)}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-px rounded whitespace-nowrap">
+                            -{discountPercent}% RRP
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="text-lg sm:text-xl font-mono font-extrabold text-slate-950 tabular-nums leading-tight whitespace-nowrap">
+                        {c.lineTotal > 0 ? formatCurrency(c.lineTotal) : '—'}
+                      </div>
+
+                      {c.unitPrice > 0 && c.totalPieces > 1 && (
+                        <div className="text-[11px] font-mono font-semibold text-slate-600 tabular-nums">
+                          {formatCurrency(c.unitPrice)} {t.qoPerBlindLabel}
+                        </div>
+                      )}
+                    </div>
+
+                    {(c.isReady && (c.gstAmount > 0 || c.lineWeightKg > 0)) && (
+                      <div className="pt-1.5 border-t border-slate-200 space-y-0.5 text-[11px] font-mono tabular-nums">
+                        {c.gstAmount > 0 && (
+                          <div className="font-bold text-blue-800 break-words">
+                            +{formatCurrency(c.gstAmount)}{' '}
+                            ({c.blindGstRate === 9
+                              ? t.gstSlabBadge(9)
+                              : c.hasSplitMotorGst
+                                ? t.gstSplitMotorBadge(c.blindGstRate)
+                                : t.gstSlabBadge(c.row.driveType === 'Motorized' ? 18 : c.blindGstRate)})
+                          </div>
+                        )}
+                        {c.lineWeightKg > 0 && (
+                          <div className="font-semibold text-slate-600 whitespace-nowrap">
+                            {c.lineWeightKg.toFixed(2)} {t.wtUnitKg} · {t.wtGramsPerSqFtShort(c.gramsPerSqFt)}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Add More Blind Lines Bar */}
+        <div className="px-4 py-3.5 bg-slate-100 border-t-2 border-slate-300 rounded-b-xl flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleAddRows(1)}
+              disabled={rows.length >= MAX_QUICK_ROWS}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-bold text-blue-700 bg-white hover:bg-blue-50 border-2 border-blue-600 disabled:opacity-50 rounded-lg cursor-pointer transition-colors shadow-sm"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>{t.qoAddOneLine}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleAddRows(5)}
+              disabled={rows.length >= MAX_QUICK_ROWS}
+              className="px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-900 bg-white hover:bg-slate-200 border-2 border-slate-300 disabled:opacity-50 rounded-lg cursor-pointer transition-colors shadow-sm"
+            >
+              {t.qoAddFiveLines}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleAddRows(10)}
+              disabled={rows.length >= MAX_QUICK_ROWS}
+              className="px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-900 bg-white hover:bg-slate-200 border-2 border-slate-300 disabled:opacity-50 rounded-lg cursor-pointer transition-colors shadow-sm"
+            >
+              {t.qoAddTenLines}
+            </button>
+          </div>
+
+          <span className="text-xs sm:text-sm font-mono font-bold text-slate-800 tabular-nums">
+            {t.qoLinesLimitCount(rows.length, MAX_QUICK_ROWS)}
+          </span>
+        </div>
+      </div>
+
+      {/* Sticky Bottom Order Summary & Submit Bar (always shows live total while scrolling) */}
+      <div className="sticky bottom-2.5 z-20 bg-white/95 backdrop-blur-md border-2 border-blue-200 rounded-2xl shadow-[0_12px_36px_rgba(15,23,42,0.24)] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <p className="text-sm sm:text-base font-bold text-slate-800 tabular-nums">
+            {t.qoReadyLinesSummary(summary.validCount, summary.totalUnits, summary.totalSqFt)}
+            {summary.totalWeightKg > 0 && (
+              <>
+                {' · '}
+                {t.wtEstWeightLabel}:{' '}
+                <strong className="text-slate-950 font-extrabold">
+                  {summary.totalWeightKg.toFixed(2)} {t.wtUnitKg}
+                </strong>{' '}
+                ({t.wtBilledKgShort(summary.chargeableWeightKg)})
+                {summary.isAhmedabad
+                  ? ' · Courier Charge: At Actual (Ahmedabad — Porter)'
+                  : summary.transportCharge > 0
+                    ? ` · ${summary.rawTransport > 1000 ? 'Local Freight Charge' : `Courier Charge (${summary.deliveryRegion === 'outside_gujarat' ? 'Out of Gujarat' : 'Gujarat'})`}: ${formatCurrency(summary.transportCharge)}`
+                    : ''}
+              </>
+            )}
+          </p>
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <span className="text-sm font-bold text-slate-800">
+              {t.gstGrandTotalInclLabel}:
+            </span>
+            {discountPercent > 0 && summary.totalRrpAmount > 0 && (
+              <span className="text-base font-mono font-semibold text-slate-500 line-through tabular-nums">
+                {formatCurrency(summary.totalRrpAmount)}
+              </span>
+            )}
+            <span className="text-2xl sm:text-3xl font-mono font-extrabold text-slate-900 tabular-nums">
+              {formatWholeCurrency(summary.gstSummary.grandTotal)}
+            </span>
+            {summary.gstSummary.gstTotal > 0 && (
+              <span className="text-xs sm:text-sm font-mono font-bold text-slate-700 tabular-nums">
+                ({t.gstTaxableSubtotalLabel}: {formatCurrency(summary.totalAmount)} +{' '}
+                {t.gstTaxLabel}: {formatCurrency(summary.gstSummary.gstTotal)}
+                {summary.gstSummary.shortAndExcess !== 0 &&
+                  ` · Short & Excess: ${summary.gstSummary.shortAndExcess > 0 ? `+${formatCurrency(summary.gstSummary.shortAndExcess)}` : `-${formatCurrency(Math.abs(summary.gstSummary.shortAndExcess))}`}`}
+                )
+              </span>
+            )}
+            {discountPercent > 0 && (
+              <span className="text-xs sm:text-sm font-mono font-extrabold text-emerald-700">
+                ({t.discountBadgeShort(discountPercent)})
+              </span>
+            )}
+          </div>
+          {(summary.gstSummary.gst5Amount > 0 || summary.gstSummary.gst9Amount > 0 || summary.gstSummary.gst18Amount > 0) && (
+            <div className="flex flex-wrap gap-3 text-xs sm:text-sm font-mono font-bold text-slate-700 tabular-nums">
+              {summary.gstSummary.gst5Amount > 0 && (
+                <span>
+                  {t.gstSlab5Summary(
+                    formatCurrency(summary.gstSummary.gst5Taxable),
+                    formatCurrency(summary.gstSummary.gst5Amount)
+                  )}
+                </span>
+              )}
+              {summary.gstSummary.gst9Amount > 0 && (
+                <span>
+                  GST 9% Cash ({formatCurrency(summary.gstSummary.gst9Taxable)}):{' '}
+                  {formatCurrency(summary.gstSummary.gst9Amount)}
+                </span>
+              )}
+              {summary.gstSummary.gst18Amount > 0 && (
+                <span>
+                  {t.gstSlab18Summary(
+                    formatCurrency(summary.gstSummary.gst18Taxable),
+                    formatCurrency(summary.gstSummary.gst18Amount)
+                  )}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {draftItemCount > 0 && onOpenDraftPo && (
+            <button
+              type="button"
+              onClick={onOpenDraftPo}
+              className="inline-flex items-center gap-1.5 px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-900 bg-white hover:bg-slate-100 border-2 border-slate-300 rounded-xl shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>Draft PO ({draftItemCount})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={summary.validCount === 0 && !pendingPhoto && draftItemCount === 0}
+            onClick={() => {
+              if (summary.validCount === 0 && !pendingPhoto && draftItemCount > 0 && onOpenDraftPo) {
+                onOpenDraftPo();
+                return;
+              }
+              onProceedToSubmitPo(summary.readyItems);
+            }}
+            className="inline-flex items-center gap-2 px-6 py-3.5 text-sm sm:text-base font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-600 disabled:border-2 disabled:border-slate-400 disabled:cursor-not-allowed rounded-xl shadow-md transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <span>
+              {summary.validCount > 0
+                ? `${t.qoSubmitToPoBtn(summary.validCount)}${pendingPhoto ? ' + Photo' : ''}`
+                : draftItemCount > 0
+                  ? `Review Draft PO (${draftItemCount})`
+                  : pendingPhoto
+                    ? 'Proceed with Handwritten Photo'
+                    : t.qoSubmitToPoBtn(0)}
+            </span>
+            <ArrowRight className="w-5 h-5 stroke-[2.5]" />
+          </button>
+        </div>
+      </div>
+      </>
+      )}
+
+      {zoomPhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#11161D]/75 backdrop-blur-[2px]"
+          onClick={() => setZoomPhoto(null)}
+        >
+          <div
+            className="bg-white rounded-xl border border-[#E2E5E9] shadow-2xl max-w-lg w-full overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-[#E2E5E9] flex items-center justify-between gap-2">
+              <div>
+                <span className="font-mono text-sm font-bold text-[#11161D]">{zoomPhoto.code}</span>
+                {zoomPhoto.label && <p className="text-xs text-[#525C68]">{zoomPhoto.label}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomPhoto(null)}
+                className="p-1 text-[#525C68] hover:text-[#11161D] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 bg-[#F6F7F8] flex items-center justify-center">
+              <img
+                src={zoomPhoto.url}
+                alt={zoomPhoto.code}
+                className="max-h-[70vh] w-auto rounded-lg object-contain border border-[#E2E5E9] bg-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HANDWRITTEN NOTE SIZE PREVIEW & ONE-CLICK CONFIRMATION MODAL */}
+      {handwrittenReviewModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm overflow-y-auto"
+          onClick={() => setHandwrittenReviewModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border-2 border-slate-300 shadow-2xl max-w-4xl w-full my-auto overflow-hidden flex flex-col max-h-[92vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-start justify-between gap-3 shrink-0">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="p-1.5 rounded-lg bg-blue-100 text-blue-700">
+                    <Sparkles className="w-5 h-5" />
+                  </span>
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
+                    Handwritten Order Sheet — Detected Sizes &amp; Confirmation
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-600 font-medium">
+                  Verify sizes detected by AI from your photo. You can edit any size, shade code, or uncheck items before confirming into your order sheet.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHandwrittenReviewModal(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200 cursor-pointer transition-colors"
+                title="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body: Split view (Photo on left/top, Table on right) */}
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {/* Photo Preview Pane */}
+                <div className="lg:col-span-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                    <span>Original Handwritten Photo</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setZoomPhoto({
+                          code: handwrittenReviewModal.fileName,
+                          url: handwrittenReviewModal.photoUrl,
+                          label: 'Handwritten / Notebook Size Photo',
+                        })
+                      }
+                      className="text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      <span>Full View</span>
+                    </button>
+                  </div>
+                  <div className="rounded-xl border-2 border-slate-300 bg-slate-100 overflow-hidden relative group aspect-[3/4] max-h-72 lg:max-h-96 flex items-center justify-center">
+                    <img
+                      src={handwrittenReviewModal.photoUrl}
+                      alt={handwrittenReviewModal.fileName}
+                      className="w-full h-full object-contain bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setZoomPhoto({
+                          code: handwrittenReviewModal.fileName,
+                          url: handwrittenReviewModal.photoUrl,
+                          label: 'Handwritten / Notebook Size Photo',
+                        })
+                      }
+                      className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white font-bold text-xs gap-1.5 transition-opacity cursor-pointer"
+                    >
+                      <ZoomIn className="w-5 h-5" />
+                      <span>Click to Zoom</span>
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-tight">
+                    Tip: If any line is hard to read or blurred, you can edit it directly in the table or send the photo to Admin.
+                  </p>
+                </div>
+
+                {/* Detected Rows Table Pane */}
+                <div className="lg:col-span-8 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-800">
+                      Detected Lines ({handwrittenReviewModal.rows.filter((r) => r.included).length} of{' '}
+                      {handwrittenReviewModal.rows.length} included)
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allChecked = handwrittenReviewModal.rows.every((r) => r.included);
+                          setHandwrittenReviewModal((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  rows: prev.rows.map((r) => ({ ...r, included: !allChecked })),
+                                }
+                              : null
+                          );
+                        }}
+                        className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                      >
+                        {handwrittenReviewModal.rows.every((r) => r.included)
+                          ? 'Deselect All'
+                          : 'Select All'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newRow: HandwrittenReviewRow = {
+                            id: `hw-manual-${Date.now()}`,
+                            included: true,
+                            shadeCode: '',
+                            matchedShade: null,
+                            width: '48',
+                            height: '60',
+                            unit: 'in',
+                            quantity: 1,
+                            parts: 1,
+                            pelmet: true,
+                            drive: 'Manual',
+                            side: 'Right',
+                            room: '',
+                          };
+                          setHandwrittenReviewModal((prev) =>
+                            prev ? { ...prev, rows: [...prev.rows, newRow] } : null
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-2 py-1 hover:bg-blue-100 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Row</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {handwrittenReviewModal.rows.length === 0 ? (
+                    <div className="p-6 text-center border-2 border-dashed border-slate-300 rounded-xl space-y-3 bg-slate-50">
+                      <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
+                      <p className="text-sm font-bold text-slate-800">
+                        No clear dimensions could be recognized automatically.
+                      </p>
+                      <p className="text-xs text-slate-600 max-w-md mx-auto">
+                        Handwritten sheets can have varied handwriting. You can still send this photo directly to Admin, or add sizes manually.
+                      </p>
+                      <div className="flex justify-center gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHandwrittenReviewModal(null);
+                            onProceedToSubmitPo(summary.readyItems);
+                          }}
+                          className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                        >
+                          Send Photo Directly to Admin
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="border border-slate-200 rounded-xl overflow-hidden shadow-sm divide-y divide-slate-200 max-h-[50vh] overflow-y-auto">
+                      {handwrittenReviewModal.rows.map((row, idx) => {
+                        const parsedW = parseFloat(row.width) || 0;
+                        const parsedH = parseFloat(row.height) || 0;
+                        const wIn = row.unit === 'cm' ? parsedW / 2.54 : parsedW;
+                        const hIn = row.unit === 'cm' ? parsedH / 2.54 : parsedH;
+                        const wError = parsedW <= 0 || wIn < 6 || wIn > 400;
+                        const hError = parsedH < 0 || hIn > 400;
+
+                        return (
+                          <div
+                            key={row.id}
+                            className={`p-3 space-y-2 transition-colors ${
+                              row.included ? 'bg-white' : 'bg-slate-50 opacity-60'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={row.included}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setHandwrittenReviewModal((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            rows: prev.rows.map((r) =>
+                                              r.id === row.id ? { ...r, included: checked } : r
+                                            ),
+                                          }
+                                        : null
+                                    );
+                                  }}
+                                  className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500"
+                                />
+                                <span className="text-xs font-bold text-slate-800">
+                                  #{idx + 1}
+                                </span>
+                              </label>
+
+                              <div className="flex items-center gap-2">
+                                {row.matchedShade ? (
+                                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                                    ✓ Matched: {row.matchedShade.shadeCode} ({row.matchedShade.blindFamily})
+                                  </span>
+                                ) : row.shadeCode.trim() ? (
+                                  <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                                    ⚠ Unmatched: {row.shadeCode}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-bold text-slate-500 bg-slate-100 rounded px-1.5 py-0.5">
+                                    No shade specified
+                                  </span>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setHandwrittenReviewModal((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            rows: prev.rows.filter((r) => r.id !== row.id),
+                                          }
+                                        : null
+                                    );
+                                  }}
+                                  className="text-slate-400 hover:text-red-600 p-1 cursor-pointer"
+                                  title="Remove row"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Inputs Grid */}
+                            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
+                              <div className="col-span-2">
+                                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                  Shade Code *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={row.shadeCode}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    const { exactMatches, suggestions } = val.trim()
+                                      ? resolveShadeQuery(val.trim())
+                                      : { exactMatches: [], suggestions: [] };
+                                    const picked = exactMatches[0] || (suggestions.length === 1 ? suggestions[0] : null);
+                                    setHandwrittenReviewModal((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            rows: prev.rows.map((r) =>
+                                              r.id === row.id
+                                                ? {
+                                                    ...r,
+                                                    shadeCode: val,
+                                                    matchedShade: picked,
+                                                  }
+                                                : r
+                                            ),
+                                          }
+                                        : null
+                                    );
+                                  }}
+                                  placeholder="e.g. 101, 8001"
+                                  className="w-full px-2 py-1 text-xs font-mono font-bold bg-white border border-slate-300 rounded focus:border-blue-600 focus:outline-none"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                  Width ({row.unit}) *
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  value={row.width}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setHandwrittenReviewModal((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            rows: prev.rows.map((r) =>
+                                              r.id === row.id ? { ...r, width: val } : r
+                                            ),
+                                          }
+                                        : null
+                                    );
+                                  }}
+                                  className={`w-full px-2 py-1 text-xs font-mono font-bold bg-white border rounded focus:outline-none ${
+                                    wError ? 'border-red-400 bg-red-50' : 'border-slate-300 focus:border-blue-600'
+                                  }`}
+                                />
+                                {wError && (
+                                  <p className="text-[9px] text-red-600 font-bold mt-0.5">
+                                    6"–400"
+                                  </p>
+                                )}
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                  Height ({row.unit}) *
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  value={row.height}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setHandwrittenReviewModal((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            rows: prev.rows.map((r) =>
+                                              r.id === row.id ? { ...r, height: val } : r
+                                            ),
+                                          }
+                                        : null
+                                    );
+                                  }}
+                                  className={`w-full px-2 py-1 text-xs font-mono font-bold bg-white border rounded focus:outline-none ${
+                                    hError ? 'border-red-400 bg-red-50' : 'border-slate-300 focus:border-blue-600'
+                                  }`}
+                                />
+                                {hError && (
+                                  <p className="text-[9px] text-red-600 font-bold mt-0.5">
+                                    0"–400"
+                                  </p>
+                                )}
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                  Unit / Qty
+                                </label>
+                                <div className="flex items-center gap-1">
+                                  <select
+                                    value={row.unit}
+                                    onChange={(e) => {
+                                      const u = e.target.value as UnitSystem;
+                                      setHandwrittenReviewModal((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              rows: prev.rows.map((r) =>
+                                                r.id === row.id ? { ...r, unit: u } : r
+                                              ),
+                                            }
+                                          : null
+                                      );
+                                    }}
+                                    className="px-1 py-1 text-[11px] font-bold border border-slate-300 rounded bg-white"
+                                  >
+                                    <option value="in">in</option>
+                                    <option value="cm">cm</option>
+                                  </select>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max="5000"
+                                    value={row.quantity}
+                                    onChange={(e) => {
+                                      const q = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                      setHandwrittenReviewModal((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              rows: prev.rows.map((r) =>
+                                                r.id === row.id ? { ...r, quantity: q } : r
+                                              ),
+                                            }
+                                          : null
+                                      );
+                                    }}
+                                    className="w-12 px-1 py-1 text-xs font-mono font-bold border border-slate-300 rounded bg-white text-center"
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                  Location / Tag
+                                </label>
+                                <input
+                                  type="text"
+                                  value={row.room}
+                                  onChange={(e) => {
+                                    const rm = e.target.value;
+                                    setHandwrittenReviewModal((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            rows: prev.rows.map((r) =>
+                                              r.id === row.id ? { ...r, room: rm } : r
+                                            ),
+                                          }
+                                        : null
+                                    );
+                                  }}
+                                  placeholder="Room name"
+                                  className="w-full px-2 py-1 text-xs font-semibold bg-white border border-slate-300 rounded focus:border-blue-600 focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="text-xs text-slate-600 font-semibold">
+                {handwrittenReviewModal.rows.filter((r) => r.included).length > 0
+                  ? `${handwrittenReviewModal.rows.filter((r) => r.included).length} line(s) ready to add`
+                  : 'No lines selected'}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHandwrittenReviewModal(null)}
+                  className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHandwrittenReviewModal(null);
+                    onProceedToSubmitPo(summary.readyItems);
+                  }}
+                  className="px-3.5 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-xl cursor-pointer"
+                >
+                  Send Photo Directly to Admin
+                </button>
+                <button
+                  type="button"
+                  disabled={handwrittenReviewModal.rows.filter((r) => r.included).length === 0}
+                  onClick={handleConfirmHandwrittenReview}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl cursor-pointer shadow-md"
+                >
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  <span>
+                    Confirm &amp; Add ({handwrittenReviewModal.rows.filter((r) => r.included).length} items)
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
