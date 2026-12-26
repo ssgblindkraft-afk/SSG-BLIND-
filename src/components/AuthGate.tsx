@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { getRedirectResult, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
+import { SocialLogin } from '@capgo/capacitor-social-login';
+import {
+  getRedirectResult,
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   ArrowLeft,
   ArrowRight,
@@ -881,25 +890,86 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
     setGoogleLoading(true);
     try {
       let cred;
-      try {
-        cred = await signInWithPopup(auth, googleProvider);
-      } catch (popupErr: unknown) {
-        const code =
-          typeof popupErr === 'object' && popupErr !== null && 'code' in popupErr
-            ? String((popupErr as { code?: string }).code || '')
-            : '';
-        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      if (Capacitor.isNativePlatform()) {
+        try {
+          if (firebaseConfig.oAuthClientId) {
+            await SocialLogin.initialize({
+              google: {
+                webClientId: firebaseConfig.oAuthClientId,
+                mode: 'online',
+              },
+            });
+          } else {
+            throw new Error('Google OAuth Web Client ID is not configured.');
+          }
+          const nativeRes = await SocialLogin.login({
+            provider: 'google',
+            options: {
+              style: 'standard',
+              filterByAuthorizedAccounts: false,
+            },
+          });
+          const nativeIdToken =
+            nativeRes.result &&
+            'idToken' in nativeRes.result &&
+            typeof nativeRes.result.idToken === 'string'
+              ? nativeRes.result.idToken
+              : '';
+          if (!nativeIdToken) {
+            throw new Error('Google Sign-In did not return an ID token.');
+          }
+          cred = await signInWithCredential(auth, GoogleAuthProvider.credential(nativeIdToken));
+        } catch (nativeErr: unknown) {
+          const msg =
+            nativeErr instanceof Error
+              ? nativeErr.message
+              : typeof nativeErr === 'object' && nativeErr !== null && 'message' in nativeErr
+                ? String((nativeErr as { message?: unknown }).message || '')
+                : String(nativeErr || '');
+          const lower = msg.toLowerCase();
+          if (
+            lower.includes('cancel') ||
+            lower.includes('dismissed') ||
+            lower.includes('user aborted')
+          ) {
+            return;
+          }
+          if (
+            lower.includes('developer_error') ||
+            lower.includes('code: 10') ||
+            lower.includes('no credentials') ||
+            lower.includes('sha-1') ||
+            lower.includes('reauth') ||
+            lower.includes('10:')
+          ) {
+            setAuthError(
+              'Android Google Sign-In needs SHA-1 setup in Firebase Console for package com.ssg.blinds (solid-scheme-h4flp). Open GitHub Actions → latest APK build summary to copy your SHA-1 fingerprint, or use Email OTP for Dealer login.'
+            );
+            return;
+          }
+          setAuthError(msg || 'Google Sign-In failed on Android. Please try again.');
           return;
         }
-        if (
-          Capacitor.isNativePlatform() ||
-          code === 'auth/popup-blocked' ||
-          code === 'auth/operation-not-supported-in-this-environment'
-        ) {
-          await signInWithRedirect(auth, googleProvider);
-          return;
+      } else {
+        try {
+          cred = await signInWithPopup(auth, googleProvider);
+        } catch (popupErr: unknown) {
+          const code =
+            typeof popupErr === 'object' && popupErr !== null && 'code' in popupErr
+              ? String((popupErr as { code?: string }).code || '')
+              : '';
+          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            return;
+          }
+          if (
+            code === 'auth/popup-blocked' ||
+            code === 'auth/operation-not-supported-in-this-environment'
+          ) {
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          }
+          throw popupErr;
         }
-        throw popupErr;
       }
       const user = cred.user;
       const idToken = await user.getIdToken(false);

@@ -113,6 +113,22 @@ jobs:
           draft: false
           make_latest: 'true'
 
+      - name: Print APK signing fingerprints (for Firebase Google Sign-In)
+        run: |
+          echo "### Android Signing Fingerprints (for Firebase Console → com.ssg.blinds)" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          CERT_INFO="$(keytool -printcert -jarfile SSG-BLINDS.apk 2>/dev/null || true)"
+          if [ -z "$CERT_INFO" ]; then
+            APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$APKSIGNER" ]; then
+              CERT_INFO="$("$APKSIGNER" verify --print-certs SSG-BLINDS.apk 2>/dev/null || true)"
+            fi
+          fi
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          { echo "$CERT_INFO" | grep -iE 'SHA1:|SHA256:|SHA-1|SHA-256|Owner:|Issuer:' || echo "Could not extract certificate fingerprints."; } >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "$CERT_INFO" | grep -iE 'SHA1:|SHA256:|SHA-1|SHA-256' || true
+
       - name: Print permanent download link
         run: |
           echo "### SSG Window Blinds APK Ready!" >> "$GITHUB_STEP_SUMMARY"

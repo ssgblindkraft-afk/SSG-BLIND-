@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import {
   Bell,
   BellRing,
@@ -1250,6 +1252,13 @@ function PlatformApp() {
       await signOut(auth);
     } catch {
       // Ignore
+    }
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await SocialLogin.logout({ provider: 'google' });
+      } catch {
+        // Ignore if native Google provider was not initialized in this session
+      }
     }
   }
 

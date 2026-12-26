@@ -612,7 +612,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-DN2XL4Y0.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-B7xcKXSq.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -18803,6 +18803,23 @@ async function _signInWithCredential(auth, credential, bypassAuthState = false) 
 	return userCredential;
 }
 /**
+* Asynchronously signs in with the given credentials.
+*
+* @remarks
+* An {@link AuthProvider} can be used to generate the credential.
+*
+* This method is not supported by {@link Auth} instances created with a
+* {@link @firebase/app#FirebaseServerApp}.
+*
+* @param auth - The {@link Auth} instance.
+* @param credential - The auth credential.
+*
+* @public
+*/
+async function signInWithCredential(auth, credential) {
+	return _signInWithCredential(_castAuth(auth), credential);
+}
+/**
 * @license
 * Copyright 2020 Google LLC
 *
@@ -21956,6 +21973,8 @@ _setExternalJSProvider({
 	recaptchaEnterpriseScript: "https://www.google.com/recaptcha/enterprise.js?render="
 });
 registerAuth("Browser");
+// node_modules/@capgo/capacitor-social-login/dist/esm/index.js
+var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-B7JZsrzo.js").then((m) => new m.SocialLoginWeb()), []) });
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -51021,15 +51040,15 @@ var Be = "4.20.0";
 	}), "PUBLIC").setMultipleInstances(true)), registerVersion(qe, Be, s), registerVersion(qe, Be, "esm2020");
 })();
 var firebase_applet_config_default = {
-	projectId: "ssg-window-blind",
-	appId: "1:854736466964:web:72df998fec540cb0a9a301",
-	apiKey: "AIzaSyCSsClMJt9c0xhHp3eeIAB7u2fEm0ia3ao",
-	authDomain: "ssg-window-blind.firebaseapp.com",
-	firestoreDatabaseId: "(default)",
-	storageBucket: "ssg-window-blind.firebasestorage.app",
-	messagingSenderId: "854736466964",
+	projectId: "solid-scheme-h4flp",
+	appId: "1:1026184896288:web:deb682de7288357c1ec145",
+	apiKey: "AIzaSyA1KTORPM2AX_36s6vSi5poY7QhM-odzBg",
+	authDomain: "solid-scheme-h4flp.firebaseapp.com",
+	firestoreDatabaseId: "ai-studio-remixkestrelshad-b5884e1e-db77-4878-b885-a94fa1f92e43",
+	storageBucket: "solid-scheme-h4flp.firebasestorage.app",
+	messagingSenderId: "1026184896288",
 	measurementId: "",
-	oAuthClientId: "",
+	oAuthClientId: "1026184896288-mu9lal2ggjdcf92eegjbog4s672ds3rm.apps.googleusercontent.com",
 	recaptchaSiteKey: ""
 };
 // src/firebase.ts
@@ -53673,7 +53692,7 @@ function resolveSpecialtyProduct(productId, customProducts = []) {
 }
 // src/api.ts
 var SESSION_ENVELOPE_STORAGE_KEY = "ssg_session_envelope";
-var DEFAULT_NATIVE_API_ORIGIN = "https://ais-pre-4yuu2d2z4dofdz3p52eudx-971008376952.asia-northeast1.run.app";
+var DEFAULT_NATIVE_API_ORIGIN = "https://ais-pre-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app";
 function resolveApiUrl(path) {
 	if (!path.startsWith("/")) return path;
 	if (!(typeof window !== "undefined" && (Capacitor.isNativePlatform() || window.location.protocol === "capacitor:"))) return path;
@@ -59066,9 +59085,9 @@ function usePWAInstall() {
 	};
 }
 // src/utils/androidAppDistribution.ts
-var LIVE_PUBLIC_APP_URL = "https://ais-pre-4yuu2d2z4dofdz3p52eudx-971008376952.asia-northeast1.run.app";
-var DEFAULT_ANDROID_APK_URL = "https://github.com/ssgblindkraft/SSG-BLIND-KRAFT-/releases/latest/download/SSG-BLINDS.apk";
-var DEFAULT_ANDROID_APK_VERSION = "v1.3";
+var LIVE_PUBLIC_APP_URL = "https://ais-pre-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app";
+var DEFAULT_ANDROID_APK_URL = "https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk";
+var DEFAULT_ANDROID_APK_VERSION = "v1.2";
 function isAndroidBrowser() {
 	if (typeof window === "undefined" || typeof navigator === "undefined") return false;
 	if (Capacitor.isNativePlatform() || window.location.protocol === "capacitor:") return false;
@@ -59160,11 +59179,11 @@ function useAndroidAppDistribution() {
 				chosenUrl = DEFAULT_ANDROID_APK_URL;
 				chosenVersion = DEFAULT_ANDROID_APK_VERSION;
 			}
-			const resolvedHref = resolveCustomerDownloadHref(chosenUrl) || resolveCustomerDownloadHref("https://github.com/ssgblindkraft/SSG-BLIND-KRAFT-/releases/latest/download/SSG-BLINDS.apk");
+			const resolvedHref = resolveCustomerDownloadHref(chosenUrl) || resolveCustomerDownloadHref("https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk");
 			setInfo({
-				apkUrl: chosenUrl || "https://github.com/ssgblindkraft/SSG-BLIND-KRAFT-/releases/latest/download/SSG-BLINDS.apk",
+				apkUrl: chosenUrl || "https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk",
 				downloadUrl: resolvedHref,
-				versionLabel: chosenVersion || "v1.3",
+				versionLabel: chosenVersion || "v1.2",
 				notes: chosenNotes,
 				hasUploadedApk: Boolean(srvResult?.hasUploadedApk),
 				uploadedFileSizeBytes: Number(srvResult?.uploadedFileSizeBytes || 0),
@@ -59401,6 +59420,68 @@ function readPendingStatusToken() {
 		return "";
 	}
 }
+async function authFetchWithRetry(url, init, timeoutMs = 12e3, retries = 1) {
+	let lastErr;
+	for (let attempt = 0; attempt <= retries; attempt++) {
+		const controller = new AbortController();
+		const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+		try {
+			const res = await fetch(url, {
+				...init,
+				signal: controller.signal
+			});
+			if (attempt < retries && (res.status === 502 || res.status === 503 || res.status === 504)) {
+				await new Promise((r) => window.setTimeout(r, 450));
+				continue;
+			}
+			return res;
+		} catch (err) {
+			lastErr = err;
+			if (attempt < retries) {
+				await new Promise((r) => window.setTimeout(r, 450));
+				continue;
+			}
+		} finally {
+			window.clearTimeout(timer);
+		}
+	}
+	throw lastErr;
+}
+function formatFriendlyAuthError(err, fallback) {
+	const code = typeof err === "object" && err !== null && "code" in err ? String(err.code || "") : "";
+	const msg = err instanceof Error ? err.message : String(err || "");
+	const lower = msg.toLowerCase();
+	if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return "";
+	if (code === "auth/network-request-failed" || lower.includes("failed to fetch") || lower.includes("networkerror")) return "Internet connection slow or disconnected. Please check your network and try again.";
+	if (code === "auth/too-many-requests") return "Too many attempts. Please wait a moment and try again.";
+	if (code === "auth/unauthorized-domain") return "This app link is not authorized in Firebase Sign-In settings yet.";
+	if (lower.includes("aborterror") || lower.includes("timed out") || lower.includes("aborted")) return "Connection took too long. Please try again.";
+	return msg || fallback;
+}
+function buildFallbackAdminPreview(uid, email) {
+	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+	return {
+		uid,
+		dealerCode: "ADMIN-PREVIEW",
+		companyName: "SSG Admin Portal Preview",
+		contactName: "SSG Operations Admin",
+		email: email || "ssgblindkraft@gmail.com",
+		phone: "",
+		authorizedPhones: [],
+		authorizedEmails: [],
+		tradeLicenseId: "SSG-ADMIN-PREVIEW",
+		shippingAddress: "SSG Manufacturing Plant, Ahmedabad, Gujarat 380015",
+		accountStatus: "approved",
+		paymentTerms: "Prepaid",
+		creditLimit: 0,
+		committedBalance: 0,
+		tier: "Trade Standard",
+		discountPercent: 50,
+		gstSlab: "auto",
+		createdAt: nowIso,
+		updatedAt: nowIso
+	};
+}
 function AuthGate({ onDealerLogin, onAdminLogin }) {
 	const { t } = useI18n();
 	const [step, setStep] = (0, import_react.useState)("google");
@@ -59463,41 +59544,38 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 		}
 		const safetyTimer = window.setTimeout(() => {
 			if (active) setResumingState(false);
-		}, 4500);
+		}, 8500);
 		(async () => {
 			try {
 				let fbUser = auth.currentUser;
 				if (!fbUser) {
-					const redirectCred = await withTimeout(getRedirectResult(auth).catch(() => null), 3e3, null);
+					const redirectCred = await withTimeout(getRedirectResult(auth).catch(() => null), 6e3, null);
 					if (!active) return;
 					if (redirectCred?.user) fbUser = redirectCred.user;
 				}
 				if (fbUser) {
-					const idToken = await withTimeout(fbUser.getIdToken(), 3500, "");
+					const idToken = await withTimeout(fbUser.getIdToken(false).catch(() => ""), 8e3, "");
 					if (!active || !idToken) return;
 					const email = fbUser.email ? fbUser.email.toLowerCase().trim() : "";
 					const uid = fbUser.uid;
-					const isAdmin = await withTimeout(checkIsAdminUser(uid, email), 3500, false);
+					const isAdmin = isBootstrappedAdminEmail(email) || await withTimeout(checkIsAdminUser(uid, email), 7e3, false);
 					if (!active) return;
 					if (isAdmin) {
-						let expressAdminToken = idToken;
-						try {
-							const syncRes = await withTimeout(fetch(resolveApiUrl("/api/auth/admin-google"), {
-								method: "POST",
-								headers: {
-									"Content-Type": "application/json",
-									"X-Requested-With": "XMLHttpRequest"
-								},
-								credentials: "include",
-								body: JSON.stringify({ idToken })
-							}).catch(() => null), 3500, null);
-							if (syncRes && syncRes.ok) {
-								const syncData = await syncRes.json().catch(() => null);
-								if (syncData?.token) expressAdminToken = syncData.token;
-							}
-						} catch {}
-						const previewDealer = await ensureAdminPreviewDealer(uid, email);
+						const [syncRes, previewDealer] = await Promise.all([withTimeout(authFetchWithRetry(resolveApiUrl("/api/auth/admin-google"), {
+							method: "POST",
+							headers: {
+								"Content-Type": "application/json",
+								"X-Requested-With": "XMLHttpRequest"
+							},
+							credentials: "include",
+							body: JSON.stringify({ idToken })
+						}, 8e3, 1).catch(() => null), 9e3, null), withTimeout(ensureAdminPreviewDealer(uid, email), 8e3, buildFallbackAdminPreview(uid, email))]);
 						if (!active) return;
+						let expressAdminToken = idToken;
+						if (syncRes && syncRes.ok) {
+							const syncData = await syncRes.json().catch(() => null);
+							if (syncData?.token) expressAdminToken = syncData.token;
+						}
 						savePendingStatusToken(null);
 						onAdminLogin(expressAdminToken, previewDealer, {
 							email,
@@ -59505,7 +59583,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 						});
 						return;
 					}
-					let [existingDealer, serverRes] = await Promise.all([withTimeout(fetchDealerProfile(uid).catch(() => null), 3500, null), withTimeout(fetch(resolveApiUrl("/api/auth/dealer/google-login"), {
+					let [existingDealer, serverRes] = await Promise.all([withTimeout(fetchDealerProfile(uid).catch(() => null), 8e3, null), withTimeout(authFetchWithRetry(resolveApiUrl("/api/auth/dealer/google-login"), {
 						method: "POST",
 						headers: {
 							"Content-Type": "application/json",
@@ -59513,7 +59591,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 						},
 						credentials: "include",
 						body: JSON.stringify({ idToken })
-					}).then(async (r) => r.ok ? r.json() : null).catch(() => null), 3500, null)]);
+					}, 8e3, 1).then(async (r) => r.ok ? r.json() : null).catch(() => null), 9e3, null)]);
 					if (!active) return;
 					if (!existingDealer && email) {
 						const invite = await withTimeout(fetchDealerInviteByEmail(email).catch(() => null), 3e3, null);
@@ -59709,15 +59787,17 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 	]);
 	async function handleSendOtp(e) {
 		e.preventDefault();
+		if (otpBusy) return;
 		setAuthError("");
 		setInfoMessage("");
 		setOtpBusy(true);
 		try {
+			const cleanedId = identifierInput.trim();
 			const payload = otpSubStep === "needs_email" ? {
-				email: otpEmailForBind.trim(),
+				email: otpEmailForBind.trim().toLowerCase(),
 				phone: otpPhoneForEmailBind.trim()
-			} : { identifier: identifierInput.trim() };
-			const res = await fetch(resolveApiUrl("/api/auth/dealer/send-otp"), {
+			} : { identifier: cleanedId.includes("@") ? cleanedId.toLowerCase() : cleanedId.replace(/\s+/g, "") };
+			const res = await authFetchWithRetry(resolveApiUrl("/api/auth/dealer/send-otp"), {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -59725,7 +59805,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				},
 				credentials: "include",
 				body: JSON.stringify(payload)
-			});
+			}, 15e3, 1);
 			const data = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(data?.error || "Could not send OTP.");
 			if (data.status === "needs_email") {
@@ -59742,17 +59822,17 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 			if (data.phone) setOtpPhoneForEmailBind(data.phone);
 			setOtpSubStep("verify_otp");
 		} catch (err) {
-			setAuthError(err instanceof Error ? err.message : "Unable to send OTP.");
+			setAuthError(formatFriendlyAuthError(err, "Unable to send OTP. Please try again."));
 		} finally {
 			setOtpBusy(false);
 		}
 	}
 	async function handleResendOtp() {
-		if (!otpChallengeId) return;
+		if (!otpChallengeId || otpBusy) return;
 		setAuthError("");
 		setOtpBusy(true);
 		try {
-			const res = await fetch(resolveApiUrl("/api/auth/dealer/send-otp"), {
+			const res = await authFetchWithRetry(resolveApiUrl("/api/auth/dealer/send-otp"), {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -59760,26 +59840,27 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				},
 				credentials: "include",
 				body: JSON.stringify({ resendChallengeId: otpChallengeId })
-			});
+			}, 15e3, 1);
 			const data = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(data?.error || "Unable to resend OTP.");
 			setOtpChallengeId(data.challengeId || otpChallengeId);
 			setOtpDeliveryMode(data.deliveryMode === "preview" ? "preview" : "email");
 			setOtpPreviewCode(data.previewOtp || "");
-			setInfoMessage("A new 6-digit verification code has been generated.");
+			setInfoMessage("A new 6-digit verification code has been sent.");
 		} catch (err) {
-			setAuthError(err instanceof Error ? err.message : "Unable to resend OTP.");
+			setAuthError(formatFriendlyAuthError(err, "Unable to resend OTP. Please try again."));
 		} finally {
 			setOtpBusy(false);
 		}
 	}
 	async function handleVerifyOtp(e) {
 		e.preventDefault();
+		if (otpBusy) return;
 		setAuthError("");
 		setInfoMessage("");
 		setOtpBusy(true);
 		try {
-			const res = await fetch(resolveApiUrl("/api/auth/dealer/verify-otp"), {
+			const res = await authFetchWithRetry(resolveApiUrl("/api/auth/dealer/verify-otp"), {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -59788,9 +59869,9 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				credentials: "include",
 				body: JSON.stringify({
 					challengeId: otpChallengeId,
-					otp: otpCodeInput.trim()
+					otp: otpCodeInput.replace(/\D/g, "")
 				})
-			});
+			}, 12e3, 1);
 			const data = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(data?.error || "Invalid OTP code.");
 			if (data.status === "authenticated" && data.dealer) {
@@ -59848,22 +59929,23 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 		try {
 			let authBearer = onboardingToken;
 			if (!authBearer && auth.currentUser) authBearer = await auth.currentUser.getIdToken().catch(() => "");
-			const res = await fetch(resolveApiUrl("/api/auth/dealer/complete-firm-login"), {
+			const res = await authFetchWithRetry(resolveApiUrl("/api/auth/dealer/complete-firm-login"), {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
 					"X-Requested-With": "XMLHttpRequest",
 					...authBearer ? { Authorization: `Bearer ${authBearer}` } : {}
 				},
+				credentials: "include",
 				body: JSON.stringify({
 					dealerCode: dealerCode.trim().toUpperCase(),
 					firmName: firmName.trim(),
 					contactName: contactName.trim(),
-					email: verifiedEmail.trim(),
+					email: verifiedEmail.trim().toLowerCase(),
 					phone: phoneInput.trim()
 				})
-			});
-			const data = await res.json();
+			}, 15e3, 1);
+			const data = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(data?.error || "Unable to submit firm registration.");
 			const fbUser = auth.currentUser;
 			if (fbUser) await submitNewDealerSignup({
@@ -59914,26 +59996,55 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 		}
 	}
 	async function handleGoogleSignIn() {
+		if (googleLoading) return;
 		setAuthError("");
 		setInfoMessage("");
 		setGoogleLoading(true);
 		try {
 			let cred;
-			try {
+			if (Capacitor.isNativePlatform()) try {
+				if (firebase_applet_config_default.oAuthClientId) await SocialLogin.initialize({ google: {
+					webClientId: firebase_applet_config_default.oAuthClientId,
+					mode: "online"
+				} });
+				else throw new Error("Google OAuth Web Client ID is not configured.");
+				const nativeRes = await SocialLogin.login({
+					provider: "google",
+					options: {
+						style: "standard",
+						filterByAuthorizedAccounts: false
+					}
+				});
+				const nativeIdToken = nativeRes.result && "idToken" in nativeRes.result && typeof nativeRes.result.idToken === "string" ? nativeRes.result.idToken : "";
+				if (!nativeIdToken) throw new Error("Google Sign-In did not return an ID token.");
+				cred = await signInWithCredential(auth, GoogleAuthProvider.credential(nativeIdToken));
+			} catch (nativeErr) {
+				const msg = nativeErr instanceof Error ? nativeErr.message : typeof nativeErr === "object" && nativeErr !== null && "message" in nativeErr ? String(nativeErr.message || "") : String(nativeErr || "");
+				const lower = msg.toLowerCase();
+				if (lower.includes("cancel") || lower.includes("dismissed") || lower.includes("user aborted")) return;
+				if (lower.includes("developer_error") || lower.includes("code: 10") || lower.includes("no credentials") || lower.includes("sha-1") || lower.includes("reauth") || lower.includes("10:")) {
+					setAuthError("Android Google Sign-In needs SHA-1 setup in Firebase Console for package com.ssg.blinds (solid-scheme-h4flp). Open GitHub Actions → latest APK build summary to copy your SHA-1 fingerprint, or use Email OTP for Dealer login.");
+					return;
+				}
+				setAuthError(msg || "Google Sign-In failed on Android. Please try again.");
+				return;
+			}
+			else try {
 				cred = await signInWithPopup(auth, googleProvider);
 			} catch (popupErr) {
 				const code = typeof popupErr === "object" && popupErr !== null && "code" in popupErr ? String(popupErr.code || "") : "";
-				if (Capacitor.isNativePlatform() || code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+				if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return;
+				if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
 					await signInWithRedirect(auth, googleProvider);
 					return;
 				}
 				throw popupErr;
 			}
 			const user = cred.user;
-			const idToken = await user.getIdToken();
+			const idToken = await user.getIdToken(false);
 			const email = user.email ? user.email.toLowerCase().trim() : "";
 			const uid = user.uid;
-			const isAdmin = await checkIsAdminUser(uid, email);
+			const isAdmin = isBootstrappedAdminEmail(email) || await checkIsAdminUser(uid, email);
 			if (portalView === "admin" && !isAdmin) {
 				savePendingStatusToken(null);
 				await signOut(auth).catch(() => {});
@@ -59941,23 +60052,20 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				return;
 			}
 			if (isAdmin) {
+				const [syncRes, previewDealer] = await Promise.all([authFetchWithRetry(resolveApiUrl("/api/auth/admin-google"), {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Requested-With": "XMLHttpRequest"
+					},
+					credentials: "include",
+					body: JSON.stringify({ idToken })
+				}, 1e4, 1).catch(() => null), ensureAdminPreviewDealer(uid, email).catch(() => buildFallbackAdminPreview(uid, email))]);
 				let expressAdminToken = idToken;
-				try {
-					const syncRes = await fetch(resolveApiUrl("/api/auth/admin-google"), {
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							"X-Requested-With": "XMLHttpRequest"
-						},
-						credentials: "include",
-						body: JSON.stringify({ idToken })
-					});
-					if (syncRes.ok) {
-						const syncData = await syncRes.json();
-						if (syncData?.token) expressAdminToken = syncData.token;
-					}
-				} catch {}
-				const previewDealer = await ensureAdminPreviewDealer(uid, email);
+				if (syncRes && syncRes.ok) {
+					const syncData = await syncRes.json().catch(() => null);
+					if (syncData?.token) expressAdminToken = syncData.token;
+				}
 				savePendingStatusToken(null);
 				onAdminLogin(expressAdminToken, previewDealer, {
 					email,
@@ -59965,7 +60073,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				});
 				return;
 			}
-			let [existingDealer, serverRes] = await Promise.all([fetchDealerProfile(uid).catch(() => null), fetch(resolveApiUrl("/api/auth/dealer/google-login"), {
+			let [existingDealer, serverRes] = await Promise.all([fetchDealerProfile(uid).catch(() => null), authFetchWithRetry(resolveApiUrl("/api/auth/dealer/google-login"), {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -59973,7 +60081,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				},
 				credentials: "include",
 				body: JSON.stringify({ idToken })
-			}).then(async (r) => {
+			}, 1e4, 1).then(async (r) => {
 				const body = await r.json().catch(() => ({}));
 				if (r.status === 403 && body?.error) return {
 					status: "suspended",
@@ -59988,7 +60096,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				return;
 			}
 			if (!existingDealer && email) {
-				const invite = await fetchDealerInviteByEmail(email);
+				const invite = await fetchDealerInviteByEmail(email).catch(() => null);
 				if (invite) existingDealer = await claimDealerFromInvite(uid, email, user.displayName || invite.companyName, invite).catch(() => null);
 			}
 			if (serverRes?.status === "approved" && serverRes?.dealer) {
@@ -60004,7 +60112,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				} else if (existingDealer.accountStatus === "suspended") {
 					savePendingStatusToken(null);
 					setAuthError("This customer account has been suspended by Admin.");
-					await signOut(auth);
+					await signOut(auth).catch(() => {});
 					return;
 				} else {
 					setPendingDealer(existingDealer);
@@ -60030,8 +60138,8 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 			setContactName(user.displayName || "");
 			setStep("firm");
 		} catch (err) {
-			const msg = err instanceof Error ? err.message : "Google sign-in error";
-			setAuthError(msg);
+			const friendly = formatFriendlyAuthError(err, "Google sign-in could not be completed. Please try again.");
+			if (friendly) setAuthError(friendly);
 		} finally {
 			setGoogleLoading(false);
 		}
@@ -170569,7 +170677,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-CRILPNJl.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-C4mKAU7x.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -171736,7 +171844,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-CYRnNr9g.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-Aww20cXq.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -176383,9 +176491,9 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 			const [srvApk, fsApk] = await Promise.all([fetch(resolveApiUrl("/api/public/android-app")).then(async (r) => r.ok ? r.json() : null).catch(() => null), fetchPublicAndroidAppConfig().catch(() => null)]);
 			const srvApkUrl = (srvApk?.apkUrl || "").trim();
 			const fsApkUrl = (fsApk?.apkUrl || "").trim();
-			const chosenUrl = srvApk?.hasUploadedApk && srvApkUrl ? srvApkUrl : fsApkUrl || srvApkUrl || "https://github.com/ssgblindkraft/SSG-BLIND-KRAFT-/releases/latest/download/SSG-BLINDS.apk";
+			const chosenUrl = srvApk?.hasUploadedApk && srvApkUrl ? srvApkUrl : fsApkUrl || srvApkUrl || "https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk";
 			setApkUrlDraft(chosenUrl);
-			setApkVersionDraft((fsApk?.versionLabel || srvApk?.versionLabel || "v1.3").trim());
+			setApkVersionDraft((fsApk?.versionLabel || srvApk?.versionLabel || "v1.2").trim());
 			setApkNotesDraft((fsApk?.notes || srvApk?.notes || "").trim());
 			setHasUploadedApk(Boolean(srvApk?.hasUploadedApk));
 			setUploadedApkBytes(Number(srvApk?.uploadedFileSizeBytes || 0));
@@ -181066,7 +181174,6 @@ function OfflineIndicator() {
 }
 // src/App.tsx
 var ADMIN_SEEN_ORDERS_STORAGE_KEY = "ssg_admin_seen_orders_v1";
-var AUTH_RESET_EPOCH_KEY = "ssg_auth_reset_epoch_v20261216_2";
 function readSeenOrderIds() {
 	try {
 		const raw = window.localStorage.getItem(ADMIN_SEEN_ORDERS_STORAGE_KEY);
@@ -181164,167 +181271,175 @@ function PlatformApp() {
 	const hydratedDraftUidRef = (0, import_react.useRef)(null);
 	const prevSavedItemsUidRef = (0, import_react.useRef)("");
 	const prevSavedPhotoUidRef = (0, import_react.useRef)("");
+	const manualLoginRef = (0, import_react.useRef)(null);
 	(0, import_react.useEffect)(() => {
 		let cancelled = false;
-		let unsubscribe;
 		const skipTimer = window.setTimeout(() => {
 			if (!cancelled) setShowSkipToLogin(true);
-		}, 3e3);
+		}, 4e3);
 		const safetyTimer = window.setTimeout(() => {
 			if (!cancelled) setCheckingSession(false);
-		}, 4500);
-		(async () => {
-			try {
-				if (!(window.localStorage.getItem(AUTH_RESET_EPOCH_KEY) === "done")) {
-					setStoredSessionEnvelope(null);
-					window.localStorage.removeItem(ADMIN_SEEN_ORDERS_STORAGE_KEY);
-					await withTimeout(fetch(resolveApiUrl("/api/auth/logout"), {
-						method: "POST",
-						headers: { "X-Requested-With": "XMLHttpRequest" },
-						credentials: "include"
-					}).catch(() => null), 2e3, null);
-					await withTimeout(signOut(auth).catch(() => null), 2e3, null);
-					window.localStorage.setItem(AUTH_RESET_EPOCH_KEY, "done");
+		}, 9e3);
+		const unsubscribe = onAuthStateChanged(auth, async (user) => {
+			if (!user) {
+				if (sessionRef.current?.token) {
+					window.clearTimeout(safetyTimer);
+					window.clearTimeout(skipTimer);
+					if (!cancelled) setCheckingSession(false);
+					return;
 				}
-			} catch {}
-			if (cancelled) return;
-			unsubscribe = onAuthStateChanged(auth, async (user) => {
-				if (!user) {
-					if (sessionRef.current?.token && sessionRef.current.role === "dealer") {
+				try {
+					const restored = await withTimeout(apiRequest("/api/auth/session", null, { timeoutMs: 7e3 }).catch(() => null), 7500, null);
+					if (cancelled) return;
+					if (restored?.token && restored.role === "dealer" && restored.dealer) {
+						if (restored.sessionEnvelope) setStoredSessionEnvelope(restored.sessionEnvelope);
+						setSession({
+							token: restored.token,
+							role: "dealer",
+							adminEmail: restored.email || restored.dealer.email,
+							phone: restored.phone || restored.dealer.phone,
+							dealer: restored.dealer
+						});
+						setWorkspaceRole("dealer");
 						window.clearTimeout(safetyTimer);
 						window.clearTimeout(skipTimer);
 						setCheckingSession(false);
 						return;
 					}
-					try {
-						const restored = await withTimeout(apiRequest("/api/auth/session", null).catch(() => null), 3e3, null);
-						if (cancelled) return;
-						if (restored?.token && restored.role === "dealer" && restored.dealer) {
-							if (restored.sessionEnvelope) setStoredSessionEnvelope(restored.sessionEnvelope);
-							setSession({
-								token: restored.token,
-								role: "dealer",
-								adminEmail: restored.email || restored.dealer.email,
-								phone: restored.phone || restored.dealer.phone,
-								dealer: restored.dealer
-							});
-							setWorkspaceRole("dealer");
-							window.clearTimeout(safetyTimer);
-							window.clearTimeout(skipTimer);
-							setCheckingSession(false);
-							return;
-						}
-					} catch {}
-					if (cancelled) return;
-					stopAdminOrderRing();
-					setSession(null);
-					setDraftItems([]);
-					setDraftDrawerOpen(false);
-					setPendingOrderPhoto(null);
-					setConfiguringCustomProduct(null);
-					setCustomProducts([]);
-					setShadeImages(DEFAULT_CATALOGUE_SHADE_IMAGES);
-					setAdminOrders([]);
-					setAdminDealers([]);
-					setNewOrderAlerts([]);
-					hasSeededOrdersRef.current = false;
-					window.clearTimeout(safetyTimer);
-					window.clearTimeout(skipTimer);
-					setCheckingSession(false);
+				} catch {}
+				if (cancelled) return;
+				stopAdminOrderRing();
+				setSession(null);
+				setDraftItems([]);
+				setDraftDrawerOpen(false);
+				setPendingOrderPhoto(null);
+				setConfiguringCustomProduct(null);
+				setCustomProducts([]);
+				setShadeImages(DEFAULT_CATALOGUE_SHADE_IMAGES);
+				setAdminOrders([]);
+				setAdminDealers([]);
+				setNewOrderAlerts([]);
+				hasSeededOrdersRef.current = false;
+				window.clearTimeout(safetyTimer);
+				window.clearTimeout(skipTimer);
+				setCheckingSession(false);
+				return;
+			}
+			if (manualLoginRef.current && manualLoginRef.current.uid === user.uid && Date.now() - manualLoginRef.current.at < 8e3 && sessionRef.current) {
+				window.clearTimeout(safetyTimer);
+				window.clearTimeout(skipTimer);
+				if (!cancelled) setCheckingSession(false);
+				return;
+			}
+			try {
+				let idToken = await withTimeout(user.getIdToken(false).catch(() => ""), 8e3, "");
+				if (!idToken && !cancelled) idToken = await withTimeout(user.getIdToken(false).catch(() => ""), 8e3, "");
+				if (cancelled) return;
+				if (!idToken) {
+					if (!sessionRef.current) setSession(null);
 					return;
 				}
-				try {
-					const idToken = await withTimeout(user.getIdToken(), 4e3, "");
+				const email = user.email ? user.email.toLowerCase().trim() : "";
+				const uid = user.uid;
+				const isAdmin = isBootstrappedAdminEmail(email) || await withTimeout(checkIsAdminUser(uid, email), 7e3, false);
+				if (cancelled) return;
+				if (isAdmin) {
+					if (isBootstrappedAdminEmail(email)) purgePreResetAccountsFromFirestore();
+					const [syncRes, previewDealer] = await Promise.all([withTimeout(fetch(resolveApiUrl("/api/auth/admin-google"), {
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							"X-Requested-With": "XMLHttpRequest"
+						},
+						credentials: "include",
+						body: JSON.stringify({ idToken })
+					}).catch(() => null), 8e3, null), withTimeout(ensureAdminPreviewDealer(uid, email), 8e3, {
+						uid,
+						dealerCode: "ADMIN-PREVIEW",
+						companyName: "SSG Admin Portal Preview",
+						contactName: "SSG Operations Admin",
+						email: email || "ssgblindkraft@gmail.com",
+						phone: "",
+						authorizedPhones: [],
+						authorizedEmails: [],
+						tradeLicenseId: "SSG-ADMIN-PREVIEW",
+						shippingAddress: "SSG Manufacturing Plant, Ahmedabad, Gujarat 380015",
+						accountStatus: "approved",
+						paymentTerms: "Prepaid",
+						creditLimit: 0,
+						committedBalance: 0,
+						tier: "Trade Standard",
+						discountPercent: 50,
+						gstSlab: "auto",
+						createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+						updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+					})]);
 					if (cancelled) return;
-					if (!idToken) {
-						setSession(null);
+					let expressAdminToken = idToken;
+					if (syncRes && syncRes.ok) {
+						const syncData = await syncRes.json().catch(() => null);
+						if (syncData?.token) expressAdminToken = syncData.token;
+					}
+					setSession({
+						token: expressAdminToken,
+						role: "admin",
+						adminEmail: email,
+						phone: previewDealer.phone,
+						dealer: previewDealer
+					});
+					setWorkspaceRole("admin");
+				} else {
+					let [dealer, serverRes] = await Promise.all([withTimeout(fetchDealerProfile(uid).catch(() => null), 8e3, null), withTimeout(fetch(resolveApiUrl("/api/auth/dealer/google-login"), {
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							"X-Requested-With": "XMLHttpRequest"
+						},
+						credentials: "include",
+						body: JSON.stringify({ idToken })
+					}).then(async (r) => r.ok ? r.json() : null).catch(() => null), 8e3, null)]);
+					if (cancelled) return;
+					if (!dealer && email) {
+						const invite = await withTimeout(fetchDealerInviteByEmail(email).catch(() => null), 6e3, null);
+						if (invite) dealer = await withTimeout(claimDealerFromInvite(uid, email, user.displayName || invite.companyName, invite).catch(() => null), 6e3, null);
+					}
+					if (cancelled) return;
+					if (serverRes?.status === "approved" && serverRes?.dealer) {
+						if (serverRes.sessionEnvelope) setStoredSessionEnvelope(serverRes.sessionEnvelope);
+						setSession({
+							token: serverRes.token || idToken,
+							role: "dealer",
+							adminEmail: email || serverRes.dealer.email,
+							phone: serverRes.dealer.phone,
+							dealer: serverRes.dealer
+						});
+						setWorkspaceRole("dealer");
 						return;
 					}
-					const email = user.email ? user.email.toLowerCase().trim() : "";
-					const uid = user.uid;
-					const isAdmin = await withTimeout(checkIsAdminUser(uid, email), 4e3, false);
-					if (cancelled) return;
-					if (isAdmin) {
-						if (isBootstrappedAdminEmail(email)) purgePreResetAccountsFromFirestore();
-						let expressAdminToken = idToken;
-						try {
-							const syncRes = await withTimeout(fetch(resolveApiUrl("/api/auth/admin-google"), {
-								method: "POST",
-								headers: {
-									"Content-Type": "application/json",
-									"X-Requested-With": "XMLHttpRequest"
-								},
-								credentials: "include",
-								body: JSON.stringify({ idToken })
-							}).catch(() => null), 3500, null);
-							if (syncRes && syncRes.ok) {
-								const syncData = await syncRes.json().catch(() => null);
-								if (syncData?.token) expressAdminToken = syncData.token;
-							}
-						} catch {}
-						const previewDealer = await ensureAdminPreviewDealer(uid, email);
-						if (cancelled) return;
+					if (dealer && dealer.accountStatus === "approved") {
 						setSession({
-							token: expressAdminToken,
-							role: "admin",
+							token: idToken,
+							role: "dealer",
 							adminEmail: email,
-							phone: previewDealer.phone,
-							dealer: previewDealer
+							phone: dealer.phone,
+							dealer
 						});
-						setWorkspaceRole("admin");
-					} else {
-						let [dealer, serverRes] = await Promise.all([withTimeout(fetchDealerProfile(uid).catch(() => null), 4e3, null), withTimeout(fetch(resolveApiUrl("/api/auth/dealer/google-login"), {
-							method: "POST",
-							headers: {
-								"Content-Type": "application/json",
-								"X-Requested-With": "XMLHttpRequest"
-							},
-							credentials: "include",
-							body: JSON.stringify({ idToken })
-						}).then(async (r) => r.ok ? r.json() : null).catch(() => null), 4e3, null)]);
-						if (cancelled) return;
-						if (!dealer && email) {
-							const invite = await withTimeout(fetchDealerInviteByEmail(email).catch(() => null), 3500, null);
-							if (invite) dealer = await withTimeout(claimDealerFromInvite(uid, email, user.displayName || invite.companyName, invite).catch(() => null), 3500, null);
-						}
-						if (cancelled) return;
-						if (serverRes?.status === "approved" && serverRes?.dealer) {
-							if (serverRes.sessionEnvelope) setStoredSessionEnvelope(serverRes.sessionEnvelope);
-							setSession({
-								token: serverRes.token || idToken,
-								role: "dealer",
-								adminEmail: email || serverRes.dealer.email,
-								phone: serverRes.dealer.phone,
-								dealer: serverRes.dealer
-							});
-							setWorkspaceRole("dealer");
-							return;
-						}
-						if (dealer && dealer.accountStatus === "approved") {
-							setSession({
-								token: idToken,
-								role: "dealer",
-								adminEmail: email,
-								phone: dealer.phone,
-								dealer
-							});
-							setWorkspaceRole("dealer");
-						} else setSession(null);
-					}
-				} catch {
-					setSession(null);
-				} finally {
-					window.clearTimeout(safetyTimer);
-					window.clearTimeout(skipTimer);
-					if (!cancelled) setCheckingSession(false);
+						setWorkspaceRole("dealer");
+					} else if (!sessionRef.current) setSession(null);
 				}
-			});
-		})();
+			} catch {
+				if (!sessionRef.current) setSession(null);
+			} finally {
+				window.clearTimeout(safetyTimer);
+				window.clearTimeout(skipTimer);
+				if (!cancelled) setCheckingSession(false);
+			}
+		});
 		return () => {
 			cancelled = true;
 			window.clearTimeout(safetyTimer);
 			window.clearTimeout(skipTimer);
-			if (unsubscribe) unsubscribe();
+			unsubscribe();
 		};
 	}, []);
 	(0, import_react.useEffect)(() => {
@@ -181557,23 +181672,55 @@ function PlatformApp() {
 				lastSyncedFsOrdersSigRef.current = "";
 			}
 		};
-		if (auth.currentUser) {
+		let retriedOrdersAfterTokenRefresh = false;
+		const attachAdminOrdersListener = () => {
+			if (!active || !auth.currentUser) return;
+			if (ordersUnsub) {
+				ordersUnsub();
+				ordersUnsub = void 0;
+			}
+			ordersUnsub = subscribeAdminOrders((fsOrders) => {
+				if (!active) return;
+				firestoreOrdersRef.current = fsOrders;
+				handleIncomingOrders(mergeOrdersLists(firestoreOrdersRef.current, serverOrdersRef.current));
+				syncOrdersTwoWay(fsOrders);
+			}, (err) => {
+				setAdminLoadingOrders(false);
+				if (!active || !auth.currentUser) return;
+				const isPermDenied = (err && typeof err === "object" && "code" in err ? String(err.code || "") : "") === "permission-denied" || String(err?.message || "").toLowerCase().includes("insufficient permissions");
+				if (isPermDenied && !retriedOrdersAfterTokenRefresh) {
+					retriedOrdersAfterTokenRefresh = true;
+					auth.currentUser.getIdToken(true).then(() => {
+						if (!active || !auth.currentUser) return;
+						attachAdminOrdersListener();
+					}).catch(() => {});
+					return;
+				}
+				if (isPermDenied) {
+					console.warn("Admin orders live Firestore listener unavailable; using Express sync fallback.");
+					return;
+				}
+				console.warn("Admin orders listener warning:", err?.message || err);
+			});
+		};
+		const startFirestoreAdminListeners = async () => {
+			const fbUser = auth.currentUser;
+			if (!fbUser || !fbUser.emailVerified) return;
+			const fbEmail = (fbUser.email || "").trim().toLowerCase();
+			if (!fbEmail) return;
+			const authorizedAdmin = isBootstrappedAdminEmail(fbEmail) || await checkIsAdminUser(fbUser.uid, fbEmail).catch(() => false);
+			if (!active || !authorizedAdmin || !auth.currentUser || auth.currentUser.uid !== fbUser.uid) return;
 			dealerUnsub = subscribeAllDealers((fsDealers) => {
+				if (!active) return;
 				firestoreDealersRef.current = fsDealers;
 				applyMergedDealers();
 				syncDealersTwoWay(fsDealers);
 			}, () => {
 				setAdminLoadingDealers(false);
 			});
-			ordersUnsub = subscribeAdminOrders((fsOrders) => {
-				firestoreOrdersRef.current = fsOrders;
-				handleIncomingOrders(mergeOrdersLists(firestoreOrdersRef.current, serverOrdersRef.current));
-				syncOrdersTwoWay(fsOrders);
-			}, (err) => {
-				console.error("Admin orders listener error:", err);
-				setAdminLoadingOrders(false);
-			});
-		}
+			attachAdminOrdersListener();
+		};
+		startFirestoreAdminListeners();
 		pollServerDealers();
 		pollServerOrdersAlways();
 		const syncIntervalMs = auth.currentUser ? 8e3 : 4e3;
@@ -181782,6 +181929,10 @@ function PlatformApp() {
 		setExternalOrderToOpen(null);
 	}, []);
 	function handleDealerLogin(token, dealer, phone, email, sessionEnvelope) {
+		if (auth.currentUser?.uid) manualLoginRef.current = {
+			uid: auth.currentUser.uid,
+			at: Date.now()
+		};
 		if (sessionEnvelope) setStoredSessionEnvelope(sessionEnvelope);
 		setSession({
 			token,
@@ -181792,8 +181943,13 @@ function PlatformApp() {
 		});
 		setWorkspaceRole("dealer");
 		setDealerView("quick-order");
+		setCheckingSession(false);
 	}
 	function handleAdminLogin(token, previewDealer, identity) {
+		if (auth.currentUser?.uid) manualLoginRef.current = {
+			uid: auth.currentUser.uid,
+			at: Date.now()
+		};
 		if (identity?.email && isBootstrappedAdminEmail(identity.email)) purgePreResetAccountsFromFirestore();
 		setSession({
 			token,
@@ -181804,22 +181960,13 @@ function PlatformApp() {
 		});
 		setWorkspaceRole("admin");
 		setAdminSection("orders");
+		setCheckingSession(false);
 	}
 	async function handleLogout() {
 		stopAdminOrderRing();
 		setStoredSessionEnvelope(null);
 		try {
 			window.localStorage.removeItem("ssg_pending_dealer_status_token_v1");
-		} catch {}
-		try {
-			await fetch(resolveApiUrl("/api/auth/logout"), {
-				method: "POST",
-				headers: { "X-Requested-With": "XMLHttpRequest" },
-				credentials: "include"
-			});
-		} catch {}
-		try {
-			await signOut(auth);
 		} catch {}
 		setSession(null);
 		setDraftItems([]);
@@ -181832,6 +181979,19 @@ function PlatformApp() {
 		setAdminDealers([]);
 		setNewOrderAlerts([]);
 		hasSeededOrdersRef.current = false;
+		try {
+			await fetch(resolveApiUrl("/api/auth/logout"), {
+				method: "POST",
+				headers: { "X-Requested-With": "XMLHttpRequest" },
+				credentials: "include"
+			});
+		} catch {}
+		try {
+			await signOut(auth);
+		} catch {}
+		if (Capacitor.isNativePlatform()) try {
+			await SocialLogin.logout({ provider: "google" });
+		} catch {}
 	}
 	function handleSelectProduct(product) {
 		setActiveProduct(product);
