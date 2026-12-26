@@ -111,8 +111,6 @@ interface QuickOrderSheetProps {
   shadeImages?: Record<string, string>;
   customProducts?: CustomProductDefinition[];
   draftItemCount?: number;
-  pendingPhoto?: { dataUrl: string; fileName: string } | null;
-  onPendingPhotoChange?: (photo: { dataUrl: string; fileName: string } | null) => void;
   onAddCustomLineItem?: (item: ConfiguredLineItem) => void;
   onOpenDraftPo?: () => void;
   onProceedToSubmitPo: (items: ConfiguredLineItem[]) => void;
@@ -147,6 +145,7 @@ interface HandwrittenReviewRow {
   parts: SplitParts;
   pelmet: boolean;
   drive: DriveType;
+  remote: RemoteType;
   side: MechanismSide;
   room: string;
   matchedShade: ShadeMatch | null;
@@ -192,7 +191,8 @@ function hydrateQuickRows(stored: StoredQuickOrderRow[]): QuickOrderRow[] {
       driveType: r.driveType === 'Motorized' ? 'Motorized' : 'Manual',
       remoteType: r.remoteType || 'none',
       mechanismSide: r.mechanismSide === 'Left' ? 'Left' : 'Right',
-      splitParts: r.splitParts === 2 || r.splitParts === 3 ? r.splitParts : 1,
+      splitParts:
+        r.splitParts === 2 || r.splitParts === 3 || r.splitParts === 4 ? r.splitParts : 1,
       quantity: typeof r.quantity === 'number' && r.quantity >= 1 ? r.quantity : 1,
       roomTag: typeof r.roomTag === 'string' ? r.roomTag : '',
     };
@@ -210,8 +210,6 @@ export function QuickOrderSheet({
   shadeImages = {},
   customProducts = [],
   draftItemCount = 0,
-  pendingPhoto = null,
-  onPendingPhotoChange,
   onAddCustomLineItem,
   onOpenDraftPo,
   onProceedToSubmitPo,
@@ -234,9 +232,16 @@ export function QuickOrderSheet({
   const [zoomPhoto, setZoomPhoto] = useState<{ code: string; url: string; label?: string } | null>(null);
   const [excelNotice, setExcelNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [excelBusy, setExcelBusy] = useState(false);
+  const [scannedPhoto, setScannedPhoto] = useState<{ dataUrl: string; fileName: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [aiExtracting, setAiExtracting] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ type: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [lastScanSnapshot, setLastScanSnapshot] = useState<{
+    photoUrl: string;
+    fileName: string;
+    rows: HandwrittenReviewRow[];
+    summaryNote?: string;
+  } | null>(null);
   const [handwrittenReviewModal, setHandwrittenReviewModal] = useState<{
     photoUrl: string;
     fileName: string;
@@ -247,6 +252,7 @@ export function QuickOrderSheet({
   const hydratedUidRef = useRef<string | null>(dealerUid || null);
   const prevSavedUidRef = useRef<string>('');
   const prevResetSignalRef = useRef<number>(resetSignal);
+  const lastScannedRowIdsRef = useRef<string[]>([]);
 
   useEffect(() => {
     if (!dealerUid) {
@@ -301,6 +307,10 @@ export function QuickOrderSheet({
       setRows([createBlankRow(defaultUnit)]);
       setExcelNotice(null);
       setAiStatus(null);
+      setScannedPhoto(null);
+      setLastScanSnapshot(null);
+      setHandwrittenReviewModal(null);
+      lastScannedRowIdsRef.current = [];
       saveQuickOrderState(dealerUid, null);
     }
   }, [resetSignal, dealerUid, defaultUnit]);
@@ -618,6 +628,7 @@ export function QuickOrderSheet({
   async function handleExtractFromPhoto(imageDataUrl: string, fileName?: string) {
     setAiExtracting(true);
     setAiStatus(null);
+    const resolvedName = fileName || scannedPhoto?.fileName || 'Order Sheet Photo';
     try {
       const res = await apiRequest<{
         rows: Array<{
@@ -630,6 +641,7 @@ export function QuickOrderSheet({
           pelmet?: boolean;
           drive?: 'Manual' | 'Motorized';
           side?: 'Left' | 'Right';
+          remote?: RemoteType;
           room?: string;
           rawNote?: string;
         }>;
@@ -641,64 +653,126 @@ export function QuickOrderSheet({
 
       const rawRows = Array.isArray(res?.rows) ? res.rows : [];
       if (rawRows.length === 0) {
+        setLastScanSnapshot({
+          photoUrl: imageDataUrl,
+          fileName: resolvedName,
+          rows: [],
+          summaryNote:
+            'No clear blind dimensions could be read automatically. Try a brighter/straighter photo or enter rows below.',
+        });
         setAiStatus({
           type: 'warn',
-          text: 'No clear blind dimensions were detected automatically. You can still review this photo or submit directly to Admin.',
-        });
-        setHandwrittenReviewModal({
-          photoUrl: imageDataUrl,
-          fileName: fileName || pendingPhoto?.fileName || 'Handwritten Order Sheet',
-          rows: [],
-          summaryNote: 'No clear dimensions could be read. You can enter rows manually or send this photo directly to Admin.',
+          text: 'Could not detect clear size rows from this photo. Check lighting/angle and tap Re-Scan, or fill rows manually below.',
         });
         return;
       }
 
       let matchedCount = 0;
-      const converted: HandwrittenReviewRow[] = rawRows.slice(0, MAX_QUICK_ROWS).map((r, i) => {
+      const autoFilledRows: QuickOrderRow[] = [];
+      const reviewRows: HandwrittenReviewRow[] = [];
+
+      rawRows.slice(0, MAX_QUICK_ROWS).forEach((r, i) => {
         const query = (r.shadeCode || '').trim();
         const { exactMatches, suggestions } = query
           ? resolveShadeQuery(query)
           : { exactMatches: [], suggestions: [] };
         const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
         if (picked) matchedCount += 1;
+
         const driveType: DriveType = r.drive === 'Motorized' ? 'Motorized' : 'Manual';
-        return {
-          id: `hw-${i}-${Date.now()}`,
+        const remoteType: RemoteType =
+          driveType === 'Motorized'
+            ? r.remote === 'dual' || r.remote === 'multi' || r.remote === 'none'
+              ? r.remote
+              : 'single'
+            : 'none';
+        const unitSystem: UnitSystem = r.unit === 'cm' ? 'cm' : 'in';
+        const splitParts: SplitParts = (
+          r.parts && [1, 2, 3, 4].includes(r.parts) ? r.parts : 1
+        ) as SplitParts;
+        const withPelmet = picked?.blindFamily === 'Roller' ? r.pelmet !== false : true;
+        const mechanismSide: MechanismSide = r.side === 'Left' ? 'Left' : 'Right';
+        const quantity = Math.max(1, Math.min(5000, Math.round(r.quantity || 1)));
+        const widthStr = r.width && r.width > 0 ? String(r.width) : '';
+        const heightStr = r.height !== undefined && r.height >= 0 ? String(r.height) : '0';
+        const roomTag = (r.room || '').replace(/\s*\(example\)\s*$/i, '').trim().slice(0, 80);
+        const rowId = generateSafeId(`ROW-${i + 1}`);
+
+        autoFilledRows.push({
+          id: rowId,
+          shadeQuery: picked ? picked.shadeCode : query,
+          selectedMatch: picked,
+          withPelmet,
+          unitSystem,
+          width: widthStr,
+          height: heightStr,
+          driveType,
+          remoteType,
+          mechanismSide,
+          splitParts,
+          quantity,
+          roomTag,
+        });
+
+        reviewRows.push({
+          id: rowId,
           included: true,
           shadeCode: picked ? picked.shadeCode : query,
           matchedShade: picked,
-          width: r.width && r.width > 0 ? String(r.width) : '',
-          height: r.height !== undefined && r.height >= 0 ? String(r.height) : '0',
-          unit: (r.unit === 'cm' ? 'cm' : 'in') as UnitSystem,
-          quantity: Math.max(1, Math.min(5000, Math.round(r.quantity || 1))),
-          parts: (r.parts && [1, 2, 3, 4].includes(r.parts) ? r.parts : 1) as SplitParts,
-          pelmet: picked?.blindFamily === 'Roller' ? r.pelmet !== false : true,
+          width: widthStr,
+          height: heightStr,
+          unit: unitSystem,
+          quantity,
+          parts: splitParts,
+          pelmet: withPelmet,
           drive: driveType,
-          side: r.side === 'Left' ? 'Left' : 'Right',
-          room: (r.room || '').trim().slice(0, 80),
+          remote: remoteType,
+          side: mechanismSide,
+          room: roomTag,
           rawNote: r.rawNote || '',
-        };
+        });
       });
 
-      setHandwrittenReviewModal({
+      const prevScannedIds = new Set(lastScannedRowIdsRef.current);
+      lastScannedRowIdsRef.current = autoFilledRows.map((r) => r.id);
+
+      setRows((prev) => {
+        const cleanedPrev =
+          prevScannedIds.size > 0 ? prev.filter((r) => !prevScannedIds.has(r.id)) : prev;
+        const isFreshBlank =
+          cleanedPrev.length === 0 ||
+          (cleanedPrev.length === 1 &&
+            !cleanedPrev[0].shadeQuery.trim() &&
+            !cleanedPrev[0].width &&
+            !cleanedPrev[0].height);
+        const base = isFreshBlank ? autoFilledRows : [...cleanedPrev, ...autoFilledRows];
+        return base.slice(0, MAX_QUICK_ROWS);
+      });
+
+      const summaryNote =
+        res?.summaryNote ||
+        `Auto-detected ${autoFilledRows.length} row(s) (${matchedCount} shade(s) auto-matched).`;
+      setLastScanSnapshot({
         photoUrl: imageDataUrl,
-        fileName: fileName || pendingPhoto?.fileName || 'Handwritten Order Sheet',
-        rows: converted,
-        summaryNote: res?.summaryNote || `Detected ${converted.length} size line(s) (${matchedCount} shade(s) auto-matched).`,
+        fileName: resolvedName,
+        rows: reviewRows,
+        summaryNote,
       });
 
+      const unmatchedCount = autoFilledRows.length - matchedCount;
       setAiStatus({
         type: 'ok',
-        text: `AI scanned ${converted.length} line(s) (${matchedCount} matched). Review popup opened for verification!`,
+        text: `Auto-filled ${autoFilledRows.length} Excel row(s) below (${matchedCount} shade(s) matched${
+          unmatchedCount > 0 ? `, ${unmatchedCount} need shade code check` : ''
+        }). Review rows directly in the sheet and click Submit to PO.`,
       });
     } catch (err) {
       setAiStatus({
-        type: 'warn',
+        type: 'err',
         text:
           err instanceof Error
             ? err.message
-            : 'Auto-read could not complete. You can still send this photo directly to Admin.',
+            : 'Auto-read could not complete. Please retry with a clearer photo or enter rows below.',
       });
     } finally {
       setAiExtracting(false);
@@ -708,19 +782,17 @@ export function QuickOrderSheet({
   function handleConfirmHandwrittenReview() {
     if (!handwrittenReviewModal) return;
     const included = handwrittenReviewModal.rows.filter((r) => r.included);
-    if (included.length === 0) {
-      setHandwrittenReviewModal(null);
-      return;
-    }
 
     const converted: QuickOrderRow[] = included.map((r) => {
       const { exactMatches, suggestions } = r.shadeCode.trim()
         ? resolveShadeQuery(r.shadeCode.trim())
         : { exactMatches: [], suggestions: [] };
       const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
+      const remoteVal: RemoteType =
+        r.drive === 'Motorized' ? (r.remote && r.remote !== 'none' ? r.remote : 'single') : 'none';
 
       return {
-        id: generateSafeId('ROW'),
+        id: r.id || generateSafeId('ROW'),
         shadeQuery: picked ? picked.shadeCode : r.shadeCode,
         selectedMatch: picked,
         withPelmet: picked?.blindFamily === 'Roller' ? r.pelmet : true,
@@ -728,7 +800,7 @@ export function QuickOrderSheet({
         width: r.width.trim(),
         height: r.height.trim() === '' ? '0' : r.height.trim(),
         driveType: r.drive,
-        remoteType: r.drive === 'Motorized' ? 'single' : 'none',
+        remoteType: remoteVal,
         mechanismSide: r.side,
         splitParts: r.parts,
         quantity: Math.max(1, r.quantity || 1),
@@ -736,28 +808,49 @@ export function QuickOrderSheet({
       };
     });
 
+    const prevScannedIds = new Set(lastScannedRowIdsRef.current);
+    lastScannedRowIdsRef.current = converted.map((r) => r.id);
+
     setRows((prev) => {
+      const remaining = prevScannedIds.size > 0 ? prev.filter((r) => !prevScannedIds.has(r.id)) : prev;
       const isFreshBlank =
-        prev.length === 1 && !prev[0].shadeQuery.trim() && !prev[0].width && !prev[0].height;
-      const base = isFreshBlank ? converted : [...prev, ...converted];
+        remaining.length === 0 ||
+        (remaining.length === 1 &&
+          !remaining[0].shadeQuery.trim() &&
+          !remaining[0].width &&
+          !remaining[0].height);
+      if (converted.length === 0) {
+        return remaining.length > 0 ? remaining : [createBlankRow(defaultUnit)];
+      }
+      const base = isFreshBlank ? converted : [...remaining, ...converted];
       return base.slice(0, MAX_QUICK_ROWS);
     });
 
+    setLastScanSnapshot({
+      photoUrl: handwrittenReviewModal.photoUrl,
+      fileName: handwrittenReviewModal.fileName,
+      rows: handwrittenReviewModal.rows,
+      summaryNote: handwrittenReviewModal.summaryNote,
+    });
     setAiStatus({
       type: 'ok',
-      text: `Added ${converted.length} confirmed item(s) from handwritten note into your order sheet.`,
+      text:
+        converted.length > 0
+          ? `Updated ${converted.length} row(s) in your SSG Excel Quick Order sheet.`
+          : 'Removed scanned rows from your Quick Order sheet.',
     });
     setHandwrittenReviewModal(null);
   }
 
   async function handleQuickPhotoSelect(files: FileList | null) {
-    if (!files || files.length === 0 || !onPendingPhotoChange) return;
+    if (!files || files.length === 0) return;
     setPhotoBusy(true);
     setAiStatus(null);
+    lastScannedRowIdsRef.current = [];
     try {
       const file = files[0];
-      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.72, 95000);
-      onPendingPhotoChange({ dataUrl, fileName: file.name });
+      const dataUrl = await compressImageFileToDataUrl(file, 1280, 0.84, 180000);
+      setScannedPhoto({ dataUrl, fileName: file.name });
       setPhotoBusy(false);
       await handleExtractFromPhoto(dataUrl, file.name);
     } catch (err) {
@@ -1493,48 +1586,79 @@ export function QuickOrderSheet({
               className="hidden"
             />
           </label>
-          {onPendingPhotoChange && (
-            <label
-              title="Printed Excel format ya handwritten size sheet ka photo upload karein — Admin verify karke order final kar denge"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer ${
-                photoBusy ? 'opacity-60 pointer-events-none' : ''
-              }`}
-            >
-              <Camera className="w-3.5 h-3.5" />
-              <span>{photoBusy ? 'Compressing…' : pendingPhoto ? 'Replace Photo' : 'Upload Size Photo'}</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => {
-                  void handleQuickPhotoSelect(e.target.files);
-                  e.target.value = '';
-                }}
-                className="hidden"
-              />
-            </label>
-          )}
+          <label
+            title="Printed SSG Excel sheet ya handwritten size list ka photo upload karein — AI automatically sizes detect karke Excel table me fill kar dega"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer ${
+              photoBusy || aiExtracting ? 'opacity-60 pointer-events-none' : ''
+            }`}
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span>
+              {photoBusy
+                ? 'Reading Photo…'
+                : aiExtracting
+                  ? 'Auto-Filling…'
+                  : scannedPhoto
+                    ? 'Scan Another Photo'
+                    : 'Scan Size Photo (Auto-Fill)'}
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => {
+                void handleQuickPhotoSelect(e.target.files);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+          </label>
         </div>
       </div>
 
-      {/* Attached Printed Excel / Handwritten Size Sheet Photo Preview */}
-      {pendingPhoto && (
+      {/* AI Auto-Detect Status Banner */}
+      {aiStatus && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+            aiStatus.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : aiStatus.type === 'warn'
+                ? 'bg-amber-50 border-amber-300 text-amber-900'
+                : 'bg-red-50 border-red-300 text-red-900'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>{aiStatus.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAiStatus(null)}
+            className="p-1 rounded hover:bg-black/5 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Local Scanned Size Sheet Reference Strip (Auto-fills Excel table — not sent to Admin) */}
+      {scannedPhoto && (
         <div className="bg-blue-50/95 border-2 border-blue-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() =>
                 setZoomPhoto({
-                  code: 'SIZE SHEET',
-                  url: pendingPhoto.dataUrl,
-                  label: pendingPhoto.fileName,
+                  code: 'SCANNED ORDER SHEET',
+                  url: scannedPhoto.dataUrl,
+                  label: scannedPhoto.fileName,
                 })
               }
               className="relative h-14 w-14 rounded-lg overflow-hidden border-2 border-white shadow shrink-0 cursor-zoom-in group"
-              title="Tap to zoom photo"
+              title="Tap to zoom reference photo"
             >
               <img
-                src={pendingPhoto.dataUrl}
-                alt={pendingPhoto.fileName}
+                src={scannedPhoto.dataUrl}
+                alt={scannedPhoto.fileName}
                 className="h-full w-full object-cover"
               />
               <span className="absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center transition-colors">
@@ -1543,42 +1667,51 @@ export function QuickOrderSheet({
             </button>
             <div className="min-w-0">
               <p className="text-xs font-bold text-blue-950 truncate">
-                Size Sheet Photo Attached · {Math.max(1, Math.round((pendingPhoto.dataUrl.length * 3) / 4 / 1024))} KB
+                Photo Auto-Detect Reference · {scannedPhoto.fileName}
               </p>
-              <p className="text-[11px] text-blue-800 truncate">{pendingPhoto.fileName}</p>
-              <p className="text-[10px] font-medium text-blue-700 mt-0.5">
-                Order submit hone par ye photo Admin ko verification ke liye directly mil jayega.
+              <p className="text-[11px] font-medium text-blue-800 mt-0.5">
+                {aiExtracting
+                  ? 'AI is reading sizes & arranging them into your SSG Excel table…'
+                  : 'Sizes are arranged in the Excel sheet below for verification (raw photo stays local and is not sent to Admin).'}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {lastScanSnapshot && lastScanSnapshot.rows.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setHandwrittenReviewModal(lastScanSnapshot)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-900 bg-white hover:bg-blue-100 border border-blue-300 rounded-lg cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+                <span>Compare Side-by-Side</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={aiExtracting}
-              onClick={() => void handleExtractFromPhoto(pendingPhoto.dataUrl, pendingPhoto.fileName)}
+              onClick={() => void handleExtractFromPhoto(scannedPhoto.dataUrl, scannedPhoto.fileName)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-900 bg-white hover:bg-blue-100 border border-blue-300 rounded-lg cursor-pointer disabled:opacity-60"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{aiExtracting ? 'Reading…' : 'Auto-Read Sizes'}</span>
+              <span>{aiExtracting ? 'Reading…' : 'Re-Scan Photo'}</span>
             </button>
-            {onPendingPhotoChange && (
-              <button
-                type="button"
-                onClick={() => onPendingPhotoChange(null)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-lg cursor-pointer"
-                title="Remove photo"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Remove</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setScannedPhoto(null);
+                setLastScanSnapshot(null);
+                setAiStatus(null);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-lg cursor-pointer"
+              title="Clear reference photo"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear</span>
+            </button>
           </div>
         </div>
       )}
-
-
-
-
 
       {excelNotice && (
         <div
@@ -2512,9 +2645,9 @@ export function QuickOrderSheet({
           )}
           <button
             type="button"
-            disabled={summary.validCount === 0 && !pendingPhoto && draftItemCount === 0}
+            disabled={summary.validCount === 0 && draftItemCount === 0}
             onClick={() => {
-              if (summary.validCount === 0 && !pendingPhoto && draftItemCount > 0 && onOpenDraftPo) {
+              if (summary.validCount === 0 && draftItemCount > 0 && onOpenDraftPo) {
                 onOpenDraftPo();
                 return;
               }
@@ -2524,12 +2657,10 @@ export function QuickOrderSheet({
           >
             <span>
               {summary.validCount > 0
-                ? `${t.qoSubmitToPoBtn(summary.validCount)}${pendingPhoto ? ' + Photo' : ''}`
+                ? t.qoSubmitToPoBtn(summary.validCount)
                 : draftItemCount > 0
                   ? `Review Draft PO (${draftItemCount})`
-                  : pendingPhoto
-                    ? 'Proceed with Handwritten Photo'
-                    : t.qoSubmitToPoBtn(0)}
+                  : t.qoSubmitToPoBtn(0)}
             </span>
             <ArrowRight className="w-5 h-5 stroke-[2.5]" />
           </button>
@@ -2589,11 +2720,11 @@ export function QuickOrderSheet({
                     <Sparkles className="w-5 h-5" />
                   </span>
                   <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
-                    Handwritten Order Sheet — Detected Sizes &amp; Confirmation
+                    Side-by-Side Photo Verification (SSG Excel Format)
                   </h3>
                 </div>
                 <p className="text-xs text-slate-600 font-medium">
-                  Verify sizes detected by AI from your photo. You can edit any size, shade code, or uncheck items before confirming into your order sheet.
+                  Compare the detected Excel rows against your uploaded photo and update any size, shade code, or option below.
                 </p>
               </div>
               <button
@@ -2612,14 +2743,14 @@ export function QuickOrderSheet({
                 {/* Photo Preview Pane */}
                 <div className="lg:col-span-4 space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                    <span>Original Handwritten Photo</span>
+                    <span>Reference Order Sheet Photo</span>
                     <button
                       type="button"
                       onClick={() =>
                         setZoomPhoto({
                           code: handwrittenReviewModal.fileName,
                           url: handwrittenReviewModal.photoUrl,
-                          label: 'Handwritten / Notebook Size Photo',
+                          label: 'Order Sheet Photo',
                         })
                       }
                       className="text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
@@ -2640,7 +2771,7 @@ export function QuickOrderSheet({
                         setZoomPhoto({
                           code: handwrittenReviewModal.fileName,
                           url: handwrittenReviewModal.photoUrl,
-                          label: 'Handwritten / Notebook Size Photo',
+                          label: 'Order Sheet Photo',
                         })
                       }
                       className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white font-bold text-xs gap-1.5 transition-opacity cursor-pointer"
@@ -2650,7 +2781,7 @@ export function QuickOrderSheet({
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-tight">
-                    Tip: If any line is hard to read or blurred, you can edit it directly in the table or send the photo to Admin.
+                    Tip: Adjust any blurred numbers directly here or in the Quick Order Excel table.
                   </p>
                 </div>
 
@@ -2685,7 +2816,7 @@ export function QuickOrderSheet({
                         type="button"
                         onClick={() => {
                           const newRow: HandwrittenReviewRow = {
-                            id: `hw-manual-${Date.now()}`,
+                            id: generateSafeId('ROW-M'),
                             included: true,
                             shadeCode: '',
                             matchedShade: null,
@@ -2696,6 +2827,7 @@ export function QuickOrderSheet({
                             parts: 1,
                             pelmet: true,
                             drive: 'Manual',
+                            remote: 'none',
                             side: 'Right',
                             room: '',
                           };
@@ -2712,26 +2844,14 @@ export function QuickOrderSheet({
                   </div>
 
                   {handwrittenReviewModal.rows.length === 0 ? (
-                    <div className="p-6 text-center border-2 border-dashed border-slate-300 rounded-xl space-y-3 bg-slate-50">
+                    <div className="p-6 text-center border-2 border-dashed border-slate-300 rounded-xl space-y-2 bg-slate-50">
                       <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
                       <p className="text-sm font-bold text-slate-800">
-                        No clear dimensions could be recognized automatically.
+                        No lines left in comparison list.
                       </p>
                       <p className="text-xs text-slate-600 max-w-md mx-auto">
-                        Handwritten sheets can have varied handwriting. You can still send this photo directly to Admin, or add sizes manually.
+                        Tap &ldquo;Add Row&rdquo; above or close this popup to enter sizes directly into the Quick Order sheet.
                       </p>
-                      <div className="flex justify-center gap-2 pt-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHandwrittenReviewModal(null);
-                            onProceedToSubmitPo(summary.readyItems);
-                          }}
-                          className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
-                        >
-                          Send Photo Directly to Admin
-                        </button>
-                      </div>
                     </div>
                   ) : (
                     <div className="border border-slate-200 rounded-xl overflow-hidden shadow-sm divide-y divide-slate-200 max-h-[50vh] overflow-y-auto">
@@ -3007,27 +3127,16 @@ export function QuickOrderSheet({
                   onClick={() => setHandwrittenReviewModal(null)}
                   className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl cursor-pointer"
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setHandwrittenReviewModal(null);
-                    onProceedToSubmitPo(summary.readyItems);
-                  }}
-                  className="px-3.5 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-xl cursor-pointer"
-                >
-                  Send Photo Directly to Admin
-                </button>
-                <button
-                  type="button"
-                  disabled={handwrittenReviewModal.rows.filter((r) => r.included).length === 0}
                   onClick={handleConfirmHandwrittenReview}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl cursor-pointer shadow-md"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl cursor-pointer shadow-md"
                 >
                   <Check className="w-4 h-4 stroke-[2.5]" />
                   <span>
-                    Confirm &amp; Add ({handwrittenReviewModal.rows.filter((r) => r.included).length} items)
+                    Apply to Quick Order ({handwrittenReviewModal.rows.filter((r) => r.included).length} items)
                   </span>
                 </button>
               </div>

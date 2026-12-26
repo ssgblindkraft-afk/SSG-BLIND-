@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Camera,
   Check,
   CheckCircle2,
   Download,
@@ -36,7 +35,6 @@ import type {
 } from '../types';
 import { formatCurrency, formatWholeCurrency, generateSafeId } from '../utils/formatters';
 import { downloadPrintableOrderHtml } from '../utils/printOrder';
-import { compressImageFileToDataUrl } from '../utils/shadeImageLookup';
 import { loadDraftPoMeta, saveDraftPoMeta } from '../utils/draftStorage';
 import { saveDealerSavedAddresses } from '../utils/dealerAddressActions';
 import { EditableBuyerDetails, formatPiCustomSpecs, getInitialBuyerDetails, ProformaInvoiceSheet } from './ProformaInvoiceSheet';
@@ -51,8 +49,6 @@ interface DraftPoDrawerProps {
   dealer: DealerAccount;
   token: string;
   transportSettings?: TransportSettings;
-  pendingPhoto?: { dataUrl: string; fileName: string } | null;
-  onPendingPhotoChange?: (photo: { dataUrl: string; fileName: string } | null) => void;
   onOrderSubmitted: (orderNumber: string, updatedDealer: DealerAccount) => void;
   onDealerUpdated?: (updatedDealer: DealerAccount) => void;
 }
@@ -69,8 +65,6 @@ export function DraftPoDrawer({
   dealer,
   token,
   transportSettings = DEFAULT_TRANSPORT_SETTINGS,
-  pendingPhoto = null,
-  onPendingPhotoChange,
   onOrderSubmitted,
   onDealerUpdated,
 }: DraftPoDrawerProps) {
@@ -88,7 +82,6 @@ export function DraftPoDrawer({
   const [reqDiscountPct, setReqDiscountPct] = useState('');
   const [reqDiscountNote, setReqDiscountNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [photoBusy, setPhotoBusy] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [buyerDraft, setBuyerDraft] = useState<EditableBuyerDetails | null>(null);
   const [saveSiteMode, setSaveSiteMode] = useState(false);
@@ -224,21 +217,6 @@ export function DraftPoDrawer({
     }
   }
 
-  async function handleDrawerPhotoUpload(files: FileList | null) {
-    if (!files || files.length === 0 || !onPendingPhotoChange) return;
-    setPhotoBusy(true);
-    setSubmitError('');
-    try {
-      const file = files[0];
-      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.75);
-      onPendingPhotoChange({ dataUrl, fileName: file.name });
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Unable to process uploaded photo.');
-    } finally {
-      setPhotoBusy(false);
-    }
-  }
-
   function handleOpenProformaPreview(e: React.FormEvent) {
     e.preventDefault();
     if (!isApproved || items.length === 0) return;
@@ -307,16 +285,14 @@ export function DraftPoDrawer({
       const customArtworkItem = items.find((i) =>
         Boolean(i.customDesignPhotoDataUrl && i.customDesignPhotoDataUrl.startsWith('data:image/'))
       );
-      const effectivePendingPhoto =
-        pendingPhoto ||
-        (customArtworkItem?.customDesignPhotoDataUrl
-          ? {
-              dataUrl: customArtworkItem.customDesignPhotoDataUrl,
-              fileName:
-                customArtworkItem.customDesignPhotoName ||
-                `${(customArtworkItem.roomTag || 'custom-blind').replace(/[^a-zA-Z0-9_-]/g, '-')}-artwork.jpg`,
-            }
-          : null);
+      const effectivePendingPhoto = customArtworkItem?.customDesignPhotoDataUrl
+        ? {
+            dataUrl: customArtworkItem.customDesignPhotoDataUrl,
+            fileName:
+              customArtworkItem.customDesignPhotoName ||
+              `${(customArtworkItem.roomTag || 'custom-blind').replace(/[^a-zA-Z0-9_-]/g, '-')}-artwork.jpg`,
+          }
+        : null;
 
       let orderNumber = '';
       let createdOrderId = '';
@@ -386,9 +362,6 @@ export function DraftPoDrawer({
           token: token || null,
           skipOrderHeaderUpdate: true,
         }).catch(() => null);
-        if (pendingPhoto) {
-          onPendingPhotoChange?.(null);
-        }
       }
 
       saveDraftPoMeta(dealer.uid, null);

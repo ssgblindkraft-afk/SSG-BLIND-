@@ -35,6 +35,7 @@ import {
   claimDealerFromInvite,
   isBootstrappedAdminEmail,
   purgePreResetAccountsFromFirestore,
+  reconcileServerAndFirestoreDealer,
 } from './services/firestoreData';
 import { apiRequest, resolveApiUrl, setStoredSessionEnvelope } from './api';
 import {
@@ -69,13 +70,10 @@ import {
   triggerAdminOrderRing,
   unlockAdminAudioOnGesture,
 } from './utils/adminOrderAlerts';
-import { generateSafeId } from './utils/formatters';
 import {
   clearAllDraftPersistence,
   loadDraftPoItems,
-  loadDraftPoPhoto,
   saveDraftPoItems,
-  saveDraftPoPhoto,
 } from './utils/draftStorage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
@@ -88,6 +86,7 @@ import { CustomProductConfiguratorModal } from './components/CustomProductConfig
 import { AdminPanel, type AdminSection } from './components/AdminPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { AndroidAppDownloadCard } from './components/AndroidAppDownloadCard';
+import { InAppUpdatePrompt } from './components/InAppUpdatePrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 type DealerView = 'quick-order' | 'catalog' | 'configurator' | 'orders' | 'account';
@@ -178,10 +177,6 @@ function PlatformApp() {
   const [customProducts, setCustomProducts] = useState<CustomProductDefinition[]>([]);
   const [configuringCustomProduct, setConfiguringCustomProduct] =
     useState<CustomProductDefinition | null>(null);
-  const [pendingOrderPhoto, setPendingOrderPhoto] = useState<{
-    dataUrl: string;
-    fileName: string;
-  } | null>(null);
   const [quickOrderResetSignal, setQuickOrderResetSignal] = useState(0);
 
   // Live Admin Orders & Multi-Device Ring Alerts
@@ -213,7 +208,6 @@ function PlatformApp() {
   sessionRef.current = session;
   const hydratedDraftUidRef = useRef<string | null>(null);
   const prevSavedItemsUidRef = useRef<string>('');
-  const prevSavedPhotoUidRef = useRef<string>('');
 
   // Track manual logins completed via AuthGate to prevent redundant duplicate hydration
   const manualLoginRef = useRef<{ uid: string; at: number } | null>(null);
@@ -286,7 +280,6 @@ function PlatformApp() {
         setSession(null);
         setDraftItems([]);
         setDraftDrawerOpen(false);
-        setPendingOrderPhoto(null);
         setConfiguringCustomProduct(null);
         setCustomProducts([]);
         setShadeImages(DEFAULT_CATALOGUE_SHADE_IMAGES);
@@ -440,31 +433,25 @@ function PlatformApp() {
           }
           if (cancelled) return;
 
-          if (serverRes?.status === 'approved' && serverRes?.dealer) {
-            if (serverRes.sessionEnvelope) {
+          const reconciled = reconcileServerAndFirestoreDealer(dealer, serverRes?.dealer || null);
+          if (reconciled && reconciled.accountStatus === 'approved') {
+            if (serverRes?.sessionEnvelope) {
               setStoredSessionEnvelope(serverRes.sessionEnvelope);
             }
             setSession({
-              token: serverRes.token || idToken,
+              token:
+                serverRes?.status === 'approved' && serverRes?.token
+                  ? serverRes.token
+                  : idToken,
               role: 'dealer',
-              adminEmail: email || serverRes.dealer.email,
-              phone: serverRes.dealer.phone,
-              dealer: serverRes.dealer,
+              adminEmail: email || reconciled.email,
+              phone: reconciled.phone,
+              dealer: reconciled,
             });
             setWorkspaceRole('dealer');
             return;
           }
-
-          if (dealer && dealer.accountStatus === 'approved') {
-            setSession({
-              token: idToken,
-              role: 'dealer',
-              adminEmail: email,
-              phone: dealer.phone,
-              dealer,
-            });
-            setWorkspaceRole('dealer');
-          } else if (!sessionRef.current) {
+          if (!sessionRef.current) {
             // Only drop to AuthGate if not already holding an active session
             setSession(null);
           }
@@ -1001,17 +988,15 @@ function PlatformApp() {
     : 0;
   const watchedGstSlab: GstSlab = session?.dealer?.gstSlab || 'auto';
 
-  // Hydrate saved Draft PO items & attached photo per dealer across page reloads
+  // Hydrate saved Draft PO items per dealer across page reloads
   useEffect(() => {
     if (!watchedDealerUid) {
       hydratedDraftUidRef.current = null;
       return;
     }
     const savedItems = loadDraftPoItems(watchedDealerUid);
-    const savedPhoto = loadDraftPoPhoto(watchedDealerUid);
     hydratedDraftUidRef.current = watchedDealerUid;
     setDraftItems(savedItems);
-    setPendingOrderPhoto(savedPhoto);
   }, [watchedDealerUid]);
 
   // Auto-save Draft PO items whenever edited for the hydrated dealer
@@ -1026,19 +1011,6 @@ function PlatformApp() {
     }
     saveDraftPoItems(watchedDealerUid, draftItems);
   }, [draftItems, watchedDealerUid]);
-
-  // Auto-save Draft PO attached photo whenever changed for the hydrated dealer
-  useEffect(() => {
-    if (!watchedDealerUid || hydratedDraftUidRef.current !== watchedDealerUid) {
-      prevSavedPhotoUidRef.current = '';
-      return;
-    }
-    if (prevSavedPhotoUidRef.current !== watchedDealerUid) {
-      prevSavedPhotoUidRef.current = watchedDealerUid;
-      return;
-    }
-    saveDraftPoPhoto(watchedDealerUid, pendingOrderPhoto);
-  }, [pendingOrderPhoto, watchedDealerUid]);
 
   // Live recalculation of Draft PO items when Admin updates dealer's discount or GST slab
   useEffect(() => {
@@ -1232,7 +1204,6 @@ function PlatformApp() {
     setSession(null);
     setDraftItems([]);
     setDraftDrawerOpen(false);
-    setPendingOrderPhoto(null);
     setConfiguringCustomProduct(null);
     setCustomProducts([]);
     setShadeImages(DEFAULT_CATALOGUE_SHADE_IMAGES);
@@ -1274,59 +1245,7 @@ function PlatformApp() {
   }
 
   function handleSendQuickRowsToDraftPo(items: ConfiguredLineItem[]) {
-    if (items.length === 0 && !pendingOrderPhoto) return;
-    if (items.length === 0 && pendingOrderPhoto) {
-      const photoItem: ConfiguredLineItem = {
-        localId: generateSafeId('PHOTO-SPEC'),
-        roomTag: 'Handwritten / Notebook Order Sheet',
-        shadeType: 'Roller Ready (With Pelmet)',
-        productId: 'roller-ready-with-pelmet',
-        productName: 'Handwritten / Notebook Measurement Order',
-        materialName: 'Attached Handwritten Order Sheet',
-        materialCode: 'PHOTO-ORDER',
-        swatchHex: '#2563EB',
-        unitSystem: 'in',
-        width: 48,
-        height: 60,
-        widthInches: 48,
-        heightInches: 60,
-        areaSqFt: 20,
-        withPelmet: true,
-        pelmetType: 'Standard Pelmet',
-        mountType: 'Inside Mount',
-        controlSide: 'Right',
-        calculatedMoq: 1,
-        moqBreakdown: {
-          baseCategoryMoq: 1,
-          dimensionAdjustment: 0,
-          dimensionRuleLabel: '',
-          pelmetAdjustment: 0,
-          pelmetRuleLabel: '',
-          finalMoq: 1,
-        },
-        quantity: 1,
-        rrpUnitPrice: 0,
-        discountPercent: activeDiscountPercent,
-        unitWholesalePrice: 0,
-        lineTotal: 0,
-        blindGstRate: 5,
-        blindGstAmount: 0,
-        motorUnitPrice: 0,
-        motorGstAmount: 0,
-        gstAmount: 0,
-        lineTotalWithGst: 0,
-        unitWeightGrams: 500,
-        lineWeightKg: 0.5,
-        splitParts: 1,
-        windowQuantity: 1,
-        windowWidth: 48,
-        windowWidthInches: 48,
-        customSpecsText: 'Sizes & shades to be verified from attached photo. Admin will confirm price in quote.',
-      };
-      setDraftItems([photoItem]);
-      setDraftDrawerOpen(true);
-      return;
-    }
+    if (items.length === 0) return;
     setDraftItems((prev) => {
       const preservedCustomItems = prev.filter(
         (existing) => !STANDARD_CATALOG_PRODUCT_IDS.has(existing.productId)
@@ -1418,7 +1337,6 @@ function PlatformApp() {
     clearAllDraftPersistence(updatedDealer.uid || sessionRef.current?.dealer?.uid);
     setDraftItems([]);
     setDraftDrawerOpen(false);
-    setPendingOrderPhoto(null);
     setQuickOrderResetSignal((prev) => prev + 1);
     setSubmittedOrderBanner(orderNumber);
     setSession((prev) => (prev ? { ...prev, dealer: updatedDealer } : prev));
@@ -2027,8 +1945,6 @@ function PlatformApp() {
                 shadeImages={shadeImages}
                 customProducts={customProducts}
                 draftItemCount={draftItems.length}
-                pendingPhoto={pendingOrderPhoto}
-                onPendingPhotoChange={setPendingOrderPhoto}
                 onAddCustomLineItem={handleAddLineItem}
                 onOpenDraftPo={() => setDraftDrawerOpen(true)}
                 onProceedToSubmitPo={handleSendQuickRowsToDraftPo}
@@ -2116,8 +2032,6 @@ function PlatformApp() {
           dealer={activeDealer}
           token={session.token}
           transportSettings={transportSettings}
-          pendingPhoto={pendingOrderPhoto}
-          onPendingPhotoChange={setPendingOrderPhoto}
           onOrderSubmitted={handleOrderSubmitted}
           onDealerUpdated={handleDealerUpdated}
         />
@@ -2131,6 +2045,7 @@ export default function App() {
     <ErrorBoundary>
       <I18nProvider>
         <PlatformApp />
+        <InAppUpdatePrompt />
         <OfflineIndicator />
       </I18nProvider>
     </ErrorBoundary>

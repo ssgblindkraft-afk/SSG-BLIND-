@@ -612,7 +612,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-CGO_E2zj.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-BIaAh9R2.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -21974,7 +21974,7 @@ _setExternalJSProvider({
 });
 registerAuth("Browser");
 // node_modules/@capgo/capacitor-social-login/dist/esm/index.js
-var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-B5G2DEWj.js").then((m) => new m.SocialLoginWeb()), []) });
+var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-DEXH62rk.js").then((m) => new m.SocialLoginWeb()), []) });
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -22047,6 +22047,26 @@ var createLucideIcon = (iconName, iconNode) => {
 	Component.displayName = toPascalCase(iconName);
 	return Component;
 };
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var ArrowDownToLine = createLucideIcon("arrow-down-to-line", [
+	["path", {
+		d: "M12 17V3",
+		key: "1cwfxf"
+	}],
+	["path", {
+		d: "m6 11 6 6 6-6",
+		key: "12ii2o"
+	}],
+	["path", {
+		d: "M19 21H5",
+		key: "150jfl"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -22908,6 +22928,26 @@ var Share = createLucideIcon("share", [
 	["path", {
 		d: "M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8",
 		key: "1b2hhj"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var ShieldAlert = createLucideIcon("shield-alert", [
+	["path", {
+		d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+		key: "oel41y"
+	}],
+	["path", {
+		d: "M12 8v4",
+		key: "1got3b"
+	}],
+	["path", {
+		d: "M12 16h.01",
+		key: "1drbdi"
 	}]
 ]);
 /**
@@ -58027,30 +58067,6 @@ function saveDraftPoItems(dealerUid, items) {
 		else window.localStorage.setItem(`${DRAFT_ITEMS_PREFIX}${uid}`, JSON.stringify(items));
 	} catch {}
 }
-function loadDraftPoPhoto(dealerUid) {
-	const uid = safeUidKey(dealerUid);
-	if (!uid || typeof window === "undefined") return null;
-	try {
-		const raw = window.localStorage.getItem(`${DRAFT_PHOTO_PREFIX}${uid}`);
-		if (!raw) return null;
-		const parsed = JSON.parse(raw);
-		if (typeof parsed?.dataUrl === "string" && typeof parsed?.fileName === "string") return {
-			dataUrl: parsed.dataUrl,
-			fileName: parsed.fileName
-		};
-		return null;
-	} catch {
-		return null;
-	}
-}
-function saveDraftPoPhoto(dealerUid, photo) {
-	const uid = safeUidKey(dealerUid);
-	if (!uid || typeof window === "undefined") return;
-	try {
-		if (!photo) window.localStorage.removeItem(`${DRAFT_PHOTO_PREFIX}${uid}`);
-		else window.localStorage.setItem(`${DRAFT_PHOTO_PREFIX}${uid}`, JSON.stringify(photo));
-	} catch {}
-}
 function loadDraftPoMeta(dealerUid) {
 	const uid = safeUidKey(dealerUid);
 	if (!uid || typeof window === "undefined") return null;
@@ -59206,7 +59222,7 @@ function useAndroidAppDistribution() {
 	};
 }
 // src/components/PWAInstallButton.tsx
-function AndroidMark$1({ className }) {
+function AndroidMark({ className }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
 		viewBox: "0 0 24 24",
 		fill: "currentColor",
@@ -59230,7 +59246,7 @@ function PWAInstallButton() {
 		title: `SSG Android App ${info.versionLabel || ""}`.trim(),
 		"aria-label": `Download SSG Android App ${info.versionLabel || ""}`.trim(),
 		children: [
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark$1, { className: "w-3.5 h-3.5 text-emerald-400 shrink-0" }),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark, { className: "w-3.5 h-3.5 text-emerald-400 shrink-0" }),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: appLabel }),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3 h-3 text-white/75 group-hover:text-white shrink-0" })
 		]
@@ -59317,55 +59333,51 @@ function PWAInstallButton() {
 	return null;
 }
 // src/components/AndroidAppDownloadCard.tsx
-function AndroidMark({ className }) {
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
-		viewBox: "0 0 24 24",
-		fill: "currentColor",
-		"aria-hidden": "true",
-		className,
-		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M17.523 15.341a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm-11.046 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm11.405-6.02 1.997-3.459a.416.416 0 0 0-.152-.567.416.416 0 0 0-.568.152L17.122 8.95C15.588 8.25 13.846 7.86 12 7.86c-1.846 0-3.588.39-5.122 1.09L4.84 5.447a.416.416 0 0 0-.568-.152.416.416 0 0 0-.152.567l1.997 3.459C2.688 11.186.343 14.658 0 18.761h24c-.344-4.103-2.688-7.575-6.118-9.44Z" })
-	});
-}
 function AndroidAppDownloadCard({ showAlwaysWhenApkAvailable = false, variant = "badge" }) {
 	const { isAndroid, hasApk, downloadUrl, info } = useAndroidAppDistribution();
 	const { isInstallable, isInstalled, install } = usePWAInstall();
 	const { lang } = useI18n();
 	if (Capacitor.isNativePlatform()) return null;
 	const shouldShowApk = hasApk && downloadUrl && (isAndroid || showAlwaysWhenApkAvailable);
-	const label = lang === "gu" ? "Android એપ (.apk)" : "Android App (.apk)";
-	const installLabel = lang === "gu" ? "એપ ઇન્સ્ટોલ" : "Get App";
-	const ariaTitle = lang === "gu" ? `SSG Window Blinds ${label} ${info.versionLabel || ""}`.trim() : `Download SSG Window Blinds ${label} ${info.versionLabel || ""}`.trim();
+	const compactLabel = lang === "gu" ? "SSG મોબાઇલ એપ" : "SSG Mobile App";
+	const installLabel = lang === "gu" ? "એપ ઇન્સ્ટોલ કરો" : "Install SSG App";
+	const ariaTitle = lang === "gu" ? `SSG Window Blinds મોબાઇલ એપ ડાઉનલોડ કરો ${info.versionLabel || ""}`.trim() : `Download SSG Window Blinds Mobile App ${info.versionLabel || ""}`.trim();
 	if (shouldShowApk) {
 		if (variant === "banner") return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
 			href: downloadUrl,
 			download: "SSG-BLINDS.apk",
 			title: ariaTitle,
 			"aria-label": ariaTitle,
-			className: "group w-full flex items-center justify-between gap-3 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-white px-3.5 py-2.5 border border-slate-700/80 shadow-md transition-all duration-150 cursor-pointer no-print",
+			className: "group w-full flex items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#F8FAFC] via-[#EFF6FF] to-[#F8FAFC] hover:from-[#EFF6FF] hover:to-[#E0E7FF]/70 text-[#0F172A] px-3.5 py-2.5 border border-[#CBD5E1] hover:border-[#93C5FD] shadow-xs transition-all duration-150 cursor-pointer no-print",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex items-center gap-2.5 min-w-0",
+				className: "flex items-center gap-3 min-w-0",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-400 shrink-0",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark, { className: "h-4 w-4" })
+					className: "flex h-10 w-10 items-center justify-center rounded-xl bg-white border border-[#E2E8F0] p-1 shadow-xs shrink-0",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+						src: COMPANY_LOGO_URL,
+						alt: "SSG Window Blinds",
+						referrerPolicy: "no-referrer",
+						className: "h-full w-full object-contain"
+					})
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "min-w-0 text-left",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center gap-1.5 flex-wrap",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "text-xs font-bold text-white",
-							children: lang === "gu" ? "SSG Android એપ ડાઉનલોડ કરો" : "Download SSG Android App"
+							className: "text-xs sm:text-[13px] font-extrabold text-[#0F172A] tracking-tight",
+							children: lang === "gu" ? "SSG બ્લાઇન્ડ્સ મોબાઇલ એપ" : "SSG Blinds Mobile App"
 						}), info.versionLabel && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-white/10 text-emerald-300",
+							className: "px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-blue-100/80 text-[#1D4ED8] border border-blue-200/80",
 							children: info.versionLabel
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "text-[11px] text-slate-300 block truncate",
-						children: lang === "gu" ? "ફોન માટે ડાયરેક્ટ .apk ઇન્સ્ટોલર (૧ ક્લિક ડાઉનલોડ)" : "1-click .apk download for Android phones"
+						className: "text-[11px] font-medium text-[#475569] block truncate mt-0.5",
+						children: lang === "gu" ? "ફોન પરથી ઝડપી ઓર્ડર, સાઇઝ સ્કેન અને ડિસ્પેચ ટ્રેકિંગ" : "Order blinds, scan sizes & track dispatch on your phone"
 					})]
 				})]
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-				className: "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-extrabold shrink-0 group-hover:bg-emerald-400 transition-colors",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3.5 w-3.5 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: ".APK" })]
+				className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F172A] group-hover:bg-[#1D4ED8] text-white text-xs font-bold shrink-0 shadow-xs transition-colors",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3.5 w-3.5 stroke-[2.25]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "gu" ? "એપ મેળવો" : "Get App" })]
 			})]
 		});
 		if (variant === "inline") return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
@@ -59373,21 +59385,26 @@ function AndroidAppDownloadCard({ showAlwaysWhenApkAvailable = false, variant = 
 			download: "SSG-BLINDS.apk",
 			title: ariaTitle,
 			"aria-label": ariaTitle,
-			className: "group inline-flex items-center gap-2 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white px-2.5 py-1.5 shadow-sm ring-1 ring-slate-900/15 transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 no-print",
+			className: "group inline-flex items-center gap-2 rounded-lg bg-white hover:bg-[#EFF6FF] text-[#0F172A] px-2.5 py-1.5 shadow-sm border border-[#CBD5E1] hover:border-[#93C5FD] transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 no-print",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "flex h-5 w-5 items-center justify-center rounded-md bg-white/10 text-emerald-400 shrink-0",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark, { className: "h-3.5 w-3.5" })
+					className: "flex h-5 w-5 items-center justify-center rounded bg-white border border-slate-200 p-0.5 shrink-0",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+						src: COMPANY_LOGO_URL,
+						alt: "SSG",
+						referrerPolicy: "no-referrer",
+						className: "h-full w-full object-contain"
+					})
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "text-xs font-bold tracking-wide whitespace-nowrap",
-					children: label
+					className: "text-xs font-bold tracking-tight whitespace-nowrap",
+					children: compactLabel
 				}),
 				info.versionLabel && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "text-[10px] font-mono text-emerald-300 hidden sm:inline",
+					className: "text-[10px] font-mono font-bold text-[#1D4ED8] bg-blue-50 px-1.5 py-0.5 rounded hidden sm:inline",
 					children: info.versionLabel
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3.5 w-3.5 text-slate-300 group-hover:text-white group-hover:translate-y-0.5 transition-all shrink-0" })
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3.5 w-3.5 text-[#1D4ED8] group-hover:translate-y-0.5 transition-transform shrink-0" })
 			]
 		});
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
@@ -59395,17 +59412,22 @@ function AndroidAppDownloadCard({ showAlwaysWhenApkAvailable = false, variant = 
 			download: "SSG-BLINDS.apk",
 			title: ariaTitle,
 			"aria-label": ariaTitle,
-			className: "group inline-flex items-center gap-2 rounded-full bg-[#0F172A] hover:bg-[#1E293B] text-white pl-2 pr-3 py-1.5 shadow-sm ring-1 ring-slate-900/10 transition-all duration-150 cursor-pointer no-print",
+			className: "group inline-flex items-center gap-2 rounded-lg bg-white hover:bg-[#EFF6FF] text-[#0F172A] pl-2 pr-3 py-1.5 shadow-sm border border-[#CBD5E1] hover:border-[#93C5FD] transition-all duration-150 cursor-pointer no-print",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-emerald-400",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark, { className: "h-3 w-3" })
+					className: "flex h-5 w-5 items-center justify-center rounded bg-white border border-slate-200 p-0.5 shrink-0",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+						src: COMPANY_LOGO_URL,
+						alt: "SSG",
+						referrerPolicy: "no-referrer",
+						className: "h-full w-full object-contain"
+					})
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "text-[11px] font-semibold tracking-wide whitespace-nowrap",
-					children: label
+					className: "text-[11px] font-bold tracking-tight whitespace-nowrap",
+					children: compactLabel
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3 w-3 text-slate-300 group-hover:text-white group-hover:translate-y-0.5 transition-all shrink-0" })
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3 w-3 text-[#1D4ED8] group-hover:translate-y-0.5 transition-transform shrink-0" })
 			]
 		});
 	}
@@ -59414,17 +59436,22 @@ function AndroidAppDownloadCard({ showAlwaysWhenApkAvailable = false, variant = 
 		onClick: () => void install(),
 		title: installLabel,
 		"aria-label": installLabel,
-		className: "group inline-flex items-center gap-2 rounded-full bg-[#0F172A] hover:bg-[#1E293B] text-white pl-2 pr-3 py-1.5 shadow-sm ring-1 ring-slate-900/10 transition-all duration-150 cursor-pointer no-print",
+		className: "group inline-flex items-center gap-2 rounded-lg bg-white hover:bg-[#EFF6FF] text-[#0F172A] pl-2 pr-3 py-1.5 shadow-sm border border-[#CBD5E1] hover:border-[#93C5FD] transition-all duration-150 cursor-pointer no-print",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-				className: "flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-emerald-400",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidMark, { className: "h-3 w-3" })
+				className: "flex h-5 w-5 items-center justify-center rounded bg-white border border-slate-200 p-0.5 shrink-0",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+					src: COMPANY_LOGO_URL,
+					alt: "SSG",
+					referrerPolicy: "no-referrer",
+					className: "h-full w-full object-contain"
+				})
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-				className: "text-[11px] font-semibold tracking-wide whitespace-nowrap",
+				className: "text-[11px] font-bold tracking-tight whitespace-nowrap",
 				children: installLabel
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3 w-3 text-slate-300 group-hover:text-white transition-all shrink-0" })
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3 w-3 text-[#1D4ED8] transition-transform shrink-0" })
 		]
 	});
 	return null;
@@ -118383,13 +118410,13 @@ function hydrateQuickRows(stored) {
 			driveType: r.driveType === "Motorized" ? "Motorized" : "Manual",
 			remoteType: r.remoteType || "none",
 			mechanismSide: r.mechanismSide === "Left" ? "Left" : "Right",
-			splitParts: r.splitParts === 2 || r.splitParts === 3 ? r.splitParts : 1,
+			splitParts: r.splitParts === 2 || r.splitParts === 3 || r.splitParts === 4 ? r.splitParts : 1,
 			quantity: typeof r.quantity === "number" && r.quantity >= 1 ? r.quantity : 1,
 			roomTag: typeof r.roomTag === "string" ? r.roomTag : ""
 		};
 	});
 }
-function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 0, gstSlab = "auto", transportSettings = DEFAULT_TRANSPORT_SETTINGS, shippingAddress = "", shadeImages = {}, customProducts = [], draftItemCount = 0, pendingPhoto = null, onPendingPhotoChange, onAddCustomLineItem, onOpenDraftPo, onProceedToSubmitPo }) {
+function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 0, gstSlab = "auto", transportSettings = DEFAULT_TRANSPORT_SETTINGS, shippingAddress = "", shadeImages = {}, customProducts = [], draftItemCount = 0, onAddCustomLineItem, onOpenDraftPo, onProceedToSubmitPo }) {
 	const { t } = useI18n();
 	const [orderTab, setOrderTab] = (0, import_react.useState)("standard");
 	const [customAddedNotice, setCustomAddedNotice] = (0, import_react.useState)(null);
@@ -118405,13 +118432,16 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 	const [zoomPhoto, setZoomPhoto] = (0, import_react.useState)(null);
 	const [excelNotice, setExcelNotice] = (0, import_react.useState)(null);
 	const [excelBusy, setExcelBusy] = (0, import_react.useState)(false);
+	const [scannedPhoto, setScannedPhoto] = (0, import_react.useState)(null);
 	const [photoBusy, setPhotoBusy] = (0, import_react.useState)(false);
 	const [aiExtracting, setAiExtracting] = (0, import_react.useState)(false);
 	const [aiStatus, setAiStatus] = (0, import_react.useState)(null);
+	const [lastScanSnapshot, setLastScanSnapshot] = (0, import_react.useState)(null);
 	const [handwrittenReviewModal, setHandwrittenReviewModal] = (0, import_react.useState)(null);
 	const hydratedUidRef = (0, import_react.useRef)(dealerUid || null);
 	const prevSavedUidRef = (0, import_react.useRef)("");
 	const prevResetSignalRef = (0, import_react.useRef)(resetSignal);
+	const lastScannedRowIdsRef = (0, import_react.useRef)([]);
 	(0, import_react.useEffect)(() => {
 		if (!dealerUid) {
 			hydratedUidRef.current = null;
@@ -118457,6 +118487,10 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 			setRows([createBlankRow(defaultUnit)]);
 			setExcelNotice(null);
 			setAiStatus(null);
+			setScannedPhoto(null);
+			setLastScanSnapshot(null);
+			setHandwrittenReviewModal(null);
+			lastScannedRowIdsRef.current = [];
 			saveQuickOrderState(dealerUid, null);
 		}
 	}, [
@@ -118722,6 +118756,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 	async function handleExtractFromPhoto(imageDataUrl, fileName) {
 		setAiExtracting(true);
 		setAiStatus(null);
+		const resolvedName = fileName || scannedPhoto?.fileName || "Order Sheet Photo";
 		try {
 			const res = await apiRequest("/api/extract-handwritten-order", token || null, {
 				method: "POST",
@@ -118729,20 +118764,22 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 			});
 			const rawRows = Array.isArray(res?.rows) ? res.rows : [];
 			if (rawRows.length === 0) {
+				setLastScanSnapshot({
+					photoUrl: imageDataUrl,
+					fileName: resolvedName,
+					rows: [],
+					summaryNote: "No clear blind dimensions could be read automatically. Try a brighter/straighter photo or enter rows below."
+				});
 				setAiStatus({
 					type: "warn",
-					text: "No clear blind dimensions were detected automatically. You can still review this photo or submit directly to Admin."
-				});
-				setHandwrittenReviewModal({
-					photoUrl: imageDataUrl,
-					fileName: fileName || pendingPhoto?.fileName || "Handwritten Order Sheet",
-					rows: [],
-					summaryNote: "No clear dimensions could be read. You can enter rows manually or send this photo directly to Admin."
+					text: "Could not detect clear size rows from this photo. Check lighting/angle and tap Re-Scan, or fill rows manually below."
 				});
 				return;
 			}
 			let matchedCount = 0;
-			const converted = rawRows.slice(0, MAX_QUICK_ROWS).map((r, i) => {
+			const autoFilledRows = [];
+			const reviewRows = [];
+			rawRows.slice(0, MAX_QUICK_ROWS).forEach((r, i) => {
 				const query = (r.shadeCode || "").trim();
 				const { exactMatches, suggestions } = query ? resolveShadeQuery(query) : {
 					exactMatches: [],
@@ -118751,42 +118788,76 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 				const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
 				if (picked) matchedCount += 1;
 				const driveType = r.drive === "Motorized" ? "Motorized" : "Manual";
-				return {
-					id: `hw-${i}-${Date.now()}`,
+				const remoteType = driveType === "Motorized" ? r.remote === "dual" || r.remote === "multi" || r.remote === "none" ? r.remote : "single" : "none";
+				const unitSystem = r.unit === "cm" ? "cm" : "in";
+				const splitParts = r.parts && [
+					1,
+					2,
+					3,
+					4
+				].includes(r.parts) ? r.parts : 1;
+				const withPelmet = picked?.blindFamily === "Roller" ? r.pelmet !== false : true;
+				const mechanismSide = r.side === "Left" ? "Left" : "Right";
+				const quantity = Math.max(1, Math.min(5e3, Math.round(r.quantity || 1)));
+				const widthStr = r.width && r.width > 0 ? String(r.width) : "";
+				const heightStr = r.height !== void 0 && r.height >= 0 ? String(r.height) : "0";
+				const roomTag = (r.room || "").replace(/\s*\(example\)\s*$/i, "").trim().slice(0, 80);
+				const rowId = generateSafeId(`ROW-${i + 1}`);
+				autoFilledRows.push({
+					id: rowId,
+					shadeQuery: picked ? picked.shadeCode : query,
+					selectedMatch: picked,
+					withPelmet,
+					unitSystem,
+					width: widthStr,
+					height: heightStr,
+					driveType,
+					remoteType,
+					mechanismSide,
+					splitParts,
+					quantity,
+					roomTag
+				});
+				reviewRows.push({
+					id: rowId,
 					included: true,
 					shadeCode: picked ? picked.shadeCode : query,
 					matchedShade: picked,
-					width: r.width && r.width > 0 ? String(r.width) : "",
-					height: r.height !== void 0 && r.height >= 0 ? String(r.height) : "0",
-					unit: r.unit === "cm" ? "cm" : "in",
-					quantity: Math.max(1, Math.min(5e3, Math.round(r.quantity || 1))),
-					parts: r.parts && [
-						1,
-						2,
-						3,
-						4
-					].includes(r.parts) ? r.parts : 1,
-					pelmet: picked?.blindFamily === "Roller" ? r.pelmet !== false : true,
+					width: widthStr,
+					height: heightStr,
+					unit: unitSystem,
+					quantity,
+					parts: splitParts,
+					pelmet: withPelmet,
 					drive: driveType,
-					side: r.side === "Left" ? "Left" : "Right",
-					room: (r.room || "").trim().slice(0, 80),
+					remote: remoteType,
+					side: mechanismSide,
+					room: roomTag,
 					rawNote: r.rawNote || ""
-				};
+				});
 			});
-			setHandwrittenReviewModal({
+			const prevScannedIds = new Set(lastScannedRowIdsRef.current);
+			lastScannedRowIdsRef.current = autoFilledRows.map((r) => r.id);
+			setRows((prev) => {
+				const cleanedPrev = prevScannedIds.size > 0 ? prev.filter((r) => !prevScannedIds.has(r.id)) : prev;
+				return (cleanedPrev.length === 0 || cleanedPrev.length === 1 && !cleanedPrev[0].shadeQuery.trim() && !cleanedPrev[0].width && !cleanedPrev[0].height ? autoFilledRows : [...cleanedPrev, ...autoFilledRows]).slice(0, MAX_QUICK_ROWS);
+			});
+			const summaryNote = res?.summaryNote || `Auto-detected ${autoFilledRows.length} row(s) (${matchedCount} shade(s) auto-matched).`;
+			setLastScanSnapshot({
 				photoUrl: imageDataUrl,
-				fileName: fileName || pendingPhoto?.fileName || "Handwritten Order Sheet",
-				rows: converted,
-				summaryNote: res?.summaryNote || `Detected ${converted.length} size line(s) (${matchedCount} shade(s) auto-matched).`
+				fileName: resolvedName,
+				rows: reviewRows,
+				summaryNote
 			});
+			const unmatchedCount = autoFilledRows.length - matchedCount;
 			setAiStatus({
 				type: "ok",
-				text: `AI scanned ${converted.length} line(s) (${matchedCount} matched). Review popup opened for verification!`
+				text: `Auto-filled ${autoFilledRows.length} Excel row(s) below (${matchedCount} shade(s) matched${unmatchedCount > 0 ? `, ${unmatchedCount} need shade code check` : ""}). Review rows directly in the sheet and click Submit to PO.`
 			});
 		} catch (err) {
 			setAiStatus({
-				type: "warn",
-				text: err instanceof Error ? err.message : "Auto-read could not complete. You can still send this photo directly to Admin."
+				type: "err",
+				text: err instanceof Error ? err.message : "Auto-read could not complete. Please retry with a clearer photo or enter rows below."
 			});
 		} finally {
 			setAiExtracting(false);
@@ -118794,19 +118865,15 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 	}
 	function handleConfirmHandwrittenReview() {
 		if (!handwrittenReviewModal) return;
-		const included = handwrittenReviewModal.rows.filter((r) => r.included);
-		if (included.length === 0) {
-			setHandwrittenReviewModal(null);
-			return;
-		}
-		const converted = included.map((r) => {
+		const converted = handwrittenReviewModal.rows.filter((r) => r.included).map((r) => {
 			const { exactMatches, suggestions } = r.shadeCode.trim() ? resolveShadeQuery(r.shadeCode.trim()) : {
 				exactMatches: [],
 				suggestions: []
 			};
 			const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
+			const remoteVal = r.drive === "Motorized" ? r.remote && r.remote !== "none" ? r.remote : "single" : "none";
 			return {
-				id: generateSafeId("ROW"),
+				id: r.id || generateSafeId("ROW"),
 				shadeQuery: picked ? picked.shadeCode : r.shadeCode,
 				selectedMatch: picked,
 				withPelmet: picked?.blindFamily === "Roller" ? r.pelmet : true,
@@ -118814,30 +118881,42 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 				width: r.width.trim(),
 				height: r.height.trim() === "" ? "0" : r.height.trim(),
 				driveType: r.drive,
-				remoteType: r.drive === "Motorized" ? "single" : "none",
+				remoteType: remoteVal,
 				mechanismSide: r.side,
 				splitParts: r.parts,
 				quantity: Math.max(1, r.quantity || 1),
 				roomTag: r.room.trim()
 			};
 		});
+		const prevScannedIds = new Set(lastScannedRowIdsRef.current);
+		lastScannedRowIdsRef.current = converted.map((r) => r.id);
 		setRows((prev) => {
-			return (prev.length === 1 && !prev[0].shadeQuery.trim() && !prev[0].width && !prev[0].height ? converted : [...prev, ...converted]).slice(0, MAX_QUICK_ROWS);
+			const remaining = prevScannedIds.size > 0 ? prev.filter((r) => !prevScannedIds.has(r.id)) : prev;
+			const isFreshBlank = remaining.length === 0 || remaining.length === 1 && !remaining[0].shadeQuery.trim() && !remaining[0].width && !remaining[0].height;
+			if (converted.length === 0) return remaining.length > 0 ? remaining : [createBlankRow(defaultUnit)];
+			return (isFreshBlank ? converted : [...remaining, ...converted]).slice(0, MAX_QUICK_ROWS);
+		});
+		setLastScanSnapshot({
+			photoUrl: handwrittenReviewModal.photoUrl,
+			fileName: handwrittenReviewModal.fileName,
+			rows: handwrittenReviewModal.rows,
+			summaryNote: handwrittenReviewModal.summaryNote
 		});
 		setAiStatus({
 			type: "ok",
-			text: `Added ${converted.length} confirmed item(s) from handwritten note into your order sheet.`
+			text: converted.length > 0 ? `Updated ${converted.length} row(s) in your SSG Excel Quick Order sheet.` : "Removed scanned rows from your Quick Order sheet."
 		});
 		setHandwrittenReviewModal(null);
 	}
 	async function handleQuickPhotoSelect(files) {
-		if (!files || files.length === 0 || !onPendingPhotoChange) return;
+		if (!files || files.length === 0) return;
 		setPhotoBusy(true);
 		setAiStatus(null);
+		lastScannedRowIdsRef.current = [];
 		try {
 			const file = files[0];
-			const dataUrl = await compressImageFileToDataUrl(file, 960, .72, 95e3);
-			onPendingPhotoChange({
+			const dataUrl = await compressImageFileToDataUrl(file, 1280, .84, 18e4);
+			setScannedPhoto({
 				dataUrl,
 				fileName: file.name
 			});
@@ -119475,12 +119554,12 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 									})
 								]
 							}),
-							onPendingPhotoChange && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-								title: "Printed Excel format ya handwritten size sheet ka photo upload karein — Admin verify karke order final kar denge",
-								className: `inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer ${photoBusy ? "opacity-60 pointer-events-none" : ""}`,
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								title: "Printed SSG Excel sheet ya handwritten size list ka photo upload karein — AI automatically sizes detect karke Excel table me fill kar dega",
+								className: `inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer ${photoBusy || aiExtracting ? "opacity-60 pointer-events-none" : ""}`,
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Camera, { className: "w-3.5 h-3.5" }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: photoBusy ? "Compressing…" : pendingPhoto ? "Replace Photo" : "Upload Size Photo" }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: photoBusy ? "Reading Photo…" : aiExtracting ? "Auto-Filling…" : scannedPhoto ? "Scan Another Photo" : "Scan Size Photo (Auto-Fill)" }),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "file",
 										accept: "image/*",
@@ -119495,22 +119574,34 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 						]
 					})]
 				}),
-				pendingPhoto && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				aiStatus && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: `p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${aiStatus.type === "ok" ? "bg-emerald-50 border-emerald-300 text-emerald-900" : aiStatus.type === "warn" ? "bg-amber-50 border-amber-300 text-amber-900" : "bg-red-50 border-red-300 text-red-900"}`,
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 min-w-0",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: aiStatus.text })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => setAiStatus(null),
+						className: "p-1 rounded hover:bg-black/5 cursor-pointer shrink-0",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$2, { className: "w-3.5 h-3.5" })
+					})]
+				}),
+				scannedPhoto && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "bg-blue-50/95 border-2 border-blue-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center gap-3 min-w-0",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
 							onClick: () => setZoomPhoto({
-								code: "SIZE SHEET",
-								url: pendingPhoto.dataUrl,
-								label: pendingPhoto.fileName
+								code: "SCANNED ORDER SHEET",
+								url: scannedPhoto.dataUrl,
+								label: scannedPhoto.fileName
 							}),
 							className: "relative h-14 w-14 rounded-lg overflow-hidden border-2 border-white shadow shrink-0 cursor-zoom-in group",
-							title: "Tap to zoom photo",
+							title: "Tap to zoom reference photo",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-								src: pendingPhoto.dataUrl,
-								alt: pendingPhoto.fileName,
+								src: scannedPhoto.dataUrl,
+								alt: scannedPhoto.fileName,
 								className: "h-full w-full object-cover"
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center transition-colors",
@@ -119518,40 +119609,42 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 							})]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "min-w-0",
-							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-									className: "text-xs font-bold text-blue-950 truncate",
-									children: [
-										"Size Sheet Photo Attached · ",
-										Math.max(1, Math.round(pendingPhoto.dataUrl.length * 3 / 4 / 1024)),
-										" KB"
-									]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-									className: "text-[11px] text-blue-800 truncate",
-									children: pendingPhoto.fileName
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-									className: "text-[10px] font-medium text-blue-700 mt-0.5",
-									children: "Order submit hone par ye photo Admin ko verification ke liye directly mil jayega."
-								})
-							]
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-xs font-bold text-blue-950 truncate",
+								children: ["Photo Auto-Detect Reference · ", scannedPhoto.fileName]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] font-medium text-blue-800 mt-0.5",
+								children: aiExtracting ? "AI is reading sizes & arranging them into your SSG Excel table…" : "Sizes are arranged in the Excel sheet below for verification (raw photo stays local and is not sent to Admin)."
+							})]
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-2 shrink-0",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							disabled: aiExtracting,
-							onClick: () => void handleExtractFromPhoto(pendingPhoto.dataUrl, pendingPhoto.fileName),
-							className: "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-900 bg-white hover:bg-blue-100 border border-blue-300 rounded-lg cursor-pointer disabled:opacity-60",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: aiExtracting ? "Reading…" : "Auto-Read Sizes" })]
-						}), onPendingPhotoChange && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => onPendingPhotoChange(null),
-							className: "inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-lg cursor-pointer",
-							title: "Remove photo",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Remove" })]
-						})]
+						className: "flex flex-wrap items-center gap-2 shrink-0",
+						children: [
+							lastScanSnapshot && lastScanSnapshot.rows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setHandwrittenReviewModal(lastScanSnapshot),
+								className: "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-900 bg-white hover:bg-blue-100 border border-blue-300 rounded-lg cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Compare Side-by-Side" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: aiExtracting,
+								onClick: () => void handleExtractFromPhoto(scannedPhoto.dataUrl, scannedPhoto.fileName),
+								className: "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-900 bg-white hover:bg-blue-100 border border-blue-300 rounded-lg cursor-pointer disabled:opacity-60",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: aiExtracting ? "Reading…" : "Re-Scan Photo" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => {
+									setScannedPhoto(null);
+									setLastScanSnapshot(null);
+									setAiStatus(null);
+								},
+								className: "inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-lg cursor-pointer",
+								title: "Clear reference photo",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Clear" })]
+							})
+						]
 					})]
 				}),
 				excelNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -120408,16 +120501,16 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 							] })
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
-							disabled: summary.validCount === 0 && !pendingPhoto && draftItemCount === 0,
+							disabled: summary.validCount === 0 && draftItemCount === 0,
 							onClick: () => {
-								if (summary.validCount === 0 && !pendingPhoto && draftItemCount > 0 && onOpenDraftPo) {
+								if (summary.validCount === 0 && draftItemCount > 0 && onOpenDraftPo) {
 									onOpenDraftPo();
 									return;
 								}
 								onProceedToSubmitPo(summary.readyItems);
 							},
 							className: "inline-flex items-center gap-2 px-6 py-3.5 text-sm sm:text-base font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-600 disabled:border-2 disabled:border-slate-400 disabled:cursor-not-allowed rounded-xl shadow-md transition-colors cursor-pointer whitespace-nowrap",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: summary.validCount > 0 ? `${t.qoSubmitToPoBtn(summary.validCount)}${pendingPhoto ? " + Photo" : ""}` : draftItemCount > 0 ? `Review Draft PO (${draftItemCount})` : pendingPhoto ? "Proceed with Handwritten Photo" : t.qoSubmitToPoBtn(0) }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-5 h-5 stroke-[2.5]" })]
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: summary.validCount > 0 ? t.qoSubmitToPoBtn(summary.validCount) : draftItemCount > 0 ? `Review Draft PO (${draftItemCount})` : t.qoSubmitToPoBtn(0) }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-5 h-5 stroke-[2.5]" })]
 						})]
 					})]
 				})
@@ -120470,11 +120563,11 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-5 h-5" })
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
 										className: "text-base sm:text-lg font-extrabold text-slate-900",
-										children: "Handwritten Order Sheet — Detected Sizes & Confirmation"
+										children: "Side-by-Side Photo Verification (SSG Excel Format)"
 									})]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 									className: "text-xs text-slate-600 font-medium",
-									children: "Verify sizes detected by AI from your photo. You can edit any size, shade code, or uncheck items before confirming into your order sheet."
+									children: "Compare the detected Excel rows against your uploaded photo and update any size, shade code, or option below."
 								})]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
@@ -120493,12 +120586,12 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 									children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "flex items-center justify-between text-xs font-bold text-slate-700",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Original Handwritten Photo" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Reference Order Sheet Photo" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 												type: "button",
 												onClick: () => setZoomPhoto({
 													code: handwrittenReviewModal.fileName,
 													url: handwrittenReviewModal.photoUrl,
-													label: "Handwritten / Notebook Size Photo"
+													label: "Order Sheet Photo"
 												}),
 												className: "text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer",
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Full View" })]
@@ -120515,7 +120608,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 												onClick: () => setZoomPhoto({
 													code: handwrittenReviewModal.fileName,
 													url: handwrittenReviewModal.photoUrl,
-													label: "Handwritten / Notebook Size Photo"
+													label: "Order Sheet Photo"
 												}),
 												className: "absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white font-bold text-xs gap-1.5 transition-opacity cursor-pointer",
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "w-5 h-5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Click to Zoom" })]
@@ -120523,7 +120616,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 											className: "text-[11px] text-slate-500 leading-tight",
-											children: "Tip: If any line is hard to read or blurred, you can edit it directly in the table or send the photo to Admin."
+											children: "Tip: Adjust any blurred numbers directly here or in the Quick Order Excel table."
 										})
 									]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -120560,7 +120653,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 												type: "button",
 												onClick: () => {
 													const newRow = {
-														id: `hw-manual-${Date.now()}`,
+														id: generateSafeId("ROW-M"),
 														included: true,
 														shadeCode: "",
 														matchedShade: null,
@@ -120571,6 +120664,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 														parts: 1,
 														pelmet: true,
 														drive: "Manual",
+														remote: "none",
 														side: "Right",
 														room: ""
 													};
@@ -120584,28 +120678,16 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 											})]
 										})]
 									}), handwrittenReviewModal.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "p-6 text-center border-2 border-dashed border-slate-300 rounded-xl space-y-3 bg-slate-50",
+										className: "p-6 text-center border-2 border-dashed border-slate-300 rounded-xl space-y-2 bg-slate-50",
 										children: [
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-8 h-8 text-amber-600 mx-auto" }),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 												className: "text-sm font-bold text-slate-800",
-												children: "No clear dimensions could be recognized automatically."
+												children: "No lines left in comparison list."
 											}),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 												className: "text-xs text-slate-600 max-w-md mx-auto",
-												children: "Handwritten sheets can have varied handwriting. You can still send this photo directly to Admin, or add sizes manually."
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												className: "flex justify-center gap-2 pt-2",
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													onClick: () => {
-														setHandwrittenReviewModal(null);
-														onProceedToSubmitPo(summary.readyItems);
-													},
-													className: "px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer",
-													children: "Send Photo Directly to Admin"
-												})
+												children: "Tap “Add Row” above or close this popup to enter sizes directly into the Quick Order sheet."
 											})
 										]
 									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -120839,34 +120921,21 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 								children: handwrittenReviewModal.rows.filter((r) => r.included).length > 0 ? `${handwrittenReviewModal.rows.filter((r) => r.included).length} line(s) ready to add` : "No lines selected"
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "flex flex-wrap items-center gap-2",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => setHandwrittenReviewModal(null),
-										className: "px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl cursor-pointer",
-										children: "Cancel"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => {
-											setHandwrittenReviewModal(null);
-											onProceedToSubmitPo(summary.readyItems);
-										},
-										className: "px-3.5 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-xl cursor-pointer",
-										children: "Send Photo Directly to Admin"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										disabled: handwrittenReviewModal.rows.filter((r) => r.included).length === 0,
-										onClick: handleConfirmHandwrittenReview,
-										className: "inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl cursor-pointer shadow-md",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-											"Confirm & Add (",
-											handwrittenReviewModal.rows.filter((r) => r.included).length,
-											" items)"
-										] })]
-									})
-								]
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setHandwrittenReviewModal(null),
+									className: "px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl cursor-pointer",
+									children: "Close"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleConfirmHandwrittenReview,
+									className: "inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl cursor-pointer shadow-md",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+										"Apply to Quick Order (",
+										handwrittenReviewModal.rows.filter((r) => r.included).length,
+										" items)"
+									] })]
+								})]
 							})]
 						})
 					]
@@ -122536,7 +122605,7 @@ async function saveDealerSavedAddresses(params) {
 	return finalDealer;
 }
 // src/components/DraftPoDrawer.tsx
-function DraftPoDrawer({ open, onClose, items, onRemoveItem, onUpdateItemQty, onClearItems, dealer, token, transportSettings = DEFAULT_TRANSPORT_SETTINGS, pendingPhoto = null, onPendingPhotoChange, onOrderSubmitted, onDealerUpdated }) {
+function DraftPoDrawer({ open, onClose, items, onRemoveItem, onUpdateItemQty, onClearItems, dealer, token, transportSettings = DEFAULT_TRANSPORT_SETTINGS, onOrderSubmitted, onDealerUpdated }) {
 	const { lang, t } = useI18n();
 	const [step, setStep] = (0, import_react.useState)("form");
 	const [poNumber, setPoNumber] = (0, import_react.useState)(`PO-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(1e3 + Math.random() * 9e3)}`);
@@ -122547,7 +122616,6 @@ function DraftPoDrawer({ open, onClose, items, onRemoveItem, onUpdateItemQty, on
 	const [reqDiscountPct, setReqDiscountPct] = (0, import_react.useState)("");
 	const [reqDiscountNote, setReqDiscountNote] = (0, import_react.useState)("");
 	const [submitting, setSubmitting] = (0, import_react.useState)(false);
-	const [photoBusy, setPhotoBusy] = (0, import_react.useState)(false);
 	const [submitError, setSubmitError] = (0, import_react.useState)("");
 	const [buyerDraft, setBuyerDraft] = (0, import_react.useState)(null);
 	const [saveSiteMode, setSaveSiteMode] = (0, import_react.useState)(false);
@@ -122699,10 +122767,10 @@ function DraftPoDrawer({ open, onClose, items, onRemoveItem, onUpdateItemQty, on
 			const reqDiscPct = isEligibleForAdditionalDiscount && Number.isFinite(parsedReqPct) && parsedReqPct > 0 ? Math.min(50, parsedReqPct) : void 0;
 			const reqDiscNote = isEligibleForAdditionalDiscount && reqDiscPct && reqDiscountNote.trim() ? reqDiscountNote.trim().slice(0, 300) : void 0;
 			const customArtworkItem = items.find((i) => Boolean(i.customDesignPhotoDataUrl && i.customDesignPhotoDataUrl.startsWith("data:image/")));
-			const effectivePendingPhoto = pendingPhoto || (customArtworkItem?.customDesignPhotoDataUrl ? {
+			const effectivePendingPhoto = customArtworkItem?.customDesignPhotoDataUrl ? {
 				dataUrl: customArtworkItem.customDesignPhotoDataUrl,
 				fileName: customArtworkItem.customDesignPhotoName || `${(customArtworkItem.roomTag || "custom-blind").replace(/[^a-zA-Z0-9_-]/g, "-")}-artwork.jpg`
-			} : null);
+			} : null;
 			let orderNumber = "";
 			let createdOrderId = "";
 			let updatedDealer = dealer;
@@ -122747,17 +122815,14 @@ function DraftPoDrawer({ open, onClose, items, onRemoveItem, onUpdateItemQty, on
 				createdOrderId = srvRes.order.id;
 				updatedDealer = srvRes.dealer || dealer;
 			}
-			if (effectivePendingPhoto && createdOrderId) {
-				await saveOrderAttachment({
-					orderId: createdOrderId,
-					dealerId: dealer.uid,
-					imageDataUrl: effectivePendingPhoto.dataUrl,
-					fileName: effectivePendingPhoto.fileName,
-					token: token || null,
-					skipOrderHeaderUpdate: true
-				}).catch(() => null);
-				if (pendingPhoto) onPendingPhotoChange?.(null);
-			}
+			if (effectivePendingPhoto && createdOrderId) await saveOrderAttachment({
+				orderId: createdOrderId,
+				dealerId: dealer.uid,
+				imageDataUrl: effectivePendingPhoto.dataUrl,
+				fileName: effectivePendingPhoto.fileName,
+				token: token || null,
+				skipOrderHeaderUpdate: true
+			}).catch(() => null);
 			saveDraftPoMeta(dealer.uid, null);
 			setPoNumber(`PO-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(1e3 + Math.random() * 9e3)}`);
 			setProjectRef("");
@@ -170712,7 +170777,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-wRm5FFod.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-DLoEiKRL.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -171879,7 +171944,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-C0rZLlO5.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-BCOiMOvh.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -181181,6 +181246,279 @@ Dear *${matchedDealer?.companyName || selectedOrder.dealerCompany || "Valued Par
 		]
 	});
 }
+// src/utils/appUpdatePlugin.ts
+var NativeAppUpdate = registerPlugin("AppUpdate");
+function isNativeAppUpdateSupported() {
+	return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+}
+async function getInstalledAndroidAppInfo() {
+	if (!isNativeAppUpdateSupported()) return null;
+	try {
+		return await NativeAppUpdate.getAppInfo();
+	} catch {
+		return null;
+	}
+}
+async function openAndroidInstallPermissionSettings() {
+	if (!isNativeAppUpdateSupported()) return false;
+	try {
+		const res = await NativeAppUpdate.openInstallPermissionSettings();
+		return Boolean(res?.opened);
+	} catch {
+		return false;
+	}
+}
+async function downloadAndInstallAndroidApk(downloadUrl, onProgress) {
+	if (!isNativeAppUpdateSupported()) throw new Error("Native Android update is only supported inside the Android app.");
+	let handle = null;
+	try {
+		if (onProgress) handle = await NativeAppUpdate.addListener("downloadProgress", onProgress);
+		return await NativeAppUpdate.downloadAndInstall({ downloadUrl });
+	} finally {
+		if (handle) await handle.remove().catch(() => {});
+	}
+}
+// src/components/InAppUpdatePrompt.tsx
+var CHECK_INTERVAL_MS = 6e5;
+var GITHUB_REPO_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\//i;
+function parseVersionCodeFromText(text) {
+	if (!text) return 0;
+	const buildMatch = /build\s*#(\d+)/i.exec(text);
+	if (buildMatch?.[1]) return Number(buildMatch[1]) || 0;
+	const minorMatch = /\bv?\d+\.(\d+)\b/i.exec(text);
+	if (minorMatch?.[1]) return Number(minorMatch[1]) || 0;
+	return 0;
+}
+function formatBytesMb(bytes) {
+	if (!bytes || bytes <= 0) return "";
+	return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+async function fetchGithubLatestForUrl(repoUrl) {
+	const match = GITHUB_REPO_RE.exec(repoUrl);
+	const owner = match?.[1] || "ssgblindkraft-afk";
+	const repo = match?.[2] || "SSG-BLIND-";
+	try {
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), 5e3);
+		const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+			headers: { Accept: "application/vnd.github+json" },
+			signal: controller.signal
+		});
+		clearTimeout(timer);
+		if (!res.ok) return null;
+		const data = await res.json();
+		const apkAsset = data.assets?.find((a) => /\.apk$/i.test(a.name || "")) || data.assets?.[0];
+		const body = data.body || "";
+		const versionCode = parseVersionCodeFromText(body);
+		const versionLabel = /\b(v\d+\.\d+)\b/i.exec(body)?.[1] || (versionCode > 0 ? `v1.${versionCode}` : "");
+		const downloadUrl = apkAsset?.browser_download_url || repoUrl;
+		if (!versionCode || !downloadUrl) return null;
+		return {
+			versionCode,
+			versionLabel,
+			downloadUrl,
+			sizeBytes: Number(apkAsset?.size || 0),
+			notes: "Latest UI improvements, fixes & performance updates."
+		};
+	} catch {
+		return null;
+	}
+}
+function InAppUpdatePrompt() {
+	const { lang } = useI18n();
+	const [installed, setInstalled] = (0, import_react.useState)(null);
+	const [availableUpdate, setAvailableUpdate] = (0, import_react.useState)(null);
+	const [dismissedVersionCode, setDismissedVersionCode] = (0, import_react.useState)(0);
+	const [stage, setStage] = (0, import_react.useState)("idle");
+	const [progressPct, setProgressPct] = (0, import_react.useState)(0);
+	const [downloadedBytes, setDownloadedBytes] = (0, import_react.useState)(0);
+	const [totalBytes, setTotalBytes] = (0, import_react.useState)(0);
+	const [errorMsg, setErrorMsg] = (0, import_react.useState)("");
+	const lastCheckAtRef = (0, import_react.useRef)(0);
+	const checkForUpdate = (0, import_react.useCallback)(async (force = false) => {
+		if (!isNativeAppUpdateSupported()) return;
+		const now = Date.now();
+		if (!force && now - lastCheckAtRef.current < CHECK_INTERVAL_MS) return;
+		lastCheckAtRef.current = now;
+		const appInfo = await getInstalledAndroidAppInfo();
+		if (!appInfo) return;
+		setInstalled(appInfo);
+		let candidate = null;
+		let configuredApkUrl = DEFAULT_ANDROID_APK_URL;
+		try {
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), 5e3);
+			const srvRes = await fetch(resolveApiUrl("/api/public/android-app"), {
+				headers: { "X-Requested-With": "XMLHttpRequest" },
+				signal: controller.signal
+			});
+			clearTimeout(timer);
+			if (srvRes.ok) {
+				const srvData = await srvRes.json();
+				if (srvData.apkUrl) configuredApkUrl = srvData.apkUrl;
+				const srvCode = Number(srvData.versionCode || 0) || parseVersionCodeFromText(srvData.versionLabel);
+				const rawCandidateUrl = (srvData.directApkUrl || srvData.apkUrl || "").trim();
+				const directUrl = /^https:\/\//i.test(rawCandidateUrl) ? rawCandidateUrl : srvData.downloadUrl ? resolveApiUrl(srvData.downloadUrl) : "";
+				if (srvCode > 0 && /^https:\/\//i.test(directUrl)) candidate = {
+					versionCode: srvCode,
+					versionLabel: srvData.versionLabel || `v1.${srvCode}`,
+					downloadUrl: directUrl,
+					sizeBytes: Number(srvData.releaseSizeBytes || srvData.uploadedFileSizeBytes || 0),
+					notes: srvData.notes || "Latest improvements & fixes."
+				};
+			}
+		} catch {}
+		if (GITHUB_REPO_RE.test(configuredApkUrl)) {
+			const ghCandidate = await fetchGithubLatestForUrl(configuredApkUrl);
+			if (ghCandidate && (!candidate || ghCandidate.versionCode >= candidate.versionCode)) candidate = ghCandidate;
+		}
+		if (candidate && candidate.versionCode > appInfo.versionCode) setAvailableUpdate(candidate);
+		else setAvailableUpdate(null);
+	}, []);
+	(0, import_react.useEffect)(() => {
+		if (!isNativeAppUpdateSupported()) return;
+		checkForUpdate(true);
+		const handleVisibility = () => {
+			if (document.visibilityState === "visible") checkForUpdate(false);
+		};
+		document.addEventListener("visibilitychange", handleVisibility);
+		return () => {
+			document.removeEventListener("visibilitychange", handleVisibility);
+		};
+	}, [checkForUpdate]);
+	const handleStartUpdate = async () => {
+		if (!availableUpdate) return;
+		setErrorMsg("");
+		setProgressPct(0);
+		setDownloadedBytes(0);
+		setTotalBytes(availableUpdate.sizeBytes || 0);
+		setStage("downloading");
+		try {
+			if ((await downloadAndInstallAndroidApk(availableUpdate.downloadUrl, (ev) => {
+				if (ev.progress >= 0) setProgressPct(ev.progress);
+				if (ev.downloadedBytes > 0) setDownloadedBytes(ev.downloadedBytes);
+				if (ev.totalBytes > 0) setTotalBytes(ev.totalBytes);
+			})).status === "needs_permission") {
+				setStage("needs_permission");
+				return;
+			}
+			setStage("installing");
+		} catch (err) {
+			setStage("error");
+			setErrorMsg(err instanceof Error && err.message ? err.message : lang === "gu" ? "અપડેટ ડાઉનલોડ થઈ શક્યું નહીં. ફરી પ્રયાસ કરો." : "Update download failed. Please check internet and try again.");
+		}
+	};
+	if (!isNativeAppUpdateSupported() || !availableUpdate || !installed || availableUpdate.versionCode <= installed.versionCode || dismissedVersionCode === availableUpdate.versionCode && stage === "idle") return null;
+	const sizeLabel = formatBytesMb(totalBytes || availableUpdate.sizeBytes);
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		role: "dialog",
+		"aria-modal": "true",
+		"aria-labelledby": "ssg-inapp-update-title",
+		className: "fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-3 sm:p-5 bg-[#0F172A]/75 backdrop-blur-sm no-print",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "w-full max-w-md bg-white border-2 border-slate-200 rounded-2xl shadow-2xl overflow-hidden text-[#0F172A] ssg-card-enter",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-[#0F172A] text-white px-5 py-4 flex items-center justify-between gap-3",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center gap-3 min-w-0",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "h-9 w-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-400 flex items-center justify-center shrink-0",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownToLine, { className: "w-5 h-5" })
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "min-w-0",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+							id: "ssg-inapp-update-title",
+							className: "text-sm sm:text-base font-extrabold text-white leading-tight",
+							children: lang === "gu" ? "નવું એપ અપડેટ ઉપલબ્ધ છે" : "App Update Available"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "text-[11px] text-slate-300 font-mono",
+							children: [
+								"v",
+								installed.versionName,
+								" → ",
+								availableUpdate.versionLabel,
+								sizeLabel ? ` · ${sizeLabel}` : ""
+							]
+						})]
+					})]
+				}), stage !== "downloading" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: () => setDismissedVersionCode(availableUpdate.versionCode),
+					"aria-label": "Dismiss update",
+					className: "p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer shrink-0",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$2, { className: "w-4 h-4" })
+				})]
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "p-5 space-y-4",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-xs sm:text-sm text-slate-700 leading-relaxed font-medium",
+						children: lang === "gu" ? "SSG Window Blinds નું નવું વર્ઝન તૈયાર છે. બહાર ગયા વગર અહીંથી જ સીધું અપડેટ કરો — જૂની એપ ડિલીટ કરવાની જરૂર નથી." : "A newer version of SSG Window Blinds is ready. Download and update directly right here — no uninstall needed."
+					}),
+					stage === "downloading" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between text-xs font-bold text-slate-800 font-mono",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "gu" ? "અપડેટ ડાઉનલોડ થઈ રહ્યું છે..." : "Downloading update..." }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [progressPct, "%"] })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "w-full h-2.5 bg-slate-200 rounded-full overflow-hidden",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "h-full bg-[#2563EB] transition-all duration-150 rounded-full",
+									style: { width: `${Math.max(4, Math.min(100, progressPct))}%` }
+								})
+							}),
+							downloadedBytes > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "text-[11px] font-mono text-slate-500 text-right",
+								children: [formatBytesMb(downloadedBytes), totalBytes > 0 ? ` / ${formatBytesMb(totalBytes)}` : ""]
+							})
+						]
+					}),
+					stage === "needs_permission" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "p-3.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-xs text-amber-950 space-y-2 font-medium",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2 font-bold",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldAlert, { className: "w-4 h-4 text-amber-700 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "gu" ? "પ્રથમ વખત અપડેટ માટે પરવાનગી આપો" : "Allow App Updates (One-Time)" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: lang === "gu" ? "સેટિંગ્સમાં \"Allow from this source\" ચાલુ કરો, પછી અહીં \"Update Now\" દબાવો." : "Turn on \"Allow from this source\" in Android Settings, then come back and tap \"Update Now\"." }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => void openAndroidInstallPermissionSettings(),
+								className: "px-3 py-1.5 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 rounded-lg cursor-pointer",
+								children: lang === "gu" ? "સેટિંગ્સ ખોલો" : "Open Settings"
+							})
+						]
+					}),
+					stage === "installing" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-4 h-4 text-emerald-700 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lang === "gu" ? "ડાઉનલોડ પૂર્ણ! હવે સ્ક્રીન પર આવતા \"Update\" બટન પર ક્લિક કરો." : "Download complete! Tap \"Update\" on the installer popup." })]
+					}),
+					stage === "error" && errorMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700",
+						children: errorMsg
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-end gap-2.5 pt-1",
+						children: [stage !== "downloading" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => setDismissedVersionCode(availableUpdate.versionCode),
+							className: "px-4 py-2.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer",
+							children: lang === "gu" ? "પછી" : "Later"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							disabled: stage === "downloading",
+							onClick: () => void handleStartUpdate(),
+							className: "flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-70 rounded-xl shadow-md cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 ${stage === "downloading" ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: stage === "downloading" ? lang === "gu" ? "ડાઉનલોડ ચાલુ..." : "Updating..." : lang === "gu" ? "અત્યારે જ અપડેટ કરો" : "Update Now" })]
+						})]
+					})
+				]
+			})]
+		})
+	});
+}
 // src/components/OfflineIndicator.tsx
 function useOnlineStatus() {
 	const [isOnline, setIsOnline] = (0, import_react.useState)(typeof navigator !== "undefined" ? navigator.onLine : true);
@@ -181274,7 +181612,6 @@ function PlatformApp() {
 	const [shadeImages, setShadeImages] = (0, import_react.useState)(DEFAULT_CATALOGUE_SHADE_IMAGES);
 	const [customProducts, setCustomProducts] = (0, import_react.useState)([]);
 	const [configuringCustomProduct, setConfiguringCustomProduct] = (0, import_react.useState)(null);
-	const [pendingOrderPhoto, setPendingOrderPhoto] = (0, import_react.useState)(null);
 	const [quickOrderResetSignal, setQuickOrderResetSignal] = (0, import_react.useState)(0);
 	const [adminOrders, setAdminOrders] = (0, import_react.useState)([]);
 	const [adminDealers, setAdminDealers] = (0, import_react.useState)([]);
@@ -181301,7 +181638,6 @@ function PlatformApp() {
 	sessionRef.current = session;
 	const hydratedDraftUidRef = (0, import_react.useRef)(null);
 	const prevSavedItemsUidRef = (0, import_react.useRef)("");
-	const prevSavedPhotoUidRef = (0, import_react.useRef)("");
 	const manualLoginRef = (0, import_react.useRef)(null);
 	(0, import_react.useEffect)(() => {
 		let cancelled = false;
@@ -181343,7 +181679,6 @@ function PlatformApp() {
 				setSession(null);
 				setDraftItems([]);
 				setDraftDrawerOpen(false);
-				setPendingOrderPhoto(null);
 				setConfiguringCustomProduct(null);
 				setCustomProducts([]);
 				setShadeImages(DEFAULT_CATALOGUE_SHADE_IMAGES);
@@ -181836,10 +182171,8 @@ function PlatformApp() {
 			return;
 		}
 		const savedItems = loadDraftPoItems(watchedDealerUid);
-		const savedPhoto = loadDraftPoPhoto(watchedDealerUid);
 		hydratedDraftUidRef.current = watchedDealerUid;
 		setDraftItems(savedItems);
-		setPendingOrderPhoto(savedPhoto);
 	}, [watchedDealerUid]);
 	(0, import_react.useEffect)(() => {
 		if (!watchedDealerUid || hydratedDraftUidRef.current !== watchedDealerUid) {
@@ -181852,17 +182185,6 @@ function PlatformApp() {
 		}
 		saveDraftPoItems(watchedDealerUid, draftItems);
 	}, [draftItems, watchedDealerUid]);
-	(0, import_react.useEffect)(() => {
-		if (!watchedDealerUid || hydratedDraftUidRef.current !== watchedDealerUid) {
-			prevSavedPhotoUidRef.current = "";
-			return;
-		}
-		if (prevSavedPhotoUidRef.current !== watchedDealerUid) {
-			prevSavedPhotoUidRef.current = watchedDealerUid;
-			return;
-		}
-		saveDraftPoPhoto(watchedDealerUid, pendingOrderPhoto);
-	}, [pendingOrderPhoto, watchedDealerUid]);
 	(0, import_react.useEffect)(() => {
 		if (!watchedDealerUid) return;
 		setDraftItems((prev) => {
@@ -182002,7 +182324,6 @@ function PlatformApp() {
 		setSession(null);
 		setDraftItems([]);
 		setDraftDrawerOpen(false);
-		setPendingOrderPhoto(null);
 		setConfiguringCustomProduct(null);
 		setCustomProducts([]);
 		setShadeImages(DEFAULT_CATALOGUE_SHADE_IMAGES);
@@ -182036,59 +182357,7 @@ function PlatformApp() {
 		setDraftItems((prev) => [...prev, item]);
 	}
 	function handleSendQuickRowsToDraftPo(items) {
-		if (items.length === 0 && !pendingOrderPhoto) return;
-		if (items.length === 0 && pendingOrderPhoto) {
-			const photoItem = {
-				localId: generateSafeId("PHOTO-SPEC"),
-				roomTag: "Handwritten / Notebook Order Sheet",
-				shadeType: "Roller Ready (With Pelmet)",
-				productId: "roller-ready-with-pelmet",
-				productName: "Handwritten / Notebook Measurement Order",
-				materialName: "Attached Handwritten Order Sheet",
-				materialCode: "PHOTO-ORDER",
-				swatchHex: "#2563EB",
-				unitSystem: "in",
-				width: 48,
-				height: 60,
-				widthInches: 48,
-				heightInches: 60,
-				areaSqFt: 20,
-				withPelmet: true,
-				pelmetType: "Standard Pelmet",
-				mountType: "Inside Mount",
-				controlSide: "Right",
-				calculatedMoq: 1,
-				moqBreakdown: {
-					baseCategoryMoq: 1,
-					dimensionAdjustment: 0,
-					dimensionRuleLabel: "",
-					pelmetAdjustment: 0,
-					pelmetRuleLabel: "",
-					finalMoq: 1
-				},
-				quantity: 1,
-				rrpUnitPrice: 0,
-				discountPercent: activeDiscountPercent,
-				unitWholesalePrice: 0,
-				lineTotal: 0,
-				blindGstRate: 5,
-				blindGstAmount: 0,
-				motorUnitPrice: 0,
-				motorGstAmount: 0,
-				gstAmount: 0,
-				lineTotalWithGst: 0,
-				unitWeightGrams: 500,
-				lineWeightKg: .5,
-				splitParts: 1,
-				windowQuantity: 1,
-				windowWidth: 48,
-				windowWidthInches: 48,
-				customSpecsText: "Sizes & shades to be verified from attached photo. Admin will confirm price in quote."
-			};
-			setDraftItems([photoItem]);
-			setDraftDrawerOpen(true);
-			return;
-		}
+		if (items.length === 0) return;
 		setDraftItems((prev) => {
 			return [...prev.filter((existing) => !STANDARD_CATALOG_PRODUCT_IDS.has(existing.productId)), ...items];
 		});
@@ -182152,7 +182421,6 @@ function PlatformApp() {
 		clearAllDraftPersistence(updatedDealer.uid || sessionRef.current?.dealer?.uid);
 		setDraftItems([]);
 		setDraftDrawerOpen(false);
-		setPendingOrderPhoto(null);
 		setQuickOrderResetSignal((prev) => prev + 1);
 		setSubmittedOrderBanner(orderNumber);
 		setSession((prev) => prev ? {
@@ -182663,8 +182931,6 @@ function PlatformApp() {
 							shadeImages,
 							customProducts,
 							draftItemCount: draftItems.length,
-							pendingPhoto: pendingOrderPhoto,
-							onPendingPhotoChange: setPendingOrderPhoto,
 							onAddCustomLineItem: handleAddLineItem,
 							onOpenDraftPo: () => setDraftDrawerOpen(true),
 							onProceedToSubmitPo: handleSendQuickRowsToDraftPo
@@ -182746,8 +183012,6 @@ function PlatformApp() {
 				dealer: activeDealer,
 				token: session.token,
 				transportSettings,
-				pendingPhoto: pendingOrderPhoto,
-				onPendingPhotoChange: setPendingOrderPhoto,
 				onOrderSubmitted: handleOrderSubmitted,
 				onDealerUpdated: handleDealerUpdated
 			})
@@ -182755,7 +183019,11 @@ function PlatformApp() {
 	});
 }
 function App() {
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ErrorBoundary, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(I18nProvider, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PlatformApp, {}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(OfflineIndicator, {})] }) });
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ErrorBoundary, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(I18nProvider, { children: [
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PlatformApp, {}),
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)(InAppUpdatePrompt, {}),
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OfflineIndicator, {})
+	] }) });
 }
 // src/main.tsx
 if (Capacitor.isNativePlatform()) {

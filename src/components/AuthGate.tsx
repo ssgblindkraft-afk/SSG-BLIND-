@@ -36,6 +36,7 @@ import {
   fetchDealerInviteByEmail,
   fetchDealerProfile,
   isBootstrappedAdminEmail,
+  reconcileServerAndFirestoreDealer,
   submitNewDealerSignup,
   subscribeDealerProfile,
 } from '../services/firestoreData';
@@ -362,42 +363,30 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
           }
           if (!active) return;
 
-          if (serverRes?.status === 'approved' && serverRes?.dealer) {
-            savePendingStatusToken(null);
-            onDealerLogin(
-              serverRes.token || idToken,
-              serverRes.dealer,
-              serverRes.dealer.phone,
-              serverRes.dealer.email || email,
-              serverRes.sessionEnvelope
-            );
-            return;
-          }
-
-          if (existingDealer) {
-            if (existingDealer.accountStatus === 'approved') {
-              savePendingStatusToken(null);
-              onDealerLogin(idToken, existingDealer, existingDealer.phone, existingDealer.email);
-              return;
-            }
-            if (existingDealer.accountStatus === 'suspended') {
+          const reconciledDealer = reconcileServerAndFirestoreDealer(
+            existingDealer,
+            serverRes?.dealer || null
+          );
+          if (reconciledDealer) {
+            if (reconciledDealer.accountStatus === 'suspended') {
               savePendingStatusToken(null);
               setAuthError('This customer account has been suspended by Admin.');
               await signOut(auth).catch(() => {});
               return;
             }
-            setPendingDealer(existingDealer);
-            if (serverRes?.pendingStatusToken) {
-              setPendingStatusToken(serverRes.pendingStatusToken);
-              savePendingStatusToken(serverRes.pendingStatusToken);
+            if (reconciledDealer.accountStatus === 'approved') {
+              savePendingStatusToken(null);
+              onDealerLogin(
+                serverRes?.status === 'approved' && serverRes?.token ? serverRes.token : idToken,
+                reconciledDealer,
+                reconciledDealer.phone,
+                reconciledDealer.email || email,
+                serverRes?.sessionEnvelope
+              );
+              return;
             }
-            setStep('pending');
-            return;
-          }
-
-          if (serverRes?.status === 'review' && serverRes?.dealer) {
-            setPendingDealer(serverRes.dealer);
-            if (serverRes.pendingStatusToken) {
+            setPendingDealer(reconciledDealer);
+            if (serverRes?.pendingStatusToken) {
               setPendingStatusToken(serverRes.pendingStatusToken);
               savePendingStatusToken(serverRes.pendingStatusToken);
             }
@@ -825,29 +814,52 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
       }
 
       const fbUser = auth.currentUser;
-      if (fbUser) {
-        await submitNewDealerSignup({
-          uid: fbUser.uid,
-          email: verifiedEmail || fbUser.email || '',
-          contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
-          dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
-          companyName: firmName.trim(),
-          phone: phoneInput.trim(),
-        }).catch((err) => {
-          console.warn('Firestore signup mirror warning:', err);
-        });
-      }
-
       if (data.status === 'approved' && data.dealer) {
+        let finalDealer: DealerAccount = data.dealer;
+        if (fbUser) {
+          let fsDealer = await fetchDealerProfile(fbUser.uid).catch(() => null);
+          if (!fsDealer && (verifiedEmail || fbUser.email)) {
+            const invite = await fetchDealerInviteByEmail(
+              verifiedEmail || fbUser.email || ''
+            ).catch(() => null);
+            if (invite) {
+              fsDealer = await claimDealerFromInvite(
+                fbUser.uid,
+                verifiedEmail || fbUser.email || '',
+                contactName.trim() || fbUser.displayName || invite.companyName,
+                invite
+              ).catch(() => null);
+            }
+          }
+          finalDealer = reconcileServerAndFirestoreDealer(fsDealer, data.dealer) || data.dealer;
+        }
+        if (finalDealer.accountStatus === 'suspended') {
+          savePendingStatusToken(null);
+          setAuthError('This customer account has been suspended by Admin.');
+          if (fbUser) await signOut(auth).catch(() => {});
+          return;
+        }
         savePendingStatusToken(null);
         onDealerLogin(
           data.token,
-          data.dealer,
-          data.dealer.phone,
-          data.dealer.email,
+          finalDealer,
+          finalDealer.phone,
+          finalDealer.email,
           data.sessionEnvelope
         );
       } else {
+        if (fbUser) {
+          await submitNewDealerSignup({
+            uid: fbUser.uid,
+            email: verifiedEmail || fbUser.email || '',
+            contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
+            dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
+            companyName: firmName.trim(),
+            phone: phoneInput.trim(),
+          }).catch((err) => {
+            console.warn('Firestore signup mirror warning:', err);
+          });
+        }
         const pendingObj: DealerAccount = data.dealer || {
           uid: fbUser?.uid || `dealer-${data.dealerCode || dealerCode.trim().toUpperCase()}`,
           dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
@@ -1061,42 +1073,30 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         }
       }
 
-      if (serverRes?.status === 'approved' && serverRes?.dealer) {
-        savePendingStatusToken(null);
-        onDealerLogin(
-          serverRes.token || idToken,
-          serverRes.dealer,
-          serverRes.dealer.phone,
-          serverRes.dealer.email || email,
-          serverRes.sessionEnvelope
-        );
-        return;
-      }
-
-      if (existingDealer) {
-        if (existingDealer.accountStatus === 'approved') {
-          savePendingStatusToken(null);
-          onDealerLogin(idToken, existingDealer, existingDealer.phone, existingDealer.email);
-          return;
-        } else if (existingDealer.accountStatus === 'suspended') {
+      const reconciledDealer = reconcileServerAndFirestoreDealer(
+        existingDealer,
+        serverRes?.dealer || null
+      );
+      if (reconciledDealer) {
+        if (reconciledDealer.accountStatus === 'suspended') {
           savePendingStatusToken(null);
           setAuthError('This customer account has been suspended by Admin.');
           await signOut(auth).catch(() => {});
           return;
-        } else {
-          setPendingDealer(existingDealer);
-          if (serverRes?.pendingStatusToken) {
-            setPendingStatusToken(serverRes.pendingStatusToken);
-            savePendingStatusToken(serverRes.pendingStatusToken);
-          }
-          setStep('pending');
+        }
+        if (reconciledDealer.accountStatus === 'approved') {
+          savePendingStatusToken(null);
+          onDealerLogin(
+            serverRes?.status === 'approved' && serverRes?.token ? serverRes.token : idToken,
+            reconciledDealer,
+            reconciledDealer.phone,
+            reconciledDealer.email || email,
+            serverRes?.sessionEnvelope
+          );
           return;
         }
-      }
-
-      if (serverRes?.status === 'review' && serverRes?.dealer) {
-        setPendingDealer(serverRes.dealer);
-        if (serverRes.pendingStatusToken) {
+        setPendingDealer(reconciledDealer);
+        if (serverRes?.pendingStatusToken) {
           setPendingStatusToken(serverRes.pendingStatusToken);
           savePendingStatusToken(serverRes.pendingStatusToken);
         }

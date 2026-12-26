@@ -166,6 +166,18 @@ async function readDealerFromFirestoreRest(
           : [],
       tradeLicenseId: cleanStr(parsed.tradeLicenseId, 60),
       shippingAddress: cleanStr(parsed.shippingAddress, 300),
+      savedAddresses: Array.isArray(parsed.savedAddresses)
+        ? (parsed.savedAddresses as Array<Record<string, unknown>>)
+            .filter((entry) => entry && typeof entry === 'object' && typeof entry.address === 'string')
+            .slice(0, 15)
+            .map((entry) => ({
+              id: cleanStr(entry.id, 60) || `ADDR-${crypto.randomBytes(4).toString('hex')}`,
+              label: cleanStr(entry.label, 60) || 'Site Address',
+              address: cleanStr(entry.address, 300),
+              addedAt: cleanStr(entry.addedAt, 60) || nowIso,
+            }))
+            .filter((entry) => entry.address.length >= 3)
+        : [],
       accountStatus:
         parsed.accountStatus === 'approved' || parsed.accountStatus === 'suspended'
           ? parsed.accountStatus
@@ -1555,8 +1567,12 @@ interface DealerEnvelopePayload {
     authorizedEmails: DealerEmailMember[];
     tradeLicenseId: string;
     shippingAddress: string;
+    savedAddresses?: Array<{ id: string; label: string; address: string; addedAt: string }>;
+    paymentTerms?: StoredDealer['paymentTerms'];
     tier: StoredDealer['tier'];
     discountPercent: number;
+    gstSlab?: StoredDealer['gstSlab'];
+    defaultCourierCharge?: number;
     approvedAt?: string;
     approvedBy?: string;
     createdAt: string;
@@ -1598,28 +1614,50 @@ function verifySessionToken(token: string): SessionPayload | null {
 
 function signDealerEnvelope(dealer: StoredDealer): string {
   const sanitized = sanitizeDealer(dealer);
-  const payload: DealerEnvelopePayload = {
+  const baseDealer: DealerEnvelopePayload['dealer'] = {
+    uid: sanitized.uid,
+    dealerCode: sanitized.dealerCode,
+    companyName: sanitized.companyName,
+    contactName: sanitized.contactName,
+    email: sanitized.email,
+    phone: sanitized.phone,
+    authorizedPhones: sanitized.authorizedPhones,
+    authorizedEmails: sanitized.authorizedEmails,
+    tradeLicenseId: sanitized.tradeLicenseId,
+    shippingAddress: sanitized.shippingAddress,
+    savedAddresses: Array.isArray(sanitized.savedAddresses) ? sanitized.savedAddresses.slice(0, 10) : [],
+    paymentTerms: sanitized.paymentTerms === 'Net-60' ? 'Net-60' : 'Prepaid',
+    tier: sanitized.tier,
+    discountPercent: sanitized.discountPercent,
+    gstSlab:
+      sanitized.gstSlab === '5' || sanitized.gstSlab === '9' || sanitized.gstSlab === '18'
+        ? sanitized.gstSlab
+        : 'auto',
+    ...(typeof sanitized.defaultCourierCharge === 'number' &&
+    Number.isFinite(sanitized.defaultCourierCharge)
+      ? { defaultCourierCharge: Math.max(0, Math.min(100000, sanitized.defaultCourierCharge)) }
+      : {}),
+    approvedAt: sanitized.approvedAt,
+    approvedBy: sanitized.approvedBy,
+    createdAt: sanitized.createdAt,
+  };
+  let payload: DealerEnvelopePayload = {
     purpose: 'dealer_envelope',
-    dealer: {
-      uid: sanitized.uid,
-      dealerCode: sanitized.dealerCode,
-      companyName: sanitized.companyName,
-      contactName: sanitized.contactName,
-      email: sanitized.email,
-      phone: sanitized.phone,
-      authorizedPhones: sanitized.authorizedPhones,
-      authorizedEmails: sanitized.authorizedEmails,
-      tradeLicenseId: sanitized.tradeLicenseId,
-      shippingAddress: sanitized.shippingAddress,
-      tier: sanitized.tier,
-      discountPercent: sanitized.discountPercent,
-      approvedAt: sanitized.approvedAt,
-      approvedBy: sanitized.approvedBy,
-      createdAt: sanitized.createdAt,
-    },
+    dealer: baseDealer,
     iat: Date.now(),
   };
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  let body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  // Keep header-safe envelope size well below Cloud Run / proxy HTTP header limits
+  if (body.length > 7500 && baseDealer.savedAddresses && baseDealer.savedAddresses.length > 0) {
+    payload = {
+      ...payload,
+      dealer: {
+        ...baseDealer,
+        savedAddresses: baseDealer.savedAddresses.slice(0, 3),
+      },
+    };
+    body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  }
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
@@ -1678,10 +1716,11 @@ function tryRehydrateDealerFromRequest(
     authorizedEmails: Array.isArray(snap.authorizedEmails) ? snap.authorizedEmails : [],
     tradeLicenseId: snap.tradeLicenseId || '',
     shippingAddress: snap.shippingAddress || '',
+    savedAddresses: Array.isArray(snap.savedAddresses) ? snap.savedAddresses.slice(0, 15) : [],
     accountStatus: 'approved',
     approvedAt: snap.approvedAt || now,
     approvedBy: snap.approvedBy || BOOTSTRAPPED_ADMIN_EMAIL,
-    paymentTerms: 'Prepaid',
+    paymentTerms: snap.paymentTerms === 'Net-60' ? 'Net-60' : 'Prepaid',
     creditLimit: 0,
     committedBalance: 0,
     tier: snap.tier || 'Trade Standard',
@@ -1689,6 +1728,13 @@ function tryRehydrateDealerFromRequest(
       typeof snap.discountPercent === 'number'
         ? snap.discountPercent
         : getDefaultDiscountForDealerCode(snap.dealerCode),
+    gstSlab:
+      snap.gstSlab === '5' || snap.gstSlab === '9' || snap.gstSlab === '18'
+        ? snap.gstSlab
+        : 'auto',
+    ...(typeof snap.defaultCourierCharge === 'number' && Number.isFinite(snap.defaultCourierCharge)
+      ? { defaultCourierCharge: Math.max(0, Math.min(100000, snap.defaultCourierCharge)) }
+      : {}),
     createdAt: snap.createdAt || now,
     updatedAt: now,
   };
@@ -3702,49 +3748,66 @@ async function startServer() {
         store.dealers.find((d) => d.uid === decoded.uid) ||
         findDealerByEmail(store, email);
 
-      // Hydrate permanently saved Firestore profile into Express if container restarted
-      if (!dealer) {
-        const fsDealer = await readDealerFromFirestoreRest(decoded.uid, idToken);
-        if (fsDealer) {
-          const existingByCode = store.dealers.find(
+      // Always reconcile against permanent Cloud Firestore profile so stale Express cache never overrides Admin edits
+      const fsDealer = await readDealerFromFirestoreRest(decoded.uid, idToken);
+      if (fsDealer) {
+        const target =
+          dealer ||
+          store.dealers.find(
             (d) => d.dealerCode.toUpperCase() === fsDealer.dealerCode.toUpperCase()
           );
-          if (existingByCode) {
-            existingByCode.uid = fsDealer.uid;
-            existingByCode.companyName = fsDealer.companyName || existingByCode.companyName;
-            existingByCode.contactName = fsDealer.contactName || existingByCode.contactName;
-            existingByCode.email = fsDealer.email || existingByCode.email;
-            existingByCode.phone = fsDealer.phone || existingByCode.phone;
-            existingByCode.accountStatus = fsDealer.accountStatus;
-            existingByCode.discountPercent = fsDealer.discountPercent;
-            existingByCode.gstSlab = fsDealer.gstSlab;
-            const fsPhones = fsDealer.authorizedPhones || [];
-            if (fsPhones.length > 0) {
-              const seen = new Set(existingByCode.authorizedPhones?.map((p) => p.phone) || []);
-              existingByCode.authorizedPhones = [
-                ...(existingByCode.authorizedPhones || []),
-                ...fsPhones.filter((p) => p?.phone && !seen.has(p.phone)),
-              ];
-            }
-            const fsEmails = fsDealer.authorizedEmails || [];
-            if (fsEmails.length > 0) {
-              const seen = new Set(
-                existingByCode.authorizedEmails?.map((e) => normalizeEmail(e.email)) || []
-              );
-              existingByCode.authorizedEmails = [
-                ...(existingByCode.authorizedEmails || []),
-                ...fsEmails.filter(
-                  (e) => e?.email && !seen.has(normalizeEmail(e.email))
-                ),
-              ];
-            }
-            dealer = existingByCode;
-          } else {
-            store.dealers.unshift(fsDealer);
-            dealer = fsDealer;
+        if (target) {
+          const fsMs = Date.parse(fsDealer.updatedAt || fsDealer.createdAt || '') || 0;
+          const localMs = Date.parse(target.updatedAt || target.createdAt || '') || 0;
+          if (target.uid !== fsDealer.uid && (target.uid.startsWith('dealer-') || fsMs >= localMs)) {
+            target.uid = fsDealer.uid;
           }
-          saveStore(store);
+          const fsPhones = fsDealer.authorizedPhones || [];
+          if (fsPhones.length > 0) {
+            const seen = new Set(target.authorizedPhones?.map((p) => p.phone) || []);
+            target.authorizedPhones = [
+              ...(target.authorizedPhones || []),
+              ...fsPhones.filter((p) => p?.phone && !seen.has(p.phone)),
+            ];
+          }
+          const fsEmails = fsDealer.authorizedEmails || [];
+          if (fsEmails.length > 0) {
+            const seen = new Set(
+              target.authorizedEmails?.map((e) => normalizeEmail(e.email)) || []
+            );
+            target.authorizedEmails = [
+              ...(target.authorizedEmails || []),
+              ...fsEmails.filter((e) => e?.email && !seen.has(normalizeEmail(e.email))),
+            ];
+          }
+          if (fsMs >= localMs) {
+            target.companyName = fsDealer.companyName || target.companyName;
+            target.contactName = fsDealer.contactName || target.contactName;
+            target.email = fsDealer.email || target.email;
+            target.phone = fsDealer.phone || target.phone;
+            target.tradeLicenseId = fsDealer.tradeLicenseId || target.tradeLicenseId;
+            target.shippingAddress = fsDealer.shippingAddress || target.shippingAddress;
+            if (fsDealer.savedAddresses && fsDealer.savedAddresses.length > 0) {
+              target.savedAddresses = fsDealer.savedAddresses;
+            }
+            target.accountStatus = fsDealer.accountStatus;
+            target.paymentTerms = fsDealer.paymentTerms;
+            target.tier = fsDealer.tier;
+            target.discountPercent = fsDealer.discountPercent;
+            target.gstSlab = fsDealer.gstSlab;
+            if (typeof fsDealer.defaultCourierCharge === 'number') {
+              target.defaultCourierCharge = fsDealer.defaultCourierCharge;
+            } else {
+              delete target.defaultCourierCharge;
+            }
+            target.updatedAt = fsDealer.updatedAt;
+          }
+          dealer = target;
+        } else {
+          store.dealers.unshift(fsDealer);
+          dealer = fsDealer;
         }
+        saveStore(store);
       }
 
       if (!dealer) {
@@ -4540,7 +4603,7 @@ async function startServer() {
     if (!apiKey) {
       res.status(503).json({
         error:
-          'Auto-read AI is unavailable until GEMINI_API_KEY is configured in Settings > Secrets. You can still send this photo directly to Admin.',
+          'Auto-read AI is unavailable until GEMINI_API_KEY is configured in Settings > Secrets. Please fill the Quick Order rows or upload an Excel file instead.',
       });
       return;
     }
@@ -4555,24 +4618,29 @@ async function startServer() {
       });
 
       const promptText = [
-        'You are reading a handwritten or notebook window blinds order sheet for SSG Window Blinds.',
-        'Extract EVERY window/blind line item visible in the image as clean JSON.',
+        'You are reading a customer window blinds order sheet image for SSG Window Blinds.',
+        'The image may be EITHER:',
+        '  A) A printed or hand-filled 11-column SSG Excel Order Sheet (columns: Shade Code, Width, Height, Unit (in/cm), Qty, Parts (1-4), Pelmet (Yes/No), Drive (Manual/Motorized), Side (Left/Right), Remote (none/single/dual/multi), Location / Room).',
+        '  B) A handwritten notebook page or paper measurement list.',
+        'Extract EVERY actual customer blind row in top-to-bottom order as clean JSON so it can auto-fill the Quick Order Excel table.',
         'Rules:',
-        '- shadeCode: Shade code or fabric name (e.g. "101", "SSG-101", "8001", "Blackout", "Zebra", "Wooden", "Roman"). Leave "" if not written.',
+        '- IMPORTANT FOR PRINTED EXCEL SHEETS: Skip instruction banners, column header rows, and pre-printed sample "(Example)" rows such as "Living Room (Example)" or "Master Bedroom (Example)" UNLESS the customer clearly wrote over them with new order items.',
+        '- shadeCode: Shade code or fabric name (e.g. "101", "SSG-101", "8001", "Z-104", "Blackout", "Zebra", "Wooden", "Roman"). Leave "" if blank/unreadable.',
         '- width: Numeric width (first dimension in W x H). 0 if unreadable.',
         '- height: Numeric height (second dimension in W x H). 0 if height is 0 or not given.',
-        '- unit: "cm" if clearly marked cm/mm, otherwise "in" (inches is standard).',
+        '- unit: "cm" if clearly marked cm/mm/cms, otherwise "in" (inches is standard).',
         '- quantity: Integer count of windows/pieces (e.g. "2 pcs", "x3", default 1).',
-        '- parts: Split parts 1-4 if written (e.g. "2 part", default 1).',
-        '- pelmet: false if "no pelmet", "w/o pelmet", or "without pelmet" is written; otherwise true.',
-        '- drive: "Motorized" if motor/motorized/remote is written; otherwise "Manual".',
-        '- side: "Left" if L/Left chain side is written; otherwise "Right".',
-        '- room: Room or window label if written (e.g. "Living", "Bedroom", "Kitchen", "Office").',
-        '- rawNote: Short text of how the line appeared on paper if helpful.',
-        '- summaryNote: One concise line summarizing what was read or any unclear lines.',
+        '- parts: Integer split parts 1, 2, 3, or 4 if written (e.g. "2 part", "3P", default 1).',
+        '- pelmet: false if "No", "N", "no pelmet", "w/o pelmet", or "without pelmet" is written; otherwise true.',
+        '- drive: "Motorized" if motor/motorized/remote/auto is written; otherwise "Manual".',
+        '- side: "Left" if L or Left chain side is written; otherwise "Right".',
+        '- remote: Only applicable when drive is "Motorized". One of "none", "single", "dual", or "multi" (match remote channel column or notes like "single ch", "dual", "multi ch", "1ch", "2ch", "5ch", "15ch"; default "single" for Motorized and "none" for Manual).',
+        '- room: Location or room label if written (e.g. "Living Room", "Bedroom", "Kitchen", "Office"). Strip "(Example)" if present.',
+        '- rawNote: Short summary of unclear text if helpful.',
+        '- summaryNote: One concise sentence summarizing what was detected (and note any unclear rows).',
       ].join('\n');
 
-      const candidateModels = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+      const candidateModels = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
       let interaction: { output_text?: string } | null = null;
       let lastAiErr: Error | null = null;
 
@@ -4612,6 +4680,7 @@ async function startServer() {
                         pelmet: { type: 'boolean' },
                         drive: { type: 'string', enum: ['Manual', 'Motorized'] },
                         side: { type: 'string', enum: ['Left', 'Right'] },
+                        remote: { type: 'string', enum: ['none', 'single', 'dual', 'multi'] },
                         room: { type: 'string' },
                         rawNote: { type: 'string' },
                       },
@@ -4647,6 +4716,7 @@ async function startServer() {
           pelmet?: boolean;
           drive?: string;
           side?: string;
+          remote?: string;
           room?: string;
           rawNote?: string;
         }>;
@@ -4659,6 +4729,19 @@ async function startServer() {
           const h = Number(r.height);
           const q = Math.round(Number(r.quantity));
           const p = Math.round(Number(r.parts));
+          const driveVal = r.drive === 'Motorized' ? ('Motorized' as const) : ('Manual' as const);
+          const rawRemote = cleanStr(r.remote, 20).toLowerCase();
+          let remoteVal: 'none' | 'single' | 'dual' | 'multi' =
+            driveVal === 'Motorized' ? 'single' : 'none';
+          if (driveVal === 'Motorized') {
+            if (rawRemote.includes('multi')) remoteVal = 'multi';
+            else if (rawRemote.includes('dual')) remoteVal = 'dual';
+            else if (rawRemote.includes('none')) remoteVal = 'none';
+            else remoteVal = 'single';
+          }
+          const cleanRoom = cleanStr(r.room || r.rawNote, 80)
+            .replace(/\s*\(example\)\s*$/i, '')
+            .trim();
           return {
             shadeCode: cleanStr(r.shadeCode, 60),
             width: Number.isFinite(w) && w > 0 ? Number(w.toFixed(1)) : 0,
@@ -4667,9 +4750,10 @@ async function startServer() {
             quantity: Number.isFinite(q) && q >= 1 ? Math.min(5000, q) : 1,
             parts: p >= 1 && p <= 4 ? (p as 1 | 2 | 3 | 4) : (1 as const),
             pelmet: r.pelmet !== false,
-            drive: r.drive === 'Motorized' ? ('Motorized' as const) : ('Manual' as const),
+            drive: driveVal,
             side: r.side === 'Left' ? ('Left' as const) : ('Right' as const),
-            room: cleanStr(r.room || r.rawNote, 80),
+            remote: remoteVal,
+            room: cleanRoom,
           };
         })
         .filter((r) => r.shadeCode || r.width > 0 || r.height > 0 || r.room);
@@ -4679,9 +4763,9 @@ async function startServer() {
         summaryNote: cleanStr(parsed.summaryNote, 240),
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to read handwritten photo.';
+      const msg = err instanceof Error ? err.message : 'Unable to read uploaded order sheet photo.';
       res.status(502).json({
-        error: `Could not read handwritten photo automatically (${msg}). You can still send this photo directly to Admin.`,
+        error: `Could not detect order rows automatically (${msg}). Please retry with a clearer photo or enter rows in the sheet below.`,
       });
     }
   });
@@ -5597,6 +5681,10 @@ async function startServer() {
       if (existing) {
         const fsUpdated = Date.parse(String(snap.updatedAt || '')) || 0;
         const localUpdated = Date.parse(String(existing.updatedAt || '')) || 0;
+        if (uid && !uid.startsWith('dealer-') && existing.uid.startsWith('dealer-')) {
+          existing.uid = uid;
+          changed = true;
+        }
         const seenPhones = new Set((existing.authorizedPhones || []).map((p) => p.phone));
         for (const p of incomingPhones) {
           if (!seenPhones.has(p.phone)) {
@@ -5626,12 +5714,25 @@ async function startServer() {
           existing.contactName = cleanStr(snap.contactName, 100) || existing.contactName;
           existing.tradeLicenseId = cleanStr(snap.tradeLicenseId, 60) || existing.tradeLicenseId;
           existing.shippingAddress = cleanStr(snap.shippingAddress, 300) || existing.shippingAddress;
+          if (Array.isArray(snap.savedAddresses) && snap.savedAddresses.length > 0) {
+            existing.savedAddresses = snap.savedAddresses.slice(0, 15);
+          }
           if (
             snap.accountStatus === 'approved' ||
             snap.accountStatus === 'review' ||
             snap.accountStatus === 'suspended'
           ) {
             existing.accountStatus = snap.accountStatus;
+          }
+          if (snap.paymentTerms === 'Net-60' || snap.paymentTerms === 'Prepaid') {
+            existing.paymentTerms = snap.paymentTerms;
+          }
+          if (
+            snap.tier === 'Trade Preferred' ||
+            snap.tier === 'Commercial Partner' ||
+            snap.tier === 'Trade Standard'
+          ) {
+            existing.tier = snap.tier;
           }
           if (typeof snap.discountPercent === 'number' && Number.isFinite(snap.discountPercent)) {
             existing.discountPercent = Math.max(0, Math.min(90, snap.discountPercent));
@@ -5641,6 +5742,8 @@ async function startServer() {
           }
           if (typeof snap.defaultCourierCharge === 'number' && Number.isFinite(snap.defaultCourierCharge)) {
             existing.defaultCourierCharge = Math.max(0, Math.min(100000, snap.defaultCourierCharge));
+          } else if (snap.defaultCourierCharge === undefined) {
+            delete existing.defaultCourierCharge;
           }
           existing.updatedAt = cleanStr(snap.updatedAt, 60) || nowIso;
           changed = true;
@@ -5660,6 +5763,9 @@ async function startServer() {
           authorizedEmails: incomingEmails,
           tradeLicenseId: cleanStr(snap.tradeLicenseId, 60),
           shippingAddress: cleanStr(snap.shippingAddress, 300),
+          ...(Array.isArray(snap.savedAddresses) && snap.savedAddresses.length > 0
+            ? { savedAddresses: snap.savedAddresses.slice(0, 15) }
+            : {}),
           accountStatus:
             snap.accountStatus === 'approved' || snap.accountStatus === 'suspended'
               ? snap.accountStatus
@@ -6282,7 +6388,69 @@ async function startServer() {
     return candidate;
   };
 
-  const buildAndroidAppPayload = (store: StoreData) => {
+  let githubReleaseCache: {
+    repoKey: string;
+    fetchedAt: number;
+    versionCode: number;
+    versionLabel: string;
+    directApkUrl: string;
+    releaseSizeBytes: number;
+  } | null = null;
+
+  const parseVersionCode = (text?: string | null): number => {
+    if (!text) return 0;
+    const buildMatch = /build\s*#(\d+)/i.exec(text);
+    if (buildMatch?.[1]) return Number(buildMatch[1]) || 0;
+    const minorMatch = /\bv?\d+\.(\d+)\b/i.exec(text);
+    if (minorMatch?.[1]) return Number(minorMatch[1]) || 0;
+    return 0;
+  };
+
+  const fetchLatestGithubReleaseMeta = async (apkUrl: string) => {
+    const ghMatch = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\//i.exec(apkUrl);
+    if (!ghMatch?.[1] || !ghMatch?.[2]) return null;
+    const repoKey = `${ghMatch[1]}/${ghMatch[2]}`;
+    const now = Date.now();
+    if (githubReleaseCache && githubReleaseCache.repoKey === repoKey && now - githubReleaseCache.fetchedAt < 60_000) {
+      return githubReleaseCache;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const resp = await fetch(`https://api.github.com/repos/${repoKey}/releases/latest`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'SSG-Window-Blinds-Server/1.0',
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!resp.ok) return githubReleaseCache?.repoKey === repoKey ? githubReleaseCache : null;
+      const json = (await resp.json()) as {
+        body?: string;
+        assets?: Array<{ name?: string; size?: number; browser_download_url?: string }>;
+      };
+      const body = json.body || '';
+      const versionCode = parseVersionCode(body);
+      const labelMatch = /\b(v\d+\.\d+)\b/i.exec(body);
+      const apkAsset = json.assets?.find((a) => /\.apk$/i.test(a.name || '')) || json.assets?.[0];
+      if (!versionCode) return null;
+      githubReleaseCache = {
+        repoKey,
+        fetchedAt: now,
+        versionCode,
+        versionLabel: labelMatch?.[1] || `v1.${versionCode}`,
+        directApkUrl: apkAsset?.browser_download_url || apkUrl,
+        releaseSizeBytes: Number(apkAsset?.size || 0),
+      };
+      return githubReleaseCache;
+    } catch {
+      clearTimeout(timer);
+      return githubReleaseCache?.repoKey === repoKey ? githubReleaseCache : null;
+    }
+  };
+
+  const buildAndroidAppPayload = (store: StoreData, ghMeta?: typeof githubReleaseCache) => {
     let hasUploadedApk = false;
     let uploadedFileSizeBytes = 0;
     try {
@@ -6304,21 +6472,38 @@ async function startServer() {
       normalizedExternal ||
       (hasUploadedApk ? '/api/public/android-app/download' : DEFAULT_SERVER_ANDROID_APK_URL);
 
+    const savedLabel = cleanStr(saved?.versionLabel, 40);
+    const savedCode = parseVersionCode(savedLabel);
+    const useGithubMeta = Boolean(ghMeta && (!savedCode || ghMeta.versionCode >= savedCode));
+    const versionCode = useGithubMeta ? ghMeta!.versionCode : savedCode || 6;
+    const versionLabel = useGithubMeta
+      ? ghMeta!.versionLabel
+      : savedLabel || `v1.${versionCode}`;
+    const directApkUrl =
+      (useGithubMeta ? ghMeta?.directApkUrl : '') ||
+      (/^https:\/\//i.test(resolvedSourceUrl) ? resolvedSourceUrl : '');
+
     return {
       apkUrl: rawApkUrl || resolvedSourceUrl,
       downloadUrl: resolvedSourceUrl ? '/api/public/android-app/download' : '',
-      versionLabel: cleanStr(saved?.versionLabel, 40) || 'v1.5',
+      directApkUrl,
+      versionCode,
+      versionLabel,
       notes: cleanStr(saved?.notes, 240),
       hasUploadedApk,
       uploadedFileSizeBytes,
+      releaseSizeBytes: ghMeta?.releaseSizeBytes || 0,
       updatedAt: cleanStr(saved?.updatedAt, 60),
     };
   };
 
-  app.get('/api/public/android-app', (_req: Request, res: Response) => {
+  app.get('/api/public/android-app', async (_req: Request, res: Response) => {
     const store = loadStore();
+    const rawExternal = normalizeServerApkUrl(cleanStr(store.androidApp?.apkUrl, 1500));
+    const targetForGh = rawExternal || DEFAULT_SERVER_ANDROID_APK_URL;
+    const ghMeta = await fetchLatestGithubReleaseMeta(targetForGh).catch(() => null);
     res.setHeader('Cache-Control', 'no-cache');
-    res.json(buildAndroidAppPayload(store));
+    res.json(buildAndroidAppPayload(store, ghMeta));
   });
 
   app.get('/api/public/android-app/download', async (_req: Request, res: Response) => {

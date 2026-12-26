@@ -93,9 +93,12 @@ export const ACCOUNT_RESET_EPOCH_MS = Date.parse('2026-12-16T10:15:00.000Z');
 const FIRESTORE_PURGE_STORAGE_KEY = 'ssg_firestore_purge_v20261216_2';
 
 function isPreResetTimestamp(val: unknown): boolean {
-  const iso = tsToIso(val, '1970-01-01T00:00:00.000Z');
+  if (val === null || val === undefined) return false;
+  const iso = tsToIso(val, '');
+  if (!iso) return false;
   const ms = Date.parse(iso);
-  return !Number.isFinite(ms) || ms < ACCOUNT_RESET_EPOCH_MS;
+  if (!Number.isFinite(ms) || ms <= Date.parse('2020-01-01T00:00:00.000Z')) return false;
+  return ms < ACCOUNT_RESET_EPOCH_MS;
 }
 
 function tsToIso(value: unknown, fallback?: string): string {
@@ -567,6 +570,19 @@ function buildFirestoreDealerCreatePayload(
         .slice(0, 25)
     : [];
 
+  const savedAddresses = Array.isArray(dealer.savedAddresses)
+    ? dealer.savedAddresses
+        .filter((entry) => entry && typeof entry === 'object' && typeof entry.address === 'string')
+        .slice(0, 15)
+        .map((entry) => ({
+          id: clampStr(entry.id, 60) || generateSafeId('ADDR'),
+          label: clampStr(entry.label, 60) || 'Site Address',
+          address: clampStr(entry.address, 300),
+          addedAt: clampStr(entry.addedAt, 60) || nowIso,
+        }))
+        .filter((entry) => entry.address.length >= 3)
+    : [];
+
   return {
     uid: safeUid,
     dealerCode: safeCode,
@@ -578,6 +594,7 @@ function buildFirestoreDealerCreatePayload(
     authorizedEmails: authEmails,
     tradeLicenseId: clampStr((dealer.tradeLicenseId || '').toUpperCase(), 60),
     shippingAddress: clampStr(dealer.shippingAddress || '', 300),
+    ...(savedAddresses.length > 0 ? { savedAddresses } : {}),
     accountStatus: safeStatus,
     paymentTerms: safePaymentTerms,
     creditLimit: clampNum(dealer.creditLimit, 0, 10000000, 0),
@@ -779,7 +796,6 @@ export async function fetchDealerProfile(uid: string): Promise<DealerAccount | n
     if (!snap.exists()) return null;
     const data = snap.data();
     if (isPreResetTimestamp(data.createdAt)) {
-      await deleteDoc(ref).catch(() => null);
       return null;
     }
     return mapDealerDoc(snap.id, data);
@@ -1204,6 +1220,33 @@ export function mergeDealersLists(
     const tb = Date.parse(b.createdAt || '') || 0;
     return tb - ta;
   });
+}
+
+export function reconcileServerAndFirestoreDealer(
+  fsDealer: DealerAccount | null,
+  srvDealer: DealerAccount | null
+): DealerAccount | null {
+  if (!fsDealer) return srvDealer;
+  if (!srvDealer) return fsDealer;
+  const fsMs = Date.parse(fsDealer.updatedAt || fsDealer.createdAt || '') || 0;
+  const srvMs = Date.parse(srvDealer.updatedAt || srvDealer.createdAt || '') || 0;
+  const primary = fsMs >= srvMs ? fsDealer : srvDealer;
+  const secondary = primary === fsDealer ? srvDealer : fsDealer;
+  return {
+    ...primary,
+    savedAddresses:
+      primary.savedAddresses && primary.savedAddresses.length > 0
+        ? primary.savedAddresses
+        : secondary.savedAddresses || [],
+    authorizedPhones:
+      primary.authorizedPhones && primary.authorizedPhones.length > 0
+        ? primary.authorizedPhones
+        : secondary.authorizedPhones || [],
+    authorizedEmails:
+      primary.authorizedEmails && primary.authorizedEmails.length > 0
+        ? primary.authorizedEmails
+        : secondary.authorizedEmails || [],
+  };
 }
 
 export async function adminUpdateDealer(
