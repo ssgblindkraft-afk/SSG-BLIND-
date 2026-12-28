@@ -13,6 +13,7 @@ import {
 } from '../components/ProformaInvoiceSheet';
 import type { DealerAccount, OrderItemRecord, OrderRecord, TransportSettings } from '../types';
 import { formatCurrency, formatWholeCurrency, type AppLanguage } from './formatters';
+import { hasNativeFilesPlugin, isNativeAndroid, printHtmlNatively, saveOrDownloadBlob } from './nativeFiles';
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -33,7 +34,22 @@ function formatDateDdMmYyyy(isoOrDate?: string): string {
   return `${dd}-${mm}-${yyyy}`;
 }
 
-export function triggerOrderPrint(onBlocked?: () => void) {
+export function triggerOrderPrint(
+  onBlocked?: () => void,
+  options?: { buildHtml?: () => Promise<string>; jobName?: string }
+) {
+  if (isNativeAndroid()) {
+    if (hasNativeFilesPlugin() && options?.buildHtml) {
+      void options
+        .buildHtml()
+        .then((html) => printHtmlNatively(html, options.jobName || 'SSG Proforma Invoice', 'a4'))
+        .catch(() => onBlocked?.());
+      return;
+    }
+    onBlocked?.();
+    return;
+  }
+
   let triggered = false;
   const onBeforePrint = () => {
     triggered = true;
@@ -86,7 +102,7 @@ async function getEmbeddedLogoSrc(): Promise<string> {
   return `${window.location.origin}${COMPANY_LOGO_URL}`;
 }
 
-export async function downloadPrintableOrderHtml(params: {
+export interface PrintableOrderParams {
   order: OrderRecord;
   items: OrderItemRecord[];
   companyName: string;
@@ -97,7 +113,9 @@ export async function downloadPrintableOrderHtml(params: {
   lang: AppLanguage;
   dispatchLabel?: string;
   notes?: string;
-}) {
+}
+
+export async function buildPrintableOrderHtml(params: PrintableOrderParams): Promise<string> {
   const {
     order,
     items,
@@ -420,13 +438,15 @@ export async function downloadPrintableOrderHtml(params: {
 </body>
 </html>`;
 
+  return html;
+}
+
+export async function downloadPrintableOrderHtml(params: PrintableOrderParams): Promise<void> {
+  const html = await buildPrintableOrderHtml(params);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `Proforma-${order.orderNumber}-PO-${order.poNumber || 'sheet'}.html`.replace(/[^a-zA-Z0-9._-]/g, '-');
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const filename = `Proforma-${params.order.orderNumber}-PO-${params.order.poNumber || 'sheet'}.html`.replace(
+    /[^a-zA-Z0-9._-]/g,
+    '-'
+  );
+  await saveOrDownloadBlob(blob, filename, 'text/html;charset=utf-8', true);
 }

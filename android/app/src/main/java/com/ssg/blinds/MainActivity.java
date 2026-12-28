@@ -34,6 +34,7 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(NativeFilesPlugin.class);
         super.onCreate(savedInstanceState);
 
         View contentView = findViewById(android.R.id.content);

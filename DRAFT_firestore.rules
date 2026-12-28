@@ -69,7 +69,7 @@ service cloud.firestore {
         'authorizedPhones', 'authorizedEmails', 'tradeLicenseId', 'shippingAddress',
         'accountStatus', 'paymentTerms', 'creditLimit', 'committedBalance', 'tier',
         'discountPercent', 'approvedAt', 'approvedBy', 'createdAt', 'updatedAt',
-        'gstSlab'
+        'gstSlab', 'allowedCatalogs'
       ])
       && isValidId(data.uid)
       && isValidStr(data.dealerCode, 2, 40)
@@ -92,6 +92,11 @@ service cloud.firestore {
       && data.tier in ['Trade Standard', 'Trade Preferred', 'Commercial Partner']
       && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
       && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
+      && (!('allowedCatalogs' in data) || (
+        data.allowedCatalogs is list &&
+        data.allowedCatalogs.size() <= 100 &&
+        (data.allowedCatalogs.size() == 0 || isValidId(data.allowedCatalogs[0]))
+      ))
       && isValidStr(data.approvedAt, 0, 60)
       && isValidStr(data.approvedBy, 0, 150)
       && data.createdAt is timestamp
@@ -109,7 +114,7 @@ service cloud.firestore {
         'dealerCode', 'companyName', 'contactName', 'email', 'phone',
         'tradeLicenseId', 'shippingAddress', 'accountStatus',
         'paymentTerms', 'tier', 'discountPercent', 'createdAt', 'updatedAt',
-        'gstSlab'
+        'gstSlab', 'allowedCatalogs'
       ])
       && isValidStr(data.dealerCode, 2, 40)
       && isValidStr(data.companyName, 2, 120)
@@ -123,6 +128,11 @@ service cloud.firestore {
       && data.tier in ['Trade Standard', 'Trade Preferred', 'Commercial Partner']
       && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
       && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
+      && (!('allowedCatalogs' in data) || (
+        data.allowedCatalogs is list &&
+        data.allowedCatalogs.size() <= 100 &&
+        (data.allowedCatalogs.size() == 0 || isValidId(data.allowedCatalogs[0]))
+      ))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }

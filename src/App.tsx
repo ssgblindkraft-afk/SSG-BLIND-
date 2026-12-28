@@ -75,6 +75,7 @@ import {
   loadDraftPoItems,
   saveDraftPoItems,
 } from './utils/draftStorage';
+import { formatAllowedCatalogsSummary, isCatalogAllowed } from './utils/catalogAccess';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
 import { DealerCatalog } from './components/DealerCatalog';
@@ -948,6 +949,8 @@ function PlatformApp() {
           if (
             cur.discountPercent === latest.discountPercent &&
             (cur.gstSlab || 'auto') === (latest.gstSlab || 'auto') &&
+            JSON.stringify(cur.allowedCatalogs ?? null) ===
+              JSON.stringify(latest.allowedCatalogs ?? null) &&
             cur.accountStatus === latest.accountStatus &&
             cur.tier === latest.tier &&
             cur.paymentTerms === latest.paymentTerms &&
@@ -987,6 +990,35 @@ function PlatformApp() {
       : getDefaultDiscountForDealerCode(session.dealer.dealerCode)
     : 0;
   const watchedGstSlab: GstSlab = session?.dealer?.gstSlab || 'auto';
+  const watchedAllowedCatalogs =
+    session?.role === 'admin' ? undefined : session?.dealer?.allowedCatalogs;
+
+  // Keep active product & custom modal inside customer's permitted catalogs
+  useEffect(() => {
+    if (session?.role === 'admin' || !Array.isArray(watchedAllowedCatalogs)) return;
+    if (!isCatalogAllowed(activeProduct.id, watchedAllowedCatalogs)) {
+      const firstAllowed = SHADE_CATALOG.find((p) =>
+        isCatalogAllowed(p.id, watchedAllowedCatalogs)
+      );
+      if (firstAllowed) {
+        setActiveProduct(firstAllowed);
+      } else if (dealerView === 'configurator') {
+        setDealerView('quick-order');
+      }
+    }
+    if (
+      configuringCustomProduct &&
+      !isCatalogAllowed(configuringCustomProduct.id, watchedAllowedCatalogs)
+    ) {
+      setConfiguringCustomProduct(null);
+    }
+  }, [
+    session?.role,
+    watchedAllowedCatalogs,
+    activeProduct.id,
+    configuringCustomProduct,
+    dealerView,
+  ]);
 
   // Hydrate saved Draft PO items per dealer across page reloads
   useEffect(() => {
@@ -1631,6 +1663,15 @@ function PlatformApp() {
                   <span className="font-mono font-semibold text-[#0F172A] bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
                     {getGstSlabLabel(activeDealer.gstSlab)}
                   </span>
+                  {Array.isArray(activeDealer.allowedCatalogs) && !isAdmin && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono font-semibold text-[#1D4ED8] bg-blue-50 border border-blue-200 px-2 py-0.5 rounded whitespace-nowrap">
+                        Catalogs:{' '}
+                        {formatAllowedCatalogsSummary(activeDealer.allowedCatalogs, customProducts)}
+                      </span>
+                    </>
+                  )}
                 </>
               )}
               {isAdmin && lastSyncLabel && (
@@ -1944,6 +1985,7 @@ function PlatformApp() {
                 shippingAddress={activeDealer.shippingAddress}
                 shadeImages={shadeImages}
                 customProducts={customProducts}
+                allowedCatalogs={isAdmin ? undefined : activeDealer.allowedCatalogs}
                 draftItemCount={draftItems.length}
                 onAddCustomLineItem={handleAddLineItem}
                 onOpenDraftPo={() => setDraftDrawerOpen(true)}
@@ -1955,6 +1997,7 @@ function PlatformApp() {
               <DealerCatalog
                 discountPercent={activeDiscountPercent}
                 customProducts={customProducts}
+                allowedCatalogs={isAdmin ? undefined : activeDealer.allowedCatalogs}
                 onSelectProduct={handleSelectProduct}
                 onSelectCustomProduct={(cp) => setConfiguringCustomProduct(cp)}
               />
@@ -1963,6 +2006,7 @@ function PlatformApp() {
             {dealerView === 'configurator' && (
               <BlindConfigurator
                 initialProduct={activeProduct}
+                allowedCatalogs={isAdmin ? undefined : activeDealer.allowedCatalogs}
                 discountPercent={activeDiscountPercent}
                 gstSlab={activeDealer.gstSlab}
                 transportSettings={transportSettings}

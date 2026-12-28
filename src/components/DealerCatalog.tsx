@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Layers, Search, Sliders, SlidersHorizontal } from 'lucide-react';
 import {
   COMPANY_LOGO_URL,
@@ -11,12 +11,14 @@ import { SPECIALTY_PRODUCT_IDS } from '../data/customProductTemplates';
 import { matchesShadeAliasSearch } from '../data/shadeAliases';
 import { useI18n } from '../i18n/I18nContext';
 import type { CustomProductDefinition, ShadeCategory, ShadeProduct } from '../types';
+import { isCatalogAllowed } from '../utils/catalogAccess';
 import { formatCurrency } from '../utils/formatters';
 import { useDebouncedValue } from '../utils/useDebouncedValue';
 
 interface DealerCatalogProps {
   discountPercent?: number;
   customProducts?: CustomProductDefinition[];
+  allowedCatalogs?: string[];
   onSelectProduct: (product: ShadeProduct) => void;
   onSelectCustomProduct?: (product: CustomProductDefinition) => void;
   isPreviewOnly?: boolean;
@@ -50,6 +52,7 @@ function RollerOpenBracketVisual({ caption }: { caption: string }) {
 export function DealerCatalog({
   discountPercent = 0,
   customProducts = [],
+  allowedCatalogs,
   onSelectProduct,
   onSelectCustomProduct,
   isPreviewOnly = false,
@@ -61,10 +64,39 @@ export function DealerCatalog({
   const debouncedSearch = useDebouncedValue(searchQuery, 150);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
+  const permittedStandardCatalogs = useMemo(
+    () => SHADE_CATALOG.filter((item) => isCatalogAllowed(item.id, allowedCatalogs)),
+    [allowedCatalogs]
+  );
+
+  const permittedCategories = useMemo(
+    () =>
+      SHADE_CATEGORIES.filter((cat) =>
+        permittedStandardCatalogs.some((item) => item.category === cat)
+      ),
+    [permittedStandardCatalogs]
+  );
+
+  const permittedCustomProducts = useMemo(
+    () => customProducts.filter((cp) => cp.active && isCatalogAllowed(cp.id, allowedCatalogs)),
+    [customProducts, allowedCatalogs]
+  );
+
+  useEffect(() => {
+    if (
+      selectedCategory !== 'All' &&
+      selectedCategory !== 'Custom' &&
+      !permittedCategories.includes(selectedCategory)
+    ) {
+      setSelectedCategory('All');
+    } else if (selectedCategory === 'Custom' && permittedCustomProducts.length === 0) {
+      setSelectedCategory('All');
+    }
+  }, [selectedCategory, permittedCategories, permittedCustomProducts.length]);
+
   const activeCustomProducts = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
-    return customProducts.filter((cp) => {
-      if (!cp.active) return false;
+    return permittedCustomProducts.filter((cp) => {
       if (selectedCategory !== 'All' && selectedCategory !== 'Custom') return false;
       if (!q) return true;
       return (
@@ -74,11 +106,11 @@ export function DealerCatalog({
         cp.description.toLowerCase().includes(q)
       );
     });
-  }, [customProducts, selectedCategory, debouncedSearch]);
+  }, [permittedCustomProducts, selectedCategory, debouncedSearch]);
 
   const filteredProducts = useMemo(() => {
     if (selectedCategory === 'Custom') return [];
-    return SHADE_CATALOG.filter((item) => {
+    return permittedStandardCatalogs.filter((item) => {
       const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
       const q = debouncedSearch.trim().toLowerCase();
       if (!q) return matchesCat;
@@ -101,7 +133,7 @@ export function DealerCatalog({
         );
       return matchesCat && matchesText;
     });
-  }, [selectedCategory, debouncedSearch, t]);
+  }, [permittedStandardCatalogs, selectedCategory, debouncedSearch, t]);
 
   const getCustomProductImage = (cp: CustomProductDefinition): string => {
     if (cp.id === SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER) {
@@ -162,49 +194,61 @@ export function DealerCatalog({
       </div>
 
       {/* Category Segmented Controls */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#ECEEF1] rounded-lg w-fit max-w-full">
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('All')}
-          className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-            selectedCategory === 'All'
-              ? 'bg-white text-[#11161D] shadow-sm'
-              : 'text-[#525C68] hover:text-[#11161D]'
-          }`}
-        >
-          {t.catAllBlinds}
-        </button>
-        {SHADE_CATEGORIES.map((category) => (
+      {(permittedCategories.length > 0 || permittedCustomProducts.length > 0) && (
+        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#ECEEF1] rounded-lg w-fit max-w-full">
           <button
-            key={category}
             type="button"
-            onClick={() => setSelectedCategory(category)}
+            onClick={() => setSelectedCategory('All')}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              selectedCategory === category
+              selectedCategory === 'All'
                 ? 'bg-white text-[#11161D] shadow-sm'
                 : 'text-[#525C68] hover:text-[#11161D]'
             }`}
           >
-            {t.categoryNames[category]}
+            {t.catAllBlinds}
           </button>
-        ))}
-        {customProducts.some((c) => c.active) && (
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('Custom')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              selectedCategory === 'Custom'
-                ? 'bg-white text-[#1D4ED8] shadow-sm'
-                : 'text-[#525C68] hover:text-[#11161D]'
-            }`}
-          >
-            Specialty &amp; Custom Lines ({customProducts.filter((c) => c.active).length})
-          </button>
-        )}
-      </div>
+          {permittedCategories.map((category) => (
+            <button
+              key={category}
+              type="button"
+              onClick={() => setSelectedCategory(category)}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                selectedCategory === category
+                  ? 'bg-white text-[#11161D] shadow-sm'
+                  : 'text-[#525C68] hover:text-[#11161D]'
+              }`}
+            >
+              {t.categoryNames[category]}
+            </button>
+          ))}
+          {permittedCustomProducts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('Custom')}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                selectedCategory === 'Custom'
+                  ? 'bg-white text-[#1D4ED8] shadow-sm'
+                  : 'text-[#525C68] hover:text-[#11161D]'
+              }`}
+            >
+              Specialty &amp; Custom Lines ({permittedCustomProducts.length})
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 3-Column Product Grid */}
-      {filteredProducts.length === 0 && activeCustomProducts.length === 0 ? (
+      {permittedStandardCatalogs.length === 0 && permittedCustomProducts.length === 0 ? (
+        <div className="bg-white border border-[#E2E5E9] rounded-xl p-12 text-center">
+          <SlidersHorizontal className="w-6 h-6 text-[#525C68] mx-auto mb-3" />
+          <p className="text-sm font-medium text-[#11161D] mb-1">
+            No catalogs are assigned to your account yet
+          </p>
+          <p className="text-xs text-[#525C68]">
+            Please contact SSG Admin to enable one or more blind catalogs for your dealer account.
+          </p>
+        </div>
+      ) : filteredProducts.length === 0 && activeCustomProducts.length === 0 ? (
         <div className="bg-white border border-[#E2E5E9] rounded-xl p-12 text-center">
           <SlidersHorizontal className="w-6 h-6 text-[#525C68] mx-auto mb-3" />
           <p className="text-sm font-medium text-[#11161D] mb-1">{t.catNoMatchTitle}</p>

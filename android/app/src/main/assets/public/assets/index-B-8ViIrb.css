@@ -1327,6 +1327,10 @@
     cursor: default;
   }
 
+  .cursor-not-allowed {
+    cursor: not-allowed;
+  }
+
   .cursor-pointer {
     cursor: pointer;
   }
@@ -3602,6 +3606,10 @@
     color: #b45309;
   }
 
+  .text-\[\#CBD5E1\] {
+    color: #cbd5e1;
+  }
+
   .text-\[\#D97706\] {
     color: #d97706;
   }
@@ -4620,6 +4628,10 @@
 
   .disabled\:opacity-40:disabled {
     opacity: .4;
+  }
+
+  .disabled\:opacity-45:disabled {
+    opacity: .45;
   }
 
   .disabled\:opacity-50:disabled {

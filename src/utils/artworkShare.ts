@@ -1,4 +1,5 @@
 import type { OrderItemRecord, OrderRecord } from '../types';
+import { saveOrDownloadDataUrl } from './nativeFiles';
 
 /**
  * Only allow http(s) URLs to prevent javascript: or data: link injection.
@@ -50,13 +51,12 @@ export function dataUrlToFile(dataUrl: string, fileName: string): File | null {
 export function downloadDataUrlFile(dataUrl: string, fileName: string): void {
   const safeName = (fileName || 'custom-artwork.jpg').replace(/[^a-zA-Z0-9._-]+/g, '-');
   const finalName = /\.(png|jpe?g|webp)$/i.test(safeName) ? safeName : `${safeName}.jpg`;
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = finalName;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  const mime = finalName.endsWith('.png')
+    ? 'image/png'
+    : finalName.endsWith('.webp')
+      ? 'image/webp'
+      : 'image/jpeg';
+  void saveOrDownloadDataUrl(dataUrl, finalName, mime, true);
 }
 
 /**

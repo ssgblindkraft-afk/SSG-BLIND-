@@ -111,6 +111,23 @@ function parseFirestoreField(val: Record<string, unknown> | undefined): unknown 
   return undefined;
 }
 
+function sanitizeServerAllowedCatalogs(raw: unknown): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const id = entry.trim();
+    if (!id || id.length > 80 || !/^[a-zA-Z0-9_-]+$/.test(id)) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    cleaned.push(id);
+    if (cleaned.length >= 100) break;
+  }
+  return cleaned;
+}
+
 async function readDealerFromFirestoreRest(
   uid: string,
   idToken: string
@@ -196,6 +213,9 @@ async function readDealerFromFirestoreRest(
           : 'auto',
       ...(typeof parsed.defaultCourierCharge === 'number' && Number.isFinite(parsed.defaultCourierCharge)
         ? { defaultCourierCharge: Math.max(0, Math.min(100000, Number(parsed.defaultCourierCharge))) }
+        : {}),
+      ...(sanitizeServerAllowedCatalogs(parsed.allowedCatalogs) !== undefined
+        ? { allowedCatalogs: sanitizeServerAllowedCatalogs(parsed.allowedCatalogs) }
         : {}),
       approvedAt: typeof parsed.approvedAt === 'string' ? parsed.approvedAt : undefined,
       approvedBy: typeof parsed.approvedBy === 'string' ? parsed.approvedBy : undefined,
@@ -355,6 +375,7 @@ interface StoredDealer {
   discountPercent?: number;
   gstSlab?: 'auto' | '5' | '9' | '18';
   defaultCourierCharge?: number;
+  allowedCatalogs?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -892,7 +913,15 @@ function sanitizeDealer(d: StoredDealer) {
   const authorizedPhones = Array.isArray(d.authorizedPhones) ? d.authorizedPhones : [];
   const authorizedEmails = Array.isArray(d.authorizedEmails) ? d.authorizedEmails : [];
   const savedAddresses = Array.isArray(d.savedAddresses) ? d.savedAddresses : [];
-  return { ...safe, discountPercent, authorizedPhones, authorizedEmails, savedAddresses };
+  const allowedCatalogs = sanitizeServerAllowedCatalogs(d.allowedCatalogs);
+  return {
+    ...safe,
+    discountPercent,
+    authorizedPhones,
+    authorizedEmails,
+    savedAddresses,
+    ...(allowedCatalogs !== undefined ? { allowedCatalogs } : {}),
+  };
 }
 
 function getAdminPhoneAllowlist(store: StoreData): Array<{
@@ -1069,10 +1098,6 @@ function escapeHtmlServer(val: unknown): string {
 }
 
 function getPublicBaseUrl(req?: Request): string {
-  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  if (envUrl && envUrl !== 'MY_APP_URL' && /^https?:\/\//i.test(envUrl)) {
-    return envUrl;
-  }
   if (req) {
     const protoHeader = (req.headers['x-forwarded-proto'] || '').toString().split(',')[0].trim();
     const proto = protoHeader || (req.secure ? 'https' : 'http');
@@ -1080,7 +1105,13 @@ function getPublicBaseUrl(req?: Request): string {
       .toString()
       .split(',')[0]
       .trim();
-    if (hostHeader) return `${proto}://${hostHeader}`;
+    if (hostHeader && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(hostHeader)) {
+      return `${proto}://${hostHeader}`;
+    }
+  }
+  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (envUrl && envUrl !== 'MY_APP_URL' && /^https?:\/\//i.test(envUrl)) {
+    return envUrl;
   }
   return `http://localhost:${PORT}`;
 }
@@ -1573,6 +1604,7 @@ interface DealerEnvelopePayload {
     discountPercent: number;
     gstSlab?: StoredDealer['gstSlab'];
     defaultCourierCharge?: number;
+    allowedCatalogs?: string[];
     approvedAt?: string;
     approvedBy?: string;
     createdAt: string;
@@ -1636,6 +1668,9 @@ function signDealerEnvelope(dealer: StoredDealer): string {
     ...(typeof sanitized.defaultCourierCharge === 'number' &&
     Number.isFinite(sanitized.defaultCourierCharge)
       ? { defaultCourierCharge: Math.max(0, Math.min(100000, sanitized.defaultCourierCharge)) }
+      : {}),
+    ...(sanitizeServerAllowedCatalogs(sanitized.allowedCatalogs) !== undefined
+      ? { allowedCatalogs: sanitizeServerAllowedCatalogs(sanitized.allowedCatalogs) }
       : {}),
     approvedAt: sanitized.approvedAt,
     approvedBy: sanitized.approvedBy,
@@ -1734,6 +1769,9 @@ function tryRehydrateDealerFromRequest(
         : 'auto',
     ...(typeof snap.defaultCourierCharge === 'number' && Number.isFinite(snap.defaultCourierCharge)
       ? { defaultCourierCharge: Math.max(0, Math.min(100000, snap.defaultCourierCharge)) }
+      : {}),
+    ...(sanitizeServerAllowedCatalogs(snap.allowedCatalogs) !== undefined
+      ? { allowedCatalogs: sanitizeServerAllowedCatalogs(snap.allowedCatalogs) }
       : {}),
     createdAt: snap.createdAt || now,
     updatedAt: now,
@@ -1941,12 +1979,15 @@ async function startServer() {
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const origin = (req.headers.origin || '').trim();
-    const isCapacitorOrigin =
+    const isAllowedOrigin =
       origin === 'https://localhost' ||
       origin === 'http://localhost' ||
       origin === 'capacitor://localhost' ||
-      /^https?:\/\/localhost(:\d+)?$/i.test(origin);
-    if (origin && isCapacitorOrigin) {
+      origin === 'https://orders.ssgblindkraft.com' ||
+      origin === 'https://ssgwindowblind.ai.studio' ||
+      /^https?:\/\/localhost(:\d+)?$/i.test(origin) ||
+      /^https:\/\/[a-z0-9-]+\.asia-east1\.run\.app$/i.test(origin);
+    if (origin && isAllowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -1964,6 +2005,11 @@ async function startServer() {
       return;
     }
     next();
+  });
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, service: 'ssg-window-blinds', timestamp: new Date().toISOString() });
   });
 
   // Security headers (iframe-safe: omits X-Frame-Options so embedded preview works)
@@ -3800,6 +3846,12 @@ async function startServer() {
             } else {
               delete target.defaultCourierCharge;
             }
+            const fsAllowed = sanitizeServerAllowedCatalogs(fsDealer.allowedCatalogs);
+            if (fsAllowed !== undefined) {
+              target.allowedCatalogs = fsAllowed;
+            } else {
+              delete target.allowedCatalogs;
+            }
             target.updatedAt = fsDealer.updatedAt;
           }
           dealer = target;
@@ -4302,7 +4354,30 @@ async function startServer() {
         ? discountPercent
         : dealer.discountPercent ?? 0;
       const rawBlindGst = Number(raw?.blindGstRate);
-      const rawProductId = String(raw?.productId || '');
+      const rawProductId = String(raw?.productId || '').trim();
+      if (Array.isArray(dealer.allowedCatalogs)) {
+        const shadeLower = shadeTypeStr.toLowerCase();
+        let effectiveCatalogId = rawProductId;
+        if (!effectiveCatalogId) {
+          if (shadeLower.includes('roller')) {
+            effectiveCatalogId = Boolean(raw?.withPelmet)
+              ? 'roller-ready-with-pelmet'
+              : 'roller-ready-without-pelmet';
+          } else if (shadeLower.includes('zebra')) {
+            effectiveCatalogId = 'zebra-blind';
+          } else if (shadeLower.includes('wooden')) {
+            effectiveCatalogId = 'wooden-blind';
+          } else if (shadeLower.includes('roman')) {
+            effectiveCatalogId = 'roman-blind';
+          }
+        }
+        if (effectiveCatalogId && !dealer.allowedCatalogs.includes(effectiveCatalogId)) {
+          res.status(403).json({
+            error: `Catalog "${cleanStr(raw?.productName || shadeTypeStr || effectiveCatalogId, 80)}" is not enabled for your account. Please contact SSG Admin.`,
+          });
+          return;
+        }
+      }
       const rawMaterialCode = cleanStr(raw?.materialCode, 40).toUpperCase();
       const rawProductNameLower = cleanStr(raw?.productName, 120).toLowerCase();
       const isCustomizedBlindServer =
@@ -5745,6 +5820,12 @@ async function startServer() {
           } else if (snap.defaultCourierCharge === undefined) {
             delete existing.defaultCourierCharge;
           }
+          const snapAllowed = sanitizeServerAllowedCatalogs(snap.allowedCatalogs);
+          if (snapAllowed !== undefined) {
+            existing.allowedCatalogs = snapAllowed;
+          } else if (snap.allowedCatalogs === undefined) {
+            delete existing.allowedCatalogs;
+          }
           existing.updatedAt = cleanStr(snap.updatedAt, 60) || nowIso;
           changed = true;
         }
@@ -5784,6 +5865,9 @@ async function startServer() {
               : 'auto',
           ...(typeof snap.defaultCourierCharge === 'number' && Number.isFinite(snap.defaultCourierCharge)
             ? { defaultCourierCharge: Math.max(0, Math.min(100000, snap.defaultCourierCharge)) }
+            : {}),
+          ...(sanitizeServerAllowedCatalogs(snap.allowedCatalogs) !== undefined
+            ? { allowedCatalogs: sanitizeServerAllowedCatalogs(snap.allowedCatalogs) }
             : {}),
           createdAt: cleanStr(snap.createdAt, 60) || nowIso,
           updatedAt: cleanStr(snap.updatedAt, 60) || nowIso,
@@ -5827,6 +5911,7 @@ async function startServer() {
       req.body?.gstSlab === '5' || req.body?.gstSlab === '9' || req.body?.gstSlab === '18'
         ? req.body.gstSlab
         : 'auto';
+    const initialAllowedCatalogs = sanitizeServerAllowedCatalogs(req.body?.allowedCatalogs);
 
     if (dealerCode.length < 3) {
       res.status(400).json({ error: 'Unique code (min 3 characters) is required.' });
@@ -5882,6 +5967,7 @@ async function startServer() {
       tier,
       discountPercent: parsedDiscount,
       gstSlab,
+      ...(initialAllowedCatalogs !== undefined ? { allowedCatalogs: initialAllowedCatalogs } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -5932,6 +6018,9 @@ async function startServer() {
           snap.gstSlab === '5' || snap.gstSlab === '9' || snap.gstSlab === '18'
             ? snap.gstSlab
             : 'auto',
+        ...(sanitizeServerAllowedCatalogs(snap.allowedCatalogs) !== undefined
+          ? { allowedCatalogs: sanitizeServerAllowedCatalogs(snap.allowedCatalogs) }
+          : {}),
         createdAt: snap.createdAt || nowIso,
         updatedAt: nowIso,
       };
@@ -6006,6 +6095,11 @@ async function startServer() {
         dealer.defaultCourierCharge = Number(cc.toFixed(2));
       }
     }
+    if (req.body?.allowedCatalogs === null) {
+      delete dealer.allowedCatalogs;
+    } else if (Array.isArray(req.body?.allowedCatalogs)) {
+      dealer.allowedCatalogs = sanitizeServerAllowedCatalogs(req.body.allowedCatalogs) || [];
+    }
     if (typeof req.body?.newPassword === 'string' && req.body.newPassword.length >= 4) {
       const { salt, hash } = hashPassword(req.body.newPassword.slice(0, 128));
       dealer.passwordSalt = salt;
@@ -6035,6 +6129,11 @@ async function startServer() {
         d.discountPercent = dealer.discountPercent;
         d.tier = dealer.tier;
         d.gstSlab = dealer.gstSlab;
+        if (dealer.allowedCatalogs !== undefined) {
+          d.allowedCatalogs = [...dealer.allowedCatalogs];
+        } else {
+          delete d.allowedCatalogs;
+        }
         d.approvedAt = dealer.approvedAt;
         d.approvedBy = dealer.approvedBy;
         d.updatedAt = now;

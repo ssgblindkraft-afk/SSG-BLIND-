@@ -612,7 +612,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-BIaAh9R2.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-3csiI4gF.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -21974,7 +21974,7 @@ _setExternalJSProvider({
 });
 registerAuth("Browser");
 // node_modules/@capgo/capacitor-social-login/dist/esm/index.js
-var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-DEXH62rk.js").then((m) => new m.SocialLoginWeb()), []) });
+var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-DWynxTzU.js").then((m) => new m.SocialLoginWeb()), []) });
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -53730,6 +53730,132 @@ function resolveSpecialtyProduct(productId, customProducts = []) {
 	};
 	return productId === SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER ? sanitizeCustomizedBlindDefinition(created) : created;
 }
+// src/utils/catalogAccess.ts
+var STANDARD_CATALOG_IDS = [
+	"roller-ready-with-pelmet",
+	"roller-ready-without-pelmet",
+	"zebra-blind",
+	"wooden-blind",
+	"roman-blind"
+];
+var STANDARD_CATALOG_OPTIONS = [
+	{
+		id: "roller-ready-with-pelmet",
+		label: "Roller Blind (With Pelmet)",
+		shortLabel: "Roller (Pelmet)",
+		group: "standard",
+		description: "Ready-made Roller shades with aluminium fascia pelmet & bracket assembly",
+		active: true
+	},
+	{
+		id: "roller-ready-without-pelmet",
+		label: "Roller Blind (Without Pelmet)",
+		shortLabel: "Roller (No Pelmet)",
+		group: "standard",
+		description: "Open-roll Roller shades without top fascia pelmet",
+		active: true
+	},
+	{
+		id: "zebra-blind",
+		label: "Zebra Blind",
+		shortLabel: "Zebra",
+		group: "standard",
+		description: "Dual-layer sheer & privacy day-night combi shades",
+		active: true
+	},
+	{
+		id: "wooden-blind",
+		label: "Wooden Venetian Blind",
+		shortLabel: "Wooden",
+		group: "standard",
+		description: "Real basswood 50mm slatted Venetian blinds",
+		active: true
+	},
+	{
+		id: "roman-blind",
+		label: "Roman Blind",
+		shortLabel: "Roman",
+		group: "standard",
+		description: "Folded architectural fabric Roman shades",
+		active: true
+	}
+];
+var BUILTIN_SPECIALTY_IDS = new Set(STARTER_CUSTOM_PRODUCTS.map((p) => p.id));
+function getAllCatalogOptions(customProducts = []) {
+	const customMap = /* @__PURE__ */ new Map();
+	for (const starter of STARTER_CUSTOM_PRODUCTS) customMap.set(starter.id, starter);
+	for (const cp of customProducts) if (cp && cp.id) customMap.set(cp.id, cp);
+	const specialtyAndCustom = Array.from(customMap.values()).map((cp) => ({
+		id: cp.id,
+		label: cp.name,
+		shortLabel: cp.code || cp.name,
+		group: BUILTIN_SPECIALTY_IDS.has(cp.id) ? "specialty" : "custom",
+		description: cp.description || cp.categoryLabel,
+		active: cp.active !== false
+	}));
+	return [...STANDARD_CATALOG_OPTIONS, ...specialtyAndCustom];
+}
+function sanitizeAllowedCatalogs(raw) {
+	if (raw === void 0 || raw === null) return void 0;
+	if (!Array.isArray(raw)) return void 0;
+	const seen = /* @__PURE__ */ new Set();
+	const cleaned = [];
+	for (const entry of raw) {
+		if (typeof entry !== "string") continue;
+		const id = entry.trim();
+		if (!id || id.length > 80 || !/^[a-zA-Z0-9_-]+$/.test(id)) continue;
+		if (seen.has(id)) continue;
+		seen.add(id);
+		cleaned.push(id);
+		if (cleaned.length >= 100) break;
+	}
+	return cleaned;
+}
+function isCatalogAllowed(catalogId, allowedCatalogs) {
+	if (!Array.isArray(allowedCatalogs)) return true;
+	return allowedCatalogs.includes(catalogId);
+}
+function getAllowedRollerPelmetOptions(allowedCatalogs) {
+	if (!Array.isArray(allowedCatalogs)) return {
+		allowWithPelmet: true,
+		allowWithoutPelmet: true
+	};
+	return {
+		allowWithPelmet: allowedCatalogs.includes("roller-ready-with-pelmet"),
+		allowWithoutPelmet: allowedCatalogs.includes("roller-ready-without-pelmet")
+	};
+}
+function isRollerFamilyAllowed(allowedCatalogs) {
+	const { allowWithPelmet, allowWithoutPelmet } = getAllowedRollerPelmetOptions(allowedCatalogs);
+	return allowWithPelmet || allowWithoutPelmet;
+}
+function isAnyStandardCatalogAllowed(allowedCatalogs) {
+	if (!Array.isArray(allowedCatalogs)) return true;
+	return STANDARD_CATALOG_IDS.some((id) => allowedCatalogs.includes(id));
+}
+function isBlindFamilyAllowed(blindFamily, allowedCatalogs) {
+	if (!Array.isArray(allowedCatalogs)) return true;
+	if (blindFamily === "Roller") return isRollerFamilyAllowed(allowedCatalogs);
+	if (blindFamily === "Zebra") return allowedCatalogs.includes("zebra-blind");
+	if (blindFamily === "Wooden") return allowedCatalogs.includes("wooden-blind");
+	if (blindFamily === "Roman") return allowedCatalogs.includes("roman-blind");
+	return true;
+}
+function normalizeAllowedPelmetChoice(requestedWithPelmet, allowedCatalogs) {
+	const { allowWithPelmet, allowWithoutPelmet } = getAllowedRollerPelmetOptions(allowedCatalogs);
+	if (allowWithPelmet && allowWithoutPelmet) return requestedWithPelmet;
+	if (allowWithPelmet) return true;
+	if (allowWithoutPelmet) return false;
+	return requestedWithPelmet;
+}
+function formatAllowedCatalogsSummary(allowedCatalogs, customProducts = []) {
+	if (!Array.isArray(allowedCatalogs)) return "All Catalogs";
+	if (allowedCatalogs.length === 0) return "No Catalogs Assigned";
+	const optionMap = new Map(getAllCatalogOptions(customProducts).map((o) => [o.id, o.shortLabel]));
+	const labels = allowedCatalogs.map((id) => optionMap.get(id) || id);
+	if (labels.length <= 2) return labels.join(", ");
+	return `${labels.length} Catalogs (${labels.slice(0, 2).join(", ")} +${labels.length - 2})`;
+}
 // src/api.ts
 var SESSION_ENVELOPE_STORAGE_KEY = "ssg_session_envelope";
 var DEFAULT_NATIVE_API_ORIGIN = "https://ais-pre-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app";
@@ -53934,9 +54060,12 @@ function isBootstrappedAdminEmail(email) {
 var ACCOUNT_RESET_EPOCH_MS = Date.parse("2026-12-16T10:15:00.000Z");
 var FIRESTORE_PURGE_STORAGE_KEY = "ssg_firestore_purge_v20261216_2";
 function isPreResetTimestamp(val) {
-	const iso = tsToIso(val, "1970-01-01T00:00:00.000Z");
+	if (val === null || val === void 0) return false;
+	const iso = tsToIso(val, "");
+	if (!iso) return false;
 	const ms = Date.parse(iso);
-	return !Number.isFinite(ms) || ms < ACCOUNT_RESET_EPOCH_MS;
+	if (!Number.isFinite(ms) || ms <= Date.parse("2020-01-01T00:00:00.000Z")) return false;
+	return ms < ACCOUNT_RESET_EPOCH_MS;
 }
 function tsToIso(value, fallback) {
 	if (value instanceof Timestamp) return value.toDate().toISOString();
@@ -53982,6 +54111,7 @@ function mapDealerDoc(id, data) {
 		discountPercent,
 		gstSlab,
 		defaultCourierCharge: typeof data.defaultCourierCharge === "number" && Number.isFinite(data.defaultCourierCharge) ? clampNum(data.defaultCourierCharge, 0, 1e5, 0) : void 0,
+		...sanitizeAllowedCatalogs(data.allowedCatalogs) !== void 0 ? { allowedCatalogs: sanitizeAllowedCatalogs(data.allowedCatalogs) } : {},
 		approvedAt: clampStr(data.approvedAt, 60, "") || void 0,
 		approvedBy: clampStr(data.approvedBy, 150, "") || void 0,
 		createdAt: tsToIso(data.createdAt),
@@ -54216,6 +54346,12 @@ function buildFirestoreDealerCreatePayload(dealer, fallbackUid, approvedByEmail)
 	const safeGstSlab = dealer.gstSlab === "5" || dealer.gstSlab === "9" || dealer.gstSlab === "18" ? dealer.gstSlab : "auto";
 	const authPhones = Array.isArray(dealer.authorizedPhones) ? dealer.authorizedPhones.filter((p) => p && typeof p === "object").slice(0, 25) : [];
 	const authEmails = Array.isArray(dealer.authorizedEmails) ? dealer.authorizedEmails.filter((e) => e && typeof e === "object").slice(0, 25) : [];
+	const savedAddresses = Array.isArray(dealer.savedAddresses) ? dealer.savedAddresses.filter((entry) => entry && typeof entry === "object" && typeof entry.address === "string").slice(0, 15).map((entry) => ({
+		id: clampStr(entry.id, 60) || generateSafeId("ADDR"),
+		label: clampStr(entry.label, 60) || "Site Address",
+		address: clampStr(entry.address, 300),
+		addedAt: clampStr(entry.addedAt, 60) || nowIso
+	})).filter((entry) => entry.address.length >= 3) : [];
 	return {
 		uid: safeUid,
 		dealerCode: safeCode,
@@ -54227,6 +54363,7 @@ function buildFirestoreDealerCreatePayload(dealer, fallbackUid, approvedByEmail)
 		authorizedEmails: authEmails,
 		tradeLicenseId: clampStr((dealer.tradeLicenseId || "").toUpperCase(), 60),
 		shippingAddress: clampStr(dealer.shippingAddress || "", 300),
+		...savedAddresses.length > 0 ? { savedAddresses } : {},
 		accountStatus: safeStatus,
 		paymentTerms: safePaymentTerms,
 		creditLimit: clampNum(dealer.creditLimit, 0, 1e7, 0),
@@ -54235,6 +54372,7 @@ function buildFirestoreDealerCreatePayload(dealer, fallbackUid, approvedByEmail)
 		discountPercent: clampNum(dealer.discountPercent, 0, 90, 0),
 		gstSlab: safeGstSlab,
 		...typeof dealer.defaultCourierCharge === "number" && Number.isFinite(dealer.defaultCourierCharge) ? { defaultCourierCharge: Number(clampNum(dealer.defaultCourierCharge, 0, 1e5, 0).toFixed(2)) } : {},
+		...sanitizeAllowedCatalogs(dealer.allowedCatalogs) !== void 0 ? { allowedCatalogs: sanitizeAllowedCatalogs(dealer.allowedCatalogs) } : {},
 		approvedAt: clampStr(dealer.approvedAt || (safeStatus === "approved" ? nowIso : ""), 60),
 		approvedBy: clampStr(dealer.approvedBy || (safeStatus === "approved" ? approvedByEmail : ""), 150),
 		createdAt: serverTimestamp(),
@@ -54277,6 +54415,7 @@ async function adminMirrorDealerToFirestore(dealer) {
 					discountPercent: clampNum(dealer.discountPercent, 0, 90, 0),
 					gstSlab: dealer.gstSlab === "5" || dealer.gstSlab === "9" || dealer.gstSlab === "18" ? dealer.gstSlab : "auto",
 					...typeof dealer.defaultCourierCharge === "number" && Number.isFinite(dealer.defaultCourierCharge) ? { defaultCourierCharge: Number(clampNum(dealer.defaultCourierCharge, 0, 1e5, 0).toFixed(2)) } : {},
+					...sanitizeAllowedCatalogs(dealer.allowedCatalogs) !== void 0 ? { allowedCatalogs: sanitizeAllowedCatalogs(dealer.allowedCatalogs) } : {},
 					createdAt: serverTimestamp(),
 					updatedAt: serverTimestamp()
 				}).catch(() => null);
@@ -54363,14 +54502,10 @@ async function ensureAdminPreviewDealer(uid, email) {
 async function fetchDealerProfile(uid) {
 	const path = `dealers/${uid}`;
 	try {
-		const ref = doc(db, "dealers", uid);
-		const snap = await getDoc(ref);
+		const snap = await getDoc(doc(db, "dealers", uid));
 		if (!snap.exists()) return null;
 		const data = snap.data();
-		if (isPreResetTimestamp(data.createdAt)) {
-			await deleteDoc(ref).catch(() => null);
-			return null;
-		}
+		if (isPreResetTimestamp(data.createdAt)) return null;
 		return mapDealerDoc(snap.id, data);
 	} catch (err) {
 		handleFirestoreError(err, OperationType.GET, path);
@@ -54401,6 +54536,7 @@ async function fetchDealerInviteByEmail(emailInput) {
 			discountPercent: clampNum(data.discountPercent, 0, 90, 0),
 			gstSlab,
 			defaultCourierCharge: typeof data.defaultCourierCharge === "number" && Number.isFinite(data.defaultCourierCharge) ? clampNum(data.defaultCourierCharge, 0, 1e5, 0) : void 0,
+			...sanitizeAllowedCatalogs(data.allowedCatalogs) !== void 0 ? { allowedCatalogs: sanitizeAllowedCatalogs(data.allowedCatalogs) } : {},
 			createdAt: tsToIso(data.createdAt),
 			updatedAt: tsToIso(data.updatedAt)
 		};
@@ -54464,6 +54600,7 @@ async function claimDealerFromInvite(uid, emailInput, displayName, invite) {
 				discountPercent: clampNum(invite.discountPercent, 0, 90, 0),
 				gstSlab: invite.gstSlab || "auto",
 				...typeof invite.defaultCourierCharge === "number" && Number.isFinite(invite.defaultCourierCharge) ? { defaultCourierCharge: clampNum(invite.defaultCourierCharge, 0, 1e5, 0) } : {},
+				...sanitizeAllowedCatalogs(invite.allowedCatalogs) !== void 0 ? { allowedCatalogs: sanitizeAllowedCatalogs(invite.allowedCatalogs) } : {},
 				approvedAt: invite.accountStatus === "approved" ? nowIso : "",
 				approvedBy: invite.accountStatus === "approved" ? BOOTSTRAPPED_ADMIN_EMAIL : "",
 				createdAt: serverTimestamp(),
@@ -54635,6 +54772,18 @@ function mergeDealersLists(firestoreList, serverList) {
 		return (Date.parse(b.createdAt || "") || 0) - ta;
 	});
 }
+function reconcileServerAndFirestoreDealer(fsDealer, srvDealer) {
+	if (!fsDealer) return srvDealer;
+	if (!srvDealer) return fsDealer;
+	const primary = (Date.parse(fsDealer.updatedAt || fsDealer.createdAt || "") || 0) >= (Date.parse(srvDealer.updatedAt || srvDealer.createdAt || "") || 0) ? fsDealer : srvDealer;
+	const secondary = primary === fsDealer ? srvDealer : fsDealer;
+	return {
+		...primary,
+		savedAddresses: primary.savedAddresses && primary.savedAddresses.length > 0 ? primary.savedAddresses : secondary.savedAddresses || [],
+		authorizedPhones: primary.authorizedPhones && primary.authorizedPhones.length > 0 ? primary.authorizedPhones : secondary.authorizedPhones || [],
+		authorizedEmails: primary.authorizedEmails && primary.authorizedEmails.length > 0 ? primary.authorizedEmails : secondary.authorizedEmails || []
+	};
+}
 async function adminUpdateDealer(dealerId, updates, token, dealerSnapshot) {
 	const path = `dealers/${dealerId}`;
 	let firestoreUpdated = null;
@@ -54654,6 +54803,8 @@ async function adminUpdateDealer(dealerId, updates, token, dealerSnapshot) {
 		if (updates.gstSlab !== void 0) payload.gstSlab = updates.gstSlab;
 		if (updates.defaultCourierCharge === null) payload.defaultCourierCharge = deleteField();
 		else if (typeof updates.defaultCourierCharge === "number" && Number.isFinite(updates.defaultCourierCharge)) payload.defaultCourierCharge = Number(clampNum(updates.defaultCourierCharge, 0, 1e5, 0).toFixed(2));
+		if (updates.allowedCatalogs === null) payload.allowedCatalogs = deleteField();
+		else if (Array.isArray(updates.allowedCatalogs)) payload.allowedCatalogs = sanitizeAllowedCatalogs(updates.allowedCatalogs) || [];
 		if (updates.tradeLicenseId !== void 0) payload.tradeLicenseId = clampStr(updates.tradeLicenseId.toUpperCase(), 60);
 		if (updates.shippingAddress !== void 0) payload.shippingAddress = clampStr(updates.shippingAddress, 300);
 		if (updates.companyName !== void 0) payload.companyName = clampStr(updates.companyName, 120);
@@ -54679,6 +54830,7 @@ async function adminUpdateDealer(dealerId, updates, token, dealerSnapshot) {
 				updatedAt: serverTimestamp()
 			};
 			if (updates.defaultCourierCharge === null) delete upsertPayload.defaultCourierCharge;
+			if (updates.allowedCatalogs === null) delete upsertPayload.allowedCatalogs;
 			await setDoc(ref, upsertPayload);
 			updatedIds.add(safeDocId);
 			firestoreUpdated = await fetchDealerProfile(safeDocId);
@@ -54738,6 +54890,7 @@ async function adminCreateDealerInvite(params) {
 			discountPercent: clampNum(params.discountPercent, 0, 90, 0),
 			gstSlab: params.gstSlab || "auto",
 			...typeof params.defaultCourierCharge === "number" && Number.isFinite(params.defaultCourierCharge) ? { defaultCourierCharge: Number(clampNum(params.defaultCourierCharge, 0, 1e5, 0).toFixed(2)) } : {},
+			...Array.isArray(params.allowedCatalogs) ? { allowedCatalogs: sanitizeAllowedCatalogs(params.allowedCatalogs) || [] } : {},
 			createdAt: serverTimestamp(),
 			updatedAt: serverTimestamp()
 		});
@@ -58432,7 +58585,7 @@ var ALL_SHADE_INDEX = (() => {
 	}
 	return entries;
 })();
-function resolveShadeQuery(rawQuery) {
+function resolveShadeQuery(rawQuery, allowedCatalogs) {
 	const trimmed = rawQuery.trim();
 	if (!trimmed) return {
 		exactMatches: [],
@@ -58444,14 +58597,19 @@ function resolveShadeQuery(rawQuery) {
 		exactMatches: [],
 		suggestions: []
 	};
-	const tier1 = ALL_SHADE_INDEX.filter((m) => m.normalizedFull === qFull || /\d/.test(qFull) && m.aliasTokens.includes(qFull));
-	const tier2 = tier1.length > 0 ? [] : ALL_SHADE_INDEX.filter((m) => m.normalizedNoSsg === qNoSsg || m.normalizedNoSsg === qFull);
-	const tier3 = tier1.length > 0 || tier2.length > 0 || qNoSsg.length < 2 ? [] : ALL_SHADE_INDEX.filter((m) => m.normalizedBare === qNoSsg && m.normalizedBare.length >= 2);
+	const searchableIndex = Array.isArray(allowedCatalogs) ? ALL_SHADE_INDEX.filter((m) => isBlindFamilyAllowed(m.blindFamily, allowedCatalogs)) : ALL_SHADE_INDEX;
+	if (searchableIndex.length === 0) return {
+		exactMatches: [],
+		suggestions: []
+	};
+	const tier1 = searchableIndex.filter((m) => m.normalizedFull === qFull || /\d/.test(qFull) && m.aliasTokens.includes(qFull));
+	const tier2 = tier1.length > 0 ? [] : searchableIndex.filter((m) => m.normalizedNoSsg === qNoSsg || m.normalizedNoSsg === qFull);
+	const tier3 = tier1.length > 0 || tier2.length > 0 || qNoSsg.length < 2 ? [] : searchableIndex.filter((m) => m.normalizedBare === qNoSsg && m.normalizedBare.length >= 2);
 	const exactMatches = tier1.length > 0 ? tier1 : tier2.length > 0 ? tier2 : tier3;
 	const qLower = trimmed.toLowerCase();
 	const suggestionMatches = [];
 	const seenSuggestionKey = new Set(exactMatches.map((m) => m.key));
-	for (const m of ALL_SHADE_INDEX) {
+	for (const m of searchableIndex) {
 		if (seenSuggestionKey.has(m.key)) continue;
 		const prefixMatch = m.normalizedFull.startsWith(qFull) || m.normalizedNoSsg.startsWith(qNoSsg) || m.normalizedBare.startsWith(qNoSsg) || m.aliasTokens.some((tok) => tok.startsWith(qFull));
 		const nameMatch = qLower.length >= 2 && (m.material.name.toLowerCase().includes(qLower) || m.material.collection.toLowerCase().includes(qLower) || m.shadeCode.toLowerCase().includes(qLower) || (m.colorName ? m.colorName.toLowerCase().includes(qLower) : false) || (m.catalogueCode ? m.catalogueCode.toLowerCase().includes(qLower) : false));
@@ -58683,28 +58841,38 @@ function RollerOpenBracketVisual({ caption }) {
 		})
 	});
 }
-function DealerCatalog({ discountPercent = 0, customProducts = [], onSelectProduct, onSelectCustomProduct, isPreviewOnly = false, onRequestSignIn }) {
+function DealerCatalog({ discountPercent = 0, customProducts = [], allowedCatalogs, onSelectProduct, onSelectCustomProduct, isPreviewOnly = false, onRequestSignIn }) {
 	const { t } = useI18n();
 	const [selectedCategory, setSelectedCategory] = (0, import_react.useState)("All");
 	const [searchQuery, setSearchQuery] = (0, import_react.useState)("");
 	const debouncedSearch = useDebouncedValue(searchQuery, 150);
 	const [failedImages, setFailedImages] = (0, import_react.useState)({});
+	const permittedStandardCatalogs = (0, import_react.useMemo)(() => SHADE_CATALOG.filter((item) => isCatalogAllowed(item.id, allowedCatalogs)), [allowedCatalogs]);
+	const permittedCategories = (0, import_react.useMemo)(() => SHADE_CATEGORIES.filter((cat) => permittedStandardCatalogs.some((item) => item.category === cat)), [permittedStandardCatalogs]);
+	const permittedCustomProducts = (0, import_react.useMemo)(() => customProducts.filter((cp) => cp.active && isCatalogAllowed(cp.id, allowedCatalogs)), [customProducts, allowedCatalogs]);
+	(0, import_react.useEffect)(() => {
+		if (selectedCategory !== "All" && selectedCategory !== "Custom" && !permittedCategories.includes(selectedCategory)) setSelectedCategory("All");
+		else if (selectedCategory === "Custom" && permittedCustomProducts.length === 0) setSelectedCategory("All");
+	}, [
+		selectedCategory,
+		permittedCategories,
+		permittedCustomProducts.length
+	]);
 	const activeCustomProducts = (0, import_react.useMemo)(() => {
 		const q = debouncedSearch.trim().toLowerCase();
-		return customProducts.filter((cp) => {
-			if (!cp.active) return false;
+		return permittedCustomProducts.filter((cp) => {
 			if (selectedCategory !== "All" && selectedCategory !== "Custom") return false;
 			if (!q) return true;
 			return cp.name.toLowerCase().includes(q) || cp.code.toLowerCase().includes(q) || cp.categoryLabel.toLowerCase().includes(q) || cp.description.toLowerCase().includes(q);
 		});
 	}, [
-		customProducts,
+		permittedCustomProducts,
 		selectedCategory,
 		debouncedSearch
 	]);
 	const filteredProducts = (0, import_react.useMemo)(() => {
 		if (selectedCategory === "Custom") return [];
-		return SHADE_CATALOG.filter((item) => {
+		return permittedStandardCatalogs.filter((item) => {
 			const matchesCat = selectedCategory === "All" || item.category === selectedCategory;
 			const q = debouncedSearch.trim().toLowerCase();
 			if (!q) return matchesCat;
@@ -58714,6 +58882,7 @@ function DealerCatalog({ discountPercent = 0, customProducts = [], onSelectProdu
 			return matchesCat && matchesText;
 		});
 	}, [
+		permittedStandardCatalogs,
 		selectedCategory,
 		debouncedSearch,
 		t
@@ -58769,7 +58938,7 @@ function DealerCatalog({ discountPercent = 0, customProducts = [], onSelectProdu
 					})
 				]
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			(permittedCategories.length > 0 || permittedCustomProducts.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "flex flex-wrap items-center gap-1.5 p-1 bg-[#ECEEF1] rounded-lg w-fit max-w-full",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -58778,25 +58947,38 @@ function DealerCatalog({ discountPercent = 0, customProducts = [], onSelectProdu
 						className: `px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${selectedCategory === "All" ? "bg-white text-[#11161D] shadow-sm" : "text-[#525C68] hover:text-[#11161D]"}`,
 						children: t.catAllBlinds
 					}),
-					SHADE_CATEGORIES.map((category) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					permittedCategories.map((category) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
 						onClick: () => setSelectedCategory(category),
 						className: `px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${selectedCategory === category ? "bg-white text-[#11161D] shadow-sm" : "text-[#525C68] hover:text-[#11161D]"}`,
 						children: t.categoryNames[category]
 					}, category)),
-					customProducts.some((c) => c.active) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					permittedCustomProducts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 						type: "button",
 						onClick: () => setSelectedCategory("Custom"),
 						className: `px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${selectedCategory === "Custom" ? "bg-white text-[#1D4ED8] shadow-sm" : "text-[#525C68] hover:text-[#11161D]"}`,
 						children: [
 							"Specialty & Custom Lines (",
-							customProducts.filter((c) => c.active).length,
+							permittedCustomProducts.length,
 							")"
 						]
 					})
 				]
 			}),
-			filteredProducts.length === 0 && activeCustomProducts.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			permittedStandardCatalogs.length === 0 && permittedCustomProducts.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-white border border-[#E2E5E9] rounded-xl p-12 text-center",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersHorizontal, { className: "w-6 h-6 text-[#525C68] mx-auto mb-3" }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-sm font-medium text-[#11161D] mb-1",
+						children: "No catalogs are assigned to your account yet"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-xs text-[#525C68]",
+						children: "Please contact SSG Admin to enable one or more blind catalogs for your dealer account."
+					})
+				]
+			}) : filteredProducts.length === 0 && activeCustomProducts.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "bg-white border border-[#E2E5E9] rounded-xl p-12 text-center",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersHorizontal, { className: "w-6 h-6 text-[#525C68] mx-auto mb-3" }),
@@ -59654,34 +59836,21 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 						if (invite) existingDealer = await withTimeout(claimDealerFromInvite(uid, email, fbUser.displayName || invite.companyName, invite).catch(() => null), 3e3, null);
 					}
 					if (!active) return;
-					if (serverRes?.status === "approved" && serverRes?.dealer) {
-						savePendingStatusToken(null);
-						onDealerLogin(serverRes.token || idToken, serverRes.dealer, serverRes.dealer.phone, serverRes.dealer.email || email, serverRes.sessionEnvelope);
-						return;
-					}
-					if (existingDealer) {
-						if (existingDealer.accountStatus === "approved") {
-							savePendingStatusToken(null);
-							onDealerLogin(idToken, existingDealer, existingDealer.phone, existingDealer.email);
-							return;
-						}
-						if (existingDealer.accountStatus === "suspended") {
+					const reconciledDealer = reconcileServerAndFirestoreDealer(existingDealer, serverRes?.dealer || null);
+					if (reconciledDealer) {
+						if (reconciledDealer.accountStatus === "suspended") {
 							savePendingStatusToken(null);
 							setAuthError("This customer account has been suspended by Admin.");
 							await signOut(auth).catch(() => {});
 							return;
 						}
-						setPendingDealer(existingDealer);
-						if (serverRes?.pendingStatusToken) {
-							setPendingStatusToken(serverRes.pendingStatusToken);
-							savePendingStatusToken(serverRes.pendingStatusToken);
+						if (reconciledDealer.accountStatus === "approved") {
+							savePendingStatusToken(null);
+							onDealerLogin(serverRes?.status === "approved" && serverRes?.token ? serverRes.token : idToken, reconciledDealer, reconciledDealer.phone, reconciledDealer.email || email, serverRes?.sessionEnvelope);
+							return;
 						}
-						setStep("pending");
-						return;
-					}
-					if (serverRes?.status === "review" && serverRes?.dealer) {
-						setPendingDealer(serverRes.dealer);
-						if (serverRes.pendingStatusToken) {
+						setPendingDealer(reconciledDealer);
+						if (serverRes?.pendingStatusToken) {
 							setPendingStatusToken(serverRes.pendingStatusToken);
 							savePendingStatusToken(serverRes.pendingStatusToken);
 						}
@@ -60004,20 +60173,35 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 			const data = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(data?.error || "Unable to submit firm registration.");
 			const fbUser = auth.currentUser;
-			if (fbUser) await submitNewDealerSignup({
-				uid: fbUser.uid,
-				email: verifiedEmail || fbUser.email || "",
-				contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
-				dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
-				companyName: firmName.trim(),
-				phone: phoneInput.trim()
-			}).catch((err) => {
-				console.warn("Firestore signup mirror warning:", err);
-			});
 			if (data.status === "approved" && data.dealer) {
+				let finalDealer = data.dealer;
+				if (fbUser) {
+					let fsDealer = await fetchDealerProfile(fbUser.uid).catch(() => null);
+					if (!fsDealer && (verifiedEmail || fbUser.email)) {
+						const invite = await fetchDealerInviteByEmail(verifiedEmail || fbUser.email || "").catch(() => null);
+						if (invite) fsDealer = await claimDealerFromInvite(fbUser.uid, verifiedEmail || fbUser.email || "", contactName.trim() || fbUser.displayName || invite.companyName, invite).catch(() => null);
+					}
+					finalDealer = reconcileServerAndFirestoreDealer(fsDealer, data.dealer) || data.dealer;
+				}
+				if (finalDealer.accountStatus === "suspended") {
+					savePendingStatusToken(null);
+					setAuthError("This customer account has been suspended by Admin.");
+					if (fbUser) await signOut(auth).catch(() => {});
+					return;
+				}
 				savePendingStatusToken(null);
-				onDealerLogin(data.token, data.dealer, data.dealer.phone, data.dealer.email, data.sessionEnvelope);
+				onDealerLogin(data.token, finalDealer, finalDealer.phone, finalDealer.email, data.sessionEnvelope);
 			} else {
+				if (fbUser) await submitNewDealerSignup({
+					uid: fbUser.uid,
+					email: verifiedEmail || fbUser.email || "",
+					contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
+					dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
+					companyName: firmName.trim(),
+					phone: phoneInput.trim()
+				}).catch((err) => {
+					console.warn("Firestore signup mirror warning:", err);
+				});
 				const pendingObj = data.dealer || {
 					uid: fbUser?.uid || `dealer-${data.dealerCode || dealerCode.trim().toUpperCase()}`,
 					dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
@@ -60155,34 +60339,21 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				const invite = await fetchDealerInviteByEmail(email).catch(() => null);
 				if (invite) existingDealer = await claimDealerFromInvite(uid, email, user.displayName || invite.companyName, invite).catch(() => null);
 			}
-			if (serverRes?.status === "approved" && serverRes?.dealer) {
-				savePendingStatusToken(null);
-				onDealerLogin(serverRes.token || idToken, serverRes.dealer, serverRes.dealer.phone, serverRes.dealer.email || email, serverRes.sessionEnvelope);
-				return;
-			}
-			if (existingDealer) {
-				if (existingDealer.accountStatus === "approved") {
-					savePendingStatusToken(null);
-					onDealerLogin(idToken, existingDealer, existingDealer.phone, existingDealer.email);
-					return;
-				} else if (existingDealer.accountStatus === "suspended") {
+			const reconciledDealer = reconcileServerAndFirestoreDealer(existingDealer, serverRes?.dealer || null);
+			if (reconciledDealer) {
+				if (reconciledDealer.accountStatus === "suspended") {
 					savePendingStatusToken(null);
 					setAuthError("This customer account has been suspended by Admin.");
 					await signOut(auth).catch(() => {});
 					return;
-				} else {
-					setPendingDealer(existingDealer);
-					if (serverRes?.pendingStatusToken) {
-						setPendingStatusToken(serverRes.pendingStatusToken);
-						savePendingStatusToken(serverRes.pendingStatusToken);
-					}
-					setStep("pending");
+				}
+				if (reconciledDealer.accountStatus === "approved") {
+					savePendingStatusToken(null);
+					onDealerLogin(serverRes?.status === "approved" && serverRes?.token ? serverRes.token : idToken, reconciledDealer, reconciledDealer.phone, reconciledDealer.email || email, serverRes?.sessionEnvelope);
 					return;
 				}
-			}
-			if (serverRes?.status === "review" && serverRes?.dealer) {
-				setPendingDealer(serverRes.dealer);
-				if (serverRes.pendingStatusToken) {
+				setPendingDealer(reconciledDealer);
+				if (serverRes?.pendingStatusToken) {
 					setPendingStatusToken(serverRes.pendingStatusToken);
 					savePendingStatusToken(serverRes.pendingStatusToken);
 				}
@@ -61431,15 +61602,42 @@ function BlindSchematic({ category, width, height, unitSystem, widthInches, heig
 	});
 }
 // src/components/BlindConfigurator.tsx
-function BlindConfigurator({ initialProduct, discountPercent = 0, gstSlab = "auto", transportSettings = DEFAULT_TRANSPORT_SETTINGS, shadeImages = {}, onAddLineItem, onBackToCatalog, onOpenDraftPo, draftItemCount }) {
+function BlindConfigurator({ initialProduct, allowedCatalogs, discountPercent = 0, gstSlab = "auto", transportSettings = DEFAULT_TRANSPORT_SETTINGS, shadeImages = {}, onAddLineItem, onBackToCatalog, onOpenDraftPo, draftItemCount }) {
 	const { t } = useI18n();
+	const permittedProducts = (0, import_react.useMemo)(() => {
+		const list = SHADE_CATALOG.filter((p) => isCatalogAllowed(p.id, allowedCatalogs));
+		return list.length > 0 ? list : [initialProduct];
+	}, [allowedCatalogs, initialProduct]);
+	const { allowWithPelmet, allowWithoutPelmet } = getAllowedRollerPelmetOptions(allowedCatalogs);
 	const [selectedProductId, setSelectedProductId] = (0, import_react.useState)(initialProduct.id);
 	const [zoomPhoto, setZoomPhoto] = (0, import_react.useState)(null);
 	const widthRef = (0, import_react.useRef)(null);
 	const heightRef = (0, import_react.useRef)(null);
 	const fabricSearchRef = (0, import_react.useRef)(null);
 	const qtyRef = (0, import_react.useRef)(null);
-	const product = (0, import_react.useMemo)(() => SHADE_CATALOG.find((p) => p.id === selectedProductId) || initialProduct, [selectedProductId, initialProduct]);
+	const product = (0, import_react.useMemo)(() => permittedProducts.find((p) => p.id === selectedProductId) || permittedProducts[0] || initialProduct, [
+		permittedProducts,
+		selectedProductId,
+		initialProduct
+	]);
+	(0, import_react.useEffect)(() => {
+		if (product.id === "roller-ready-with-pelmet" && !allowWithPelmet && allowWithoutPelmet) {
+			setSelectedProductId("roller-ready-without-pelmet");
+			return;
+		}
+		if (product.id === "roller-ready-without-pelmet" && !allowWithoutPelmet && allowWithPelmet) {
+			setSelectedProductId("roller-ready-with-pelmet");
+			return;
+		}
+		if (Array.isArray(allowedCatalogs) && permittedProducts.length > 0 && !permittedProducts.some((p) => p.id === selectedProductId)) setSelectedProductId(permittedProducts[0].id);
+	}, [
+		allowedCatalogs,
+		permittedProducts,
+		selectedProductId,
+		product.id,
+		allowWithPelmet,
+		allowWithoutPelmet
+	]);
 	const [selectedSeries, setSelectedSeries] = (0, import_react.useState)("ALL");
 	const [fabricSearch, setFabricSearch] = (0, import_react.useState)("");
 	const [materialCode, setMaterialCode] = (0, import_react.useState)(product.materials[0]?.code || "");
@@ -61516,6 +61714,8 @@ function BlindConfigurator({ initialProduct, discountPercent = 0, gstSlab = "aut
 		}
 	}
 	function handlePelmetToggle(nextWithPelmet) {
+		if (nextWithPelmet && !allowWithPelmet) return;
+		if (!nextWithPelmet && !allowWithoutPelmet) return;
 		if (product.id === "roller-ready-with-pelmet" && !nextWithPelmet) {
 			setSelectedProductId("roller-ready-without-pelmet");
 			return;
@@ -61911,7 +62111,7 @@ function BlindConfigurator({ initialProduct, discountPercent = 0, gstSlab = "aut
 								value: product.id,
 								onChange: (e) => setSelectedProductId(e.target.value),
 								className: "w-full px-3.5 py-2.5 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]",
-								children: SHADE_CATALOG.map((p) => {
+								children: permittedProducts.map((p) => {
 									const st = getCatalogFabricStats(p);
 									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", {
 										value: p.id,
@@ -62300,8 +62500,9 @@ function BlindConfigurator({ initialProduct, discountPercent = 0, gstSlab = "aut
 									className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
+										disabled: !allowWithPelmet,
 										onClick: () => handlePelmetToggle(true),
-										className: `p-4 rounded-lg border text-left transition-colors cursor-pointer ${withPelmet ? "border-[#1D4ED8] bg-[#EFF6FF]/60" : "border-[#E2E5E9] bg-white hover:border-[#CBD5E1]"}`,
+										className: `p-4 rounded-lg border text-left transition-colors ${!allowWithPelmet ? "border-[#E2E5E9] bg-[#F6F7F8] opacity-55 cursor-not-allowed" : withPelmet ? "border-[#1D4ED8] bg-[#EFF6FF]/60 cursor-pointer" : "border-[#E2E5E9] bg-white hover:border-[#CBD5E1] cursor-pointer"}`,
 										children: [
 											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "flex items-center justify-between mb-1",
@@ -62310,7 +62511,7 @@ function BlindConfigurator({ initialProduct, discountPercent = 0, gstSlab = "aut
 													children: t.cfgWithPelmet
 												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 													className: "text-xs font-mono font-semibold text-[#1D4ED8] tabular-nums",
-													children: product.pelmetRatePerSqFt ? `+${formatCurrency(product.pelmetRatePerSqFt)} ${t.catPerSqFt}` : product.pelmetRatePerRunningFtWidth ? controlSide === "Motorized" ? `+${formatCurrency(product.pelmetRatePerRunningFtWidth)} / ft` : formatCurrency(0) : `+${formatCurrency(product.pelmetPricePerUnit)}`
+													children: !allowWithPelmet ? "Not enabled" : product.pelmetRatePerSqFt ? `+${formatCurrency(product.pelmetRatePerSqFt)} ${t.catPerSqFt}` : product.pelmetRatePerRunningFtWidth ? controlSide === "Motorized" ? `+${formatCurrency(product.pelmetRatePerRunningFtWidth)} / ft` : formatCurrency(0) : `+${formatCurrency(product.pelmetPricePerUnit)}`
 												})]
 											}),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -62324,8 +62525,9 @@ function BlindConfigurator({ initialProduct, discountPercent = 0, gstSlab = "aut
 										]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
+										disabled: !allowWithoutPelmet,
 										onClick: () => handlePelmetToggle(false),
-										className: `p-4 rounded-lg border text-left transition-colors cursor-pointer ${!withPelmet ? "border-[#1D4ED8] bg-[#EFF6FF]/60" : "border-[#E2E5E9] bg-white hover:border-[#CBD5E1]"}`,
+										className: `p-4 rounded-lg border text-left transition-colors ${!allowWithoutPelmet ? "border-[#E2E5E9] bg-[#F6F7F8] opacity-55 cursor-not-allowed" : !withPelmet ? "border-[#1D4ED8] bg-[#EFF6FF]/60 cursor-pointer" : "border-[#E2E5E9] bg-white hover:border-[#CBD5E1] cursor-pointer"}`,
 										children: [
 											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "flex items-center justify-between mb-1",
@@ -62334,7 +62536,7 @@ function BlindConfigurator({ initialProduct, discountPercent = 0, gstSlab = "aut
 													children: t.cfgWithoutPelmet
 												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 													className: "text-xs font-mono font-semibold text-[#525C68] tabular-nums",
-													children: formatCurrency(0)
+													children: !allowWithoutPelmet ? "Not enabled" : formatCurrency(0)
 												})]
 											}),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -84203,7 +84405,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 * @license MIT
 * @copyright Louis-Dominique Dubeau
 */
-// src/utils/excelOrderTemplate.ts
+// src/utils/nativeFiles.ts
 var import_exceljs_min = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	var define;
 	(function(e) {
@@ -117097,6 +117299,102 @@ var import_exceljs_min = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(
 		}, {}, [15])(15);
 	}));
 })))(), 1);
+var NativeFiles = registerPlugin("NativeFiles");
+function isNativeAndroid() {
+	return typeof window !== "undefined" && Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+}
+function hasNativeFilesPlugin() {
+	return isNativeAndroid() && Capacitor.isPluginAvailable("NativeFiles");
+}
+function blobToBase64(blob) {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onloadend = () => {
+			const result = typeof reader.result === "string" ? reader.result : "";
+			const comma = result.indexOf(",");
+			if (comma >= 0) resolve(result.slice(comma + 1));
+			else if (result) resolve(result);
+			else reject(/* @__PURE__ */ new Error("Failed to encode file data"));
+		};
+		reader.onerror = () => reject(reader.error || /* @__PURE__ */ new Error("Failed to read file data"));
+		reader.readAsDataURL(blob);
+	});
+}
+function triggerBrowserBlobDownload(blob, filename) {
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = filename;
+	a.rel = "noopener";
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
+	window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+/**
+* Saves a Blob directly to Android Downloads and opens/shares it when running
+* inside the Capacitor APK; uses standard anchor blob download on web browsers.
+*/
+async function saveOrDownloadBlob(blob, filename, mimeType, openAfterSave = true) {
+	const effectiveMime = mimeType || blob.type || "application/octet-stream";
+	if (hasNativeFilesPlugin()) try {
+		const base64 = await blobToBase64(blob);
+		await NativeFiles.saveAndOpenFile({
+			filename,
+			mimeType: effectiveMime,
+			base64,
+			openAfterSave
+		});
+		return true;
+	} catch (err) {
+		console.warn("Native Android file save failed, falling back:", err);
+		triggerBrowserBlobDownload(blob, filename);
+		return false;
+	}
+	triggerBrowserBlobDownload(blob, filename);
+	return true;
+}
+/**
+* Saves a base64 data URL directly to Android Downloads and opens/shares it inside the APK.
+*/
+async function saveOrDownloadDataUrl(dataUrl, filename, fallbackMime = "image/jpeg", openAfterSave = true) {
+	if (hasNativeFilesPlugin() && dataUrl.startsWith("data:")) try {
+		const match = /^data:([^;,]+);base64,(.*)$/is.exec(dataUrl);
+		const mimeType = match ? match[1] : fallbackMime;
+		const base64 = match ? match[2] : dataUrl;
+		await NativeFiles.saveAndOpenFile({
+			filename,
+			mimeType,
+			base64,
+			openAfterSave
+		});
+		return true;
+	} catch (err) {
+		console.warn("Native Android dataUrl save failed, falling back:", err);
+	}
+	const link = document.createElement("a");
+	link.href = dataUrl;
+	link.download = filename;
+	link.style.display = "none";
+	document.body.appendChild(link);
+	link.click();
+	document.body.removeChild(link);
+	return true;
+}
+/**
+* Opens the native Android System Print Dialog for standalone HTML (A4 or Legal paper).
+* Returns false when not running inside the native Android APK with NativeFiles registered.
+*/
+async function printHtmlNatively(html, jobName, paperSize = "a4") {
+	if (!hasNativeFilesPlugin()) return false;
+	await NativeFiles.printHtml({
+		html,
+		jobName,
+		paperSize
+	});
+	return true;
+}
+// src/utils/excelOrderTemplate.ts
 function applyThinGridBorders(cell, color = "FF94A3B8") {
 	cell.border = {
 		top: {
@@ -117482,15 +117780,7 @@ async function downloadDecoratedExcelTemplate() {
 		refRowIdx += 1;
 	}
 	const buffer = await wb.xlsx.writeBuffer();
-	const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = "SSG_Window_Blinds_Order_Template.xlsx";
-	document.body.appendChild(a);
-	a.click();
-	document.body.removeChild(a);
-	setTimeout(() => URL.revokeObjectURL(url), 1e3);
+	await saveOrDownloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "SSG_Window_Blinds_Order_Template.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true);
 }
 function downloadCsvOrderTemplate() {
 	const csv = "﻿" + [
@@ -117537,15 +117827,7 @@ function downloadCsvOrderTemplate() {
 			"Master Bedroom"
 		]
 	].map((r) => r.map((v) => `"${v.replace(/"/g, "\"\"")}"`).join(",")).join("\r\n");
-	const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = "SSG_Window_Blinds_Order_Template.csv";
-	document.body.appendChild(a);
-	a.click();
-	document.body.removeChild(a);
-	setTimeout(() => URL.revokeObjectURL(url), 1e3);
+	saveOrDownloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8;" }), "SSG_Window_Blinds_Order_Template.csv", "text/csv", true);
 }
 // src/components/CustomProductConfiguratorModal.tsx
 function CustomProductConfiguratorModal({ product, discountPercent = 0, gstSlab = "auto", transportSettings = DEFAULT_TRANSPORT_SETTINGS, inline = false, onClose, onAddLineItem }) {
@@ -118391,19 +118673,23 @@ function serializeQuickRows(rows) {
 		roomTag: r.roomTag
 	}));
 }
-function hydrateQuickRows(stored) {
+function hydrateQuickRows(stored, allowedCatalogs) {
 	return stored.map((r) => {
 		let selectedMatch = null;
-		if (r.selectedMatchKey) selectedMatch = ALL_SHADE_INDEX.find((m) => m.key === r.selectedMatchKey) || null;
+		if (r.selectedMatchKey) {
+			const candidate = ALL_SHADE_INDEX.find((m) => m.key === r.selectedMatchKey) || null;
+			if (candidate && isBlindFamilyAllowed(candidate.blindFamily, allowedCatalogs)) selectedMatch = candidate;
+		}
 		if (!selectedMatch && r.shadeQuery?.trim()) {
-			const { exactMatches } = resolveShadeQuery(r.shadeQuery);
+			const { exactMatches } = resolveShadeQuery(r.shadeQuery, allowedCatalogs);
 			if (exactMatches.length > 0) selectedMatch = exactMatches[0];
 		}
+		const rawWithPelmet = typeof r.withPelmet === "boolean" ? r.withPelmet : true;
 		return {
 			id: r.id || generateSafeId("ROW"),
 			shadeQuery: r.shadeQuery || "",
 			selectedMatch,
-			withPelmet: typeof r.withPelmet === "boolean" ? r.withPelmet : true,
+			withPelmet: selectedMatch?.blindFamily === "Roller" ? normalizeAllowedPelmetChoice(rawWithPelmet, allowedCatalogs) : rawWithPelmet,
 			unitSystem: r.unitSystem === "cm" ? "cm" : "in",
 			width: typeof r.width === "string" ? r.width : "",
 			height: typeof r.height === "string" ? r.height : "",
@@ -118416,16 +118702,18 @@ function hydrateQuickRows(stored) {
 		};
 	});
 }
-function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 0, gstSlab = "auto", transportSettings = DEFAULT_TRANSPORT_SETTINGS, shippingAddress = "", shadeImages = {}, customProducts = [], draftItemCount = 0, onAddCustomLineItem, onOpenDraftPo, onProceedToSubmitPo }) {
+function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 0, gstSlab = "auto", transportSettings = DEFAULT_TRANSPORT_SETTINGS, shippingAddress = "", shadeImages = {}, customProducts = [], allowedCatalogs, draftItemCount = 0, onAddCustomLineItem, onOpenDraftPo, onProceedToSubmitPo }) {
 	const { t } = useI18n();
 	const [orderTab, setOrderTab] = (0, import_react.useState)("standard");
 	const [customAddedNotice, setCustomAddedNotice] = (0, import_react.useState)(null);
+	const { allowWithPelmet, allowWithoutPelmet } = getAllowedRollerPelmetOptions(allowedCatalogs);
+	const standardTabAllowed = isAnyStandardCatalogAllowed(allowedCatalogs);
 	const [defaultUnit, setDefaultUnit] = (0, import_react.useState)(() => {
 		return loadQuickOrderState(dealerUid)?.defaultUnit || "in";
 	});
 	const [rows, setRows] = (0, import_react.useState)(() => {
 		const saved = loadQuickOrderState(dealerUid);
-		if (saved && saved.rows.length > 0) return hydrateQuickRows(saved.rows);
+		if (saved && saved.rows.length > 0) return hydrateQuickRows(saved.rows, allowedCatalogs);
 		return [createBlankRow("in")];
 	});
 	const [focusedRowId, setFocusedRowId] = (0, import_react.useState)(null);
@@ -118452,13 +118740,51 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 			const saved = loadQuickOrderState(dealerUid);
 			if (saved && saved.rows.length > 0) {
 				setDefaultUnit(saved.defaultUnit);
-				setRows(hydrateQuickRows(saved.rows));
+				setRows(hydrateQuickRows(saved.rows, allowedCatalogs));
 			} else {
 				setDefaultUnit("in");
 				setRows([createBlankRow("in")]);
 			}
 		}
-	}, [dealerUid]);
+	}, [dealerUid, allowedCatalogs]);
+	(0, import_react.useEffect)(() => {
+		setRows((prev) => {
+			let changed = false;
+			const next = prev.map((row) => {
+				if (row.selectedMatch && !isBlindFamilyAllowed(row.selectedMatch.blindFamily, allowedCatalogs)) {
+					changed = true;
+					return {
+						...row,
+						selectedMatch: null
+					};
+				}
+				if (row.selectedMatch?.blindFamily === "Roller") {
+					const normalizedPelmet = normalizeAllowedPelmetChoice(row.withPelmet, allowedCatalogs);
+					if (normalizedPelmet !== row.withPelmet) {
+						changed = true;
+						return {
+							...row,
+							withPelmet: normalizedPelmet
+						};
+					}
+				}
+				if (!row.selectedMatch && row.shadeQuery.trim()) {
+					const { exactMatches } = resolveShadeQuery(row.shadeQuery, allowedCatalogs);
+					if (exactMatches.length > 0) {
+						changed = true;
+						const picked = exactMatches[0];
+						return {
+							...row,
+							selectedMatch: picked,
+							withPelmet: picked.blindFamily === "Roller" ? normalizeAllowedPelmetChoice(row.withPelmet, allowedCatalogs) : true
+						};
+					}
+				}
+				return row;
+			});
+			return changed ? next : prev;
+		});
+	}, [allowedCatalogs]);
 	(0, import_react.useEffect)(() => {
 		if (!dealerUid || hydratedUidRef.current !== dealerUid) {
 			prevSavedUidRef.current = "";
@@ -118507,7 +118833,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 		setRows((prev) => prev.map((r) => r.id === rowId ? updater(r) : r));
 	}
 	function handleShadeInputChange(rowId, value) {
-		const { exactMatches } = resolveShadeQuery(value);
+		const { exactMatches } = resolveShadeQuery(value, allowedCatalogs);
 		updateRow(rowId, (prev) => {
 			if (exactMatches.length > 0) {
 				const picked = prev.selectedMatch && exactMatches.find((m) => m.blindFamily === prev.selectedMatch?.blindFamily) || exactMatches[0];
@@ -118515,7 +118841,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 					...prev,
 					shadeQuery: value,
 					selectedMatch: picked,
-					withPelmet: picked.blindFamily === "Roller" ? prev.withPelmet : true
+					withPelmet: picked.blindFamily === "Roller" ? normalizeAllowedPelmetChoice(prev.withPelmet, allowedCatalogs) : true
 				};
 			}
 			return {
@@ -118530,7 +118856,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 			...prev,
 			shadeQuery: match.shadeCode,
 			selectedMatch: match,
-			withPelmet: match.blindFamily === "Roller" ? prev.withPelmet : true
+			withPelmet: match.blindFamily === "Roller" ? normalizeAllowedPelmetChoice(prev.withPelmet, allowedCatalogs) : true
 		}));
 		setFocusedRowId(null);
 	}
@@ -118671,6 +118997,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 			const imported = [];
 			let matchedCount = 0;
 			let unmatchedCount = 0;
+			let disallowedCount = 0;
 			for (const cells of dataRows) {
 				if (!Array.isArray(cells)) continue;
 				const norm = {};
@@ -118709,18 +119036,21 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 					else remoteType = "single";
 				}
 				const locationRaw = String(norm.locationroom ?? norm.location ?? norm.room ?? norm.roomtag ?? "").replace(/\s*\(example\)\s*$/i, "").trim().slice(0, 80);
-				const { exactMatches, suggestions } = shadeRaw ? resolveShadeQuery(shadeRaw) : {
+				const { exactMatches, suggestions } = shadeRaw ? resolveShadeQuery(shadeRaw, allowedCatalogs) : {
 					exactMatches: [],
 					suggestions: []
 				};
 				const picked = exactMatches[0] || (suggestions.length === 1 ? suggestions[0] : null);
 				if (picked) matchedCount += 1;
-				else unmatchedCount += 1;
+				else {
+					unmatchedCount += 1;
+					if (shadeRaw && resolveShadeQuery(shadeRaw).exactMatches.length > 0) disallowedCount += 1;
+				}
 				imported.push({
 					id: generateSafeId("ROW"),
 					shadeQuery: picked ? picked.shadeCode : shadeRaw,
 					selectedMatch: picked,
-					withPelmet: picked?.blindFamily === "Roller" ? withPelmet : true,
+					withPelmet: picked?.blindFamily === "Roller" ? normalizeAllowedPelmetChoice(withPelmet, allowedCatalogs) : true,
 					unitSystem,
 					width: String(widthRaw).trim(),
 					height: String(heightRaw).trim() === "" ? "0" : String(heightRaw).trim(),
@@ -118744,7 +119074,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 			});
 			setExcelNotice({
 				type: "ok",
-				text: `Imported ${imported.length} row(s): ${matchedCount} auto-matched${unmatchedCount > 0 ? `, ${unmatchedCount} need shade selection` : ""}.`
+				text: `Imported ${imported.length} row(s): ${matchedCount} auto-matched${unmatchedCount > 0 ? `, ${unmatchedCount} need shade selection${disallowedCount > 0 ? ` (${disallowedCount} not in your enabled catalogs)` : ""}` : ""}.`
 			});
 		} catch (err) {
 			setExcelNotice({
@@ -118777,16 +119107,18 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 				return;
 			}
 			let matchedCount = 0;
+			let disallowedCount = 0;
 			const autoFilledRows = [];
 			const reviewRows = [];
 			rawRows.slice(0, MAX_QUICK_ROWS).forEach((r, i) => {
 				const query = (r.shadeCode || "").trim();
-				const { exactMatches, suggestions } = query ? resolveShadeQuery(query) : {
+				const { exactMatches, suggestions } = query ? resolveShadeQuery(query, allowedCatalogs) : {
 					exactMatches: [],
 					suggestions: []
 				};
 				const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
 				if (picked) matchedCount += 1;
+				else if (query && resolveShadeQuery(query).exactMatches.length > 0) disallowedCount += 1;
 				const driveType = r.drive === "Motorized" ? "Motorized" : "Manual";
 				const remoteType = driveType === "Motorized" ? r.remote === "dual" || r.remote === "multi" || r.remote === "none" ? r.remote : "single" : "none";
 				const unitSystem = r.unit === "cm" ? "cm" : "in";
@@ -118796,7 +119128,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 					3,
 					4
 				].includes(r.parts) ? r.parts : 1;
-				const withPelmet = picked?.blindFamily === "Roller" ? r.pelmet !== false : true;
+				const withPelmet = picked?.blindFamily === "Roller" ? normalizeAllowedPelmetChoice(r.pelmet !== false, allowedCatalogs) : true;
 				const mechanismSide = r.side === "Left" ? "Left" : "Right";
 				const quantity = Math.max(1, Math.min(5e3, Math.round(r.quantity || 1)));
 				const widthStr = r.width && r.width > 0 ? String(r.width) : "";
@@ -118851,8 +119183,8 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 			});
 			const unmatchedCount = autoFilledRows.length - matchedCount;
 			setAiStatus({
-				type: "ok",
-				text: `Auto-filled ${autoFilledRows.length} Excel row(s) below (${matchedCount} shade(s) matched${unmatchedCount > 0 ? `, ${unmatchedCount} need shade code check` : ""}). Review rows directly in the sheet and click Submit to PO.`
+				type: disallowedCount > 0 ? "warn" : "ok",
+				text: `Auto-filled ${autoFilledRows.length} Excel row(s) below (${matchedCount} shade(s) matched${unmatchedCount > 0 ? `, ${unmatchedCount} need shade code check${disallowedCount > 0 ? ` — ${disallowedCount} not in your enabled catalogs` : ""}` : ""}). Review rows directly in the sheet and click Submit to PO.`
 			});
 		} catch (err) {
 			setAiStatus({
@@ -118866,7 +119198,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 	function handleConfirmHandwrittenReview() {
 		if (!handwrittenReviewModal) return;
 		const converted = handwrittenReviewModal.rows.filter((r) => r.included).map((r) => {
-			const { exactMatches, suggestions } = r.shadeCode.trim() ? resolveShadeQuery(r.shadeCode.trim()) : {
+			const { exactMatches, suggestions } = r.shadeCode.trim() ? resolveShadeQuery(r.shadeCode.trim(), allowedCatalogs) : {
 				exactMatches: [],
 				suggestions: []
 			};
@@ -118876,7 +119208,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 				id: r.id || generateSafeId("ROW"),
 				shadeQuery: picked ? picked.shadeCode : r.shadeCode,
 				selectedMatch: picked,
-				withPelmet: picked?.blindFamily === "Roller" ? r.pelmet : true,
+				withPelmet: picked?.blindFamily === "Roller" ? normalizeAllowedPelmetChoice(r.pelmet, allowedCatalogs) : true,
 				unitSystem: r.unit,
 				width: r.width.trim(),
 				height: r.height.trim() === "" ? "0" : r.height.trim(),
@@ -118934,7 +119266,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 	const computedRows = (0, import_react.useMemo)(() => {
 		return rows.map((row, index) => {
 			const match = row.selectedMatch;
-			const resolution = row.shadeQuery.trim() ? resolveShadeQuery(row.shadeQuery) : {
+			const resolution = row.shadeQuery.trim() ? resolveShadeQuery(row.shadeQuery, allowedCatalogs) : {
 				exactMatches: [],
 				suggestions: []
 			};
@@ -118956,6 +119288,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 			const partWidthInches = widthInches > 0 ? widthInches / safeSplit : 0;
 			const actualSqFt = partWidthInches > 0 && heightInches > 0 ? Number((partWidthInches * heightInches / 144).toFixed(2)) : 0;
 			const queryTrimmed = row.shadeQuery.trim();
+			const blockedByCatalog = Boolean(queryTrimmed && !match && resolution.suggestions.length === 0 && resolveShadeQuery(queryTrimmed).exactMatches.length > 0);
 			if (!match) return {
 				row,
 				index,
@@ -118985,12 +119318,13 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 				heightOutOfBounds: false,
 				isAutoMatched: false,
 				isUnmatched: Boolean(queryTrimmed),
+				blockedByCatalog,
 				belowMoq: false,
 				moqBreakdown: null,
 				isReady: false,
 				lineItem: null
 			};
-			const effectiveWithPelmet = match.blindFamily === "Roller" ? row.withPelmet : true;
+			const effectiveWithPelmet = match.blindFamily === "Roller" ? normalizeAllowedPelmetChoice(row.withPelmet, allowedCatalogs) : true;
 			const product = match.blindFamily === "Roller" ? getRollerProductVariant(effectiveWithPelmet) : match.product;
 			const minSqFt = getMinChargeableSqFt(product);
 			const hasValidDims = parsedW > 0 && hasHeightInput && Number.isFinite(rawParsedH) && rawParsedH >= 0;
@@ -119091,6 +119425,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 				heightOutOfBounds,
 				isAutoMatched,
 				isUnmatched,
+				blockedByCatalog: false,
 				belowMoq,
 				moqBreakdown,
 				isReady,
@@ -119101,7 +119436,8 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 		rows,
 		discountPercent,
 		gstSlab,
-		transportSettings
+		transportSettings,
+		allowedCatalogs
 	]);
 	const summary = (0, import_react.useMemo)(() => {
 		const readyItems = [];
@@ -119146,6 +119482,66 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 		transportSettings,
 		shippingAddress
 	]);
+	const availableTabs = (0, import_react.useMemo)(() => {
+		const customizedRollerProd = resolveSpecialtyProduct(SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER, customProducts);
+		const curtainTrackProd = resolveSpecialtyProduct(SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK, customProducts);
+		const honeycombProd = resolveSpecialtyProduct(SPECIALTY_PRODUCT_IDS.HONEYCOMB, customProducts);
+		const builtinIds = /* @__PURE__ */ new Set([
+			SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
+			SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
+			SPECIALTY_PRODUCT_IDS.HONEYCOMB
+		]);
+		const extraActiveProducts = customProducts.filter((cp) => cp.active && !builtinIds.has(cp.id) && isCatalogAllowed(cp.id, allowedCatalogs));
+		const allowedStandardFamilies = [
+			isRollerFamilyAllowed(allowedCatalogs) ? "Roller" : null,
+			isCatalogAllowed("zebra-blind", allowedCatalogs) ? "Zebra" : null,
+			isCatalogAllowed("wooden-blind", allowedCatalogs) ? "Wooden" : null,
+			isCatalogAllowed("roman-blind", allowedCatalogs) ? "Roman" : null
+		].filter((label) => Boolean(label));
+		return [
+			...standardTabAllowed ? [{
+				id: "standard",
+				title: allowedStandardFamilies.length > 0 ? allowedStandardFamilies.join(" · ") : "Roller · Zebra · Wooden · Roman",
+				subtitle: "Direct shade entry",
+				icon: "standard"
+			}] : [],
+			...customizedRollerProd && isCatalogAllowed(customizedRollerProd.id, allowedCatalogs) ? [{
+				id: customizedRollerProd.id,
+				title: "Customized Blind",
+				subtitle: "Roller · Zebra",
+				icon: "custom",
+				product: customizedRollerProd
+			}] : [],
+			...curtainTrackProd && isCatalogAllowed(curtainTrackProd.id, allowedCatalogs) ? [{
+				id: curtainTrackProd.id,
+				title: "Curtain Track",
+				subtitle: "Arabian / 3-Pleat",
+				icon: "track",
+				product: curtainTrackProd
+			}] : [],
+			...honeycombProd && customProducts.some((cp) => cp.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && cp.active) && isCatalogAllowed(honeycombProd.id, allowedCatalogs) ? [{
+				id: honeycombProd.id,
+				title: "Honeycomb",
+				subtitle: "Cellular / TDBU",
+				icon: "honeycomb",
+				product: honeycombProd
+			}] : [],
+			...extraActiveProducts.map((cp) => ({
+				id: cp.id,
+				title: cp.categoryLabel || cp.name,
+				subtitle: cp.code,
+				icon: "custom",
+				product: cp
+			}))
+		];
+	}, [
+		customProducts,
+		allowedCatalogs,
+		standardTabAllowed
+	]);
+	(0, import_react.useEffect)(() => {
+		if (availableTabs.length > 0 && !availableTabs.some((tb) => tb.id === orderTab)) setOrderTab(availableTabs[0].id);
+	}, [availableTabs, orderTab]);
 	const familyBadgeStyles = {
 		Roller: "bg-blue-100 text-blue-900 border-2 border-blue-400 font-bold",
 		Zebra: "bg-purple-100 text-purple-900 border-2 border-purple-400 font-bold",
@@ -119254,104 +119650,77 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 									]
 								})
 							]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "hidden md:grid grid-cols-4 lg:grid-cols-2 gap-2 lg:w-[232px] shrink-0",
-							children: [
-								{
+						}), (() => {
+							const showcaseTiles = [
+								...isRollerFamilyAllowed(allowedCatalogs) ? [{
 									label: "Roller",
 									src: "/src/assets/images/shade_roller_solar_1796669424852.jpg",
 									tabId: "standard"
-								},
-								{
+								}] : [],
+								...isCatalogAllowed("zebra-blind", allowedCatalogs) ? [{
 									label: "Zebra",
 									src: "/src/assets/images/shade_zebra_dual_1796669424548.jpg",
 									tabId: "standard"
-								},
-								{
+								}] : [],
+								...isCatalogAllowed(SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER, allowedCatalogs) ? [{
 									label: "Custom Print",
 									src: "/src/assets/images/custom_printed_blind_showcase_1797917725434.jpg",
 									tabId: SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER
-								},
-								{
+								}] : [],
+								...isCatalogAllowed(SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK, allowedCatalogs) ? [{
 									label: "Curtain Track",
 									src: "/src/assets/images/curtain_track_arabian_wave_1797917724224.jpg",
 									tabId: SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK
-								}
-							].map((tile) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => {
-									setOrderTab(tile.tabId);
-									setCustomAddedNotice(null);
-								},
-								className: "group relative aspect-[16/9] rounded-lg overflow-hidden border border-white/30 bg-slate-900/60 shadow-md cursor-pointer text-left",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-									src: tile.src,
-									alt: tile.label,
-									referrerPolicy: "no-referrer",
-									className: "w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-[9px] font-semibold text-white truncate",
-									children: tile.label
-								})]
-							}, tile.label))
-						})]
+								}] : []
+							];
+							if (showcaseTiles.length === 0) return null;
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "hidden md:grid grid-cols-4 lg:grid-cols-2 gap-2 lg:w-[232px] shrink-0",
+								children: showcaseTiles.map((tile) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => {
+										setOrderTab(tile.tabId);
+										setCustomAddedNotice(null);
+									},
+									className: "group relative aspect-[16/9] rounded-lg overflow-hidden border border-white/30 bg-slate-900/60 shadow-md cursor-pointer text-left",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: tile.src,
+										alt: tile.label,
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-[9px] font-semibold text-white truncate",
+										children: tile.label
+									})]
+								}, tile.label))
+							});
+						})()]
 					})
 				]
 			}),
 			(() => {
-				const customizedRollerProd = resolveSpecialtyProduct(SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER, customProducts);
-				const curtainTrackProd = resolveSpecialtyProduct(SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK, customProducts);
-				const honeycombProd = resolveSpecialtyProduct(SPECIALTY_PRODUCT_IDS.HONEYCOMB, customProducts);
-				const builtinIds = /* @__PURE__ */ new Set([
-					SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
-					SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
-					SPECIALTY_PRODUCT_IDS.HONEYCOMB
-				]);
-				const extraActiveProducts = customProducts.filter((cp) => cp.active && !builtinIds.has(cp.id));
-				const tabs = [
-					{
-						id: "standard",
-						title: "Roller · Zebra · Wooden · Roman",
-						subtitle: "Direct shade entry",
-						icon: "standard"
-					},
-					...customizedRollerProd ? [{
-						id: customizedRollerProd.id,
-						title: "Customized Blind",
-						subtitle: "Roller · Zebra",
-						icon: "custom",
-						product: customizedRollerProd
-					}] : [],
-					...curtainTrackProd ? [{
-						id: curtainTrackProd.id,
-						title: "Curtain Track",
-						subtitle: "Arabian / 3-Pleat",
-						icon: "track",
-						product: curtainTrackProd
-					}] : [],
-					...honeycombProd && customProducts.some((cp) => cp.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && cp.active) ? [{
-						id: honeycombProd.id,
-						title: "Honeycomb",
-						subtitle: "Cellular / TDBU",
-						icon: "honeycomb",
-						product: honeycombProd
-					}] : [],
-					...extraActiveProducts.map((cp) => ({
-						id: cp.id,
-						title: cp.categoryLabel || cp.name,
-						subtitle: cp.code,
-						icon: "custom",
-						product: cp
-					}))
-				];
-				const activeSpecialtyTab = tabs.find((tb) => tb.id === orderTab && tb.id !== "standard");
+				if (availableTabs.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-white/95 border border-[#E2E5E9] rounded-2xl p-10 text-center space-y-2 shadow-sm",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-7 h-7 text-amber-600 mx-auto" }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-sm font-bold text-[#11161D]",
+							children: "No catalogs are currently enabled for your account"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-xs text-[#525C68]",
+							children: "Please contact SSG Admin to enable one or more blind catalogs for your account."
+						})
+					]
+				});
+				const activeSpecialtyTab = availableTabs.find((tb) => tb.id === orderTab && tb.id !== "standard");
 				const isHoneycombUpcoming = activeSpecialtyTab?.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && !customProducts.some((cp) => cp.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && cp.active);
 				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 						className: "bg-white/92 backdrop-blur-md border-2 border-white/80 rounded-2xl p-2 shadow-[0_8px_28px_rgba(15,23,42,0.14)]",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "flex items-center gap-2 overflow-x-auto pb-0.5 snap-x",
-							children: tabs.map((tab) => {
+							children: availableTabs.map((tab) => {
 								const isActive = orderTab === tab.id;
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
@@ -119428,7 +119797,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 									className: "text-sm text-slate-600 leading-relaxed max-w-md",
 									children: "Online ordering for Honeycomb blinds is launching soon. Until then, please place orders for Roller, Zebra, Wooden, Roman, Customized Blind, or Curtain Track."
 								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								standardTabAllowed && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "pt-1",
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
@@ -119503,7 +119872,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 					})
 				] });
 			})(),
-			orderTab === "standard" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+			orderTab === "standard" && standardTabAllowed && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "bg-white/92 backdrop-blur-md border-2 border-white/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_8px_28px_rgba(15,23,42,0.12)]",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -119855,39 +120224,46 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 																		})]
 																	})]
 																})]
-															}), isRoller ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																className: "flex flex-wrap items-center gap-2",
-																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																	className: "text-[11px] font-bold text-slate-600 shrink-0",
-																	children: "Pelmet:"
-																}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																	className: "inline-flex items-center p-0.5 bg-slate-200 border border-slate-300 rounded-md",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																		type: "button",
-																		onClick: () => updateRow(row.id, (p) => ({
-																			...p,
-																			withPelmet: true
-																		})),
-																		className: `px-2.5 py-1 text-xs font-bold rounded transition-colors cursor-pointer whitespace-nowrap ${row.withPelmet ? "bg-blue-600 text-white shadow-sm" : "text-slate-800 hover:text-slate-950"}`,
-																		children: t.qoPelmetWith
-																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																		type: "button",
-																		onClick: () => updateRow(row.id, (p) => ({
-																			...p,
-																			withPelmet: false
-																		})),
-																		className: `px-2.5 py-1 text-xs font-bold rounded transition-colors cursor-pointer whitespace-nowrap ${!row.withPelmet ? "bg-blue-600 text-white shadow-sm" : "text-slate-800 hover:text-slate-950"}`,
-																		children: t.qoPelmetWithout
+															}), isRoller ? (() => {
+																const rowPelmet = normalizeAllowedPelmetChoice(row.withPelmet, allowedCatalogs);
+																return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "flex flex-wrap items-center gap-2",
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "text-[11px] font-bold text-slate-600 shrink-0",
+																		children: "Pelmet:"
+																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																		className: "inline-flex items-center p-0.5 bg-slate-200 border border-slate-300 rounded-md",
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																			type: "button",
+																			disabled: !allowWithPelmet,
+																			title: !allowWithPelmet ? "With Pelmet not enabled for your account" : void 0,
+																			onClick: () => updateRow(row.id, (p) => ({
+																				...p,
+																				withPelmet: true
+																			})),
+																			className: `px-2.5 py-1 text-xs font-bold rounded transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${rowPelmet ? "bg-blue-600 text-white shadow-sm cursor-pointer" : "text-slate-800 hover:text-slate-950 cursor-pointer"}`,
+																			children: t.qoPelmetWith
+																		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																			type: "button",
+																			disabled: !allowWithoutPelmet,
+																			title: !allowWithoutPelmet ? "Without Pelmet not enabled for your account" : void 0,
+																			onClick: () => updateRow(row.id, (p) => ({
+																				...p,
+																				withPelmet: false
+																			})),
+																			className: `px-2.5 py-1 text-xs font-bold rounded transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${!rowPelmet ? "bg-blue-600 text-white shadow-sm cursor-pointer" : "text-slate-800 hover:text-slate-950 cursor-pointer"}`,
+																			children: t.qoPelmetWithout
+																		})]
 																	})]
-																})]
-															}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+																});
+															})() : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 																className: "text-xs font-semibold text-slate-600",
 																children: t.qoPelmetNotRequired(t.qoBlindFamilies[match.blindFamily])
 															})]
 														});
 													})() : row.shadeQuery.trim() ? resolution.suggestions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 														className: "text-xs font-bold text-red-600 flex items-center gap-1",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-3.5 h-3.5 text-red-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [t.qoNoShadeFound, " (Check catalogue code)"] })]
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-3.5 h-3.5 text-red-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: c.blockedByCatalog ? "Shade belongs to a catalog not enabled for your account" : `${t.qoNoShadeFound} (Check catalogue code)` })]
 													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 														className: "text-xs font-bold text-slate-700",
 														children: [resolution.suggestions.length, " matching shades"]
@@ -120766,7 +121142,7 @@ function QuickOrderSheet({ dealerUid, resetSignal = 0, token, discountPercent = 
 																value: row.shadeCode,
 																onChange: (e) => {
 																	const val = e.target.value;
-																	const { exactMatches, suggestions } = val.trim() ? resolveShadeQuery(val.trim()) : {
+																	const { exactMatches, suggestions } = val.trim() ? resolveShadeQuery(val.trim(), allowedCatalogs) : {
 																		exactMatches: [],
 																		suggestions: []
 																	};
@@ -122264,7 +122640,15 @@ function formatDateDdMmYyyy$1(isoOrDate) {
 	if (Number.isNaN(dt.getTime())) return isoOrDate;
 	return `${String(dt.getDate()).padStart(2, "0")}-${String(dt.getMonth() + 1).padStart(2, "0")}-${dt.getFullYear()}`;
 }
-function triggerOrderPrint(onBlocked) {
+function triggerOrderPrint(onBlocked, options) {
+	if (isNativeAndroid()) {
+		if (hasNativeFilesPlugin() && options?.buildHtml) {
+			options.buildHtml().then((html) => printHtmlNatively(html, options.jobName || "SSG Proforma Invoice", "a4")).catch(() => onBlocked?.());
+			return;
+		}
+		onBlocked?.();
+		return;
+	}
 	let triggered = false;
 	const onBeforePrint = () => {
 		triggered = true;
@@ -122304,7 +122688,7 @@ async function getEmbeddedLogoSrc$1() {
 	} catch {}
 	return `${window.location.origin}${COMPANY_LOGO_URL}`;
 }
-async function downloadPrintableOrderHtml(params) {
+async function buildPrintableOrderHtml(params) {
 	const { order, items, dealerCode, dealer, buyerOverride, transportSettings = DEFAULT_TRANSPORT_SETTINGS, lang, dispatchLabel, notes } = params;
 	const buyer = buyerOverride ?? getInitialBuyerDetails(order, dealer);
 	const { totalQty, totalSqFt, blind5Taxable, blind9Taxable, blind18Taxable, accessoriesTaxable, gst5Amount, gst9Amount, gst18Amount, additionalDiscountPercent, additionalDiscountAmount, subtotal, shortAndExcess, grandTotal, freightLabel, freightDisplay, discountLabel, is50PctTrade, effectiveSlab } = computeProformaBreakdown(order, items, buyer.address, transportSettings, dealer?.gstSlab, dealer?.defaultCourierCharge);
@@ -122360,7 +122744,7 @@ async function downloadPrintableOrderHtml(params) {
           <td class="r mono bold">${escapeHtml$1(formatCurrency(lineAmount))}</td>
         </tr>`;
 	}).join("");
-	const html = `<!doctype html>
+	return `<!doctype html>
 <html lang="${lang === "gu" ? "gu-IN" : "en-IN"}">
 <head>
   <meta charset="UTF-8" />
@@ -122561,15 +122945,10 @@ async function downloadPrintableOrderHtml(params) {
   </div>
 </body>
 </html>`;
-	const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = `Proforma-${order.orderNumber}-PO-${order.poNumber || "sheet"}.html`.replace(/[^a-zA-Z0-9._-]/g, "-");
-	document.body.appendChild(a);
-	a.click();
-	document.body.removeChild(a);
-	window.setTimeout(() => URL.revokeObjectURL(url), 1e3);
+}
+async function downloadPrintableOrderHtml(params) {
+	const html = await buildPrintableOrderHtml(params);
+	await saveOrDownloadBlob(new Blob([html], { type: "text/html;charset=utf-8" }), `Proforma-${params.order.orderNumber}-PO-${params.order.poNumber || "sheet"}.html`.replace(/[^a-zA-Z0-9._-]/g, "-"), "text/html;charset=utf-8", true);
 }
 // src/utils/dealerAddressActions.ts
 async function saveDealerSavedAddresses(params) {
@@ -123509,13 +123888,7 @@ function dataUrlToFile(dataUrl, fileName) {
 function downloadDataUrlFile(dataUrl, fileName) {
 	const safeName = (fileName || "custom-artwork.jpg").replace(/[^a-zA-Z0-9._-]+/g, "-");
 	const finalName = /\.(png|jpe?g|webp)$/i.test(safeName) ? safeName : `${safeName}.jpg`;
-	const link = document.createElement("a");
-	link.href = dataUrl;
-	link.download = finalName;
-	link.style.display = "none";
-	document.body.appendChild(link);
-	link.click();
-	document.body.removeChild(link);
+	saveOrDownloadDataUrl(dataUrl, finalName, finalName.endsWith(".png") ? "image/png" : finalName.endsWith(".webp") ? "image/webp" : "image/jpeg", true);
 }
 /**
 * Convert a base64 image data URL into a PNG Blob (required by ClipboardItem in Chromium).
@@ -126230,16 +126603,7 @@ function dateStamp() {
 	return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
 }
 function triggerBlobDownload(content, filename, mimeType) {
-	const blob = new Blob([content], { type: mimeType });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = filename;
-	a.rel = "noopener";
-	document.body.appendChild(a);
-	a.click();
-	document.body.removeChild(a);
-	window.setTimeout(() => URL.revokeObjectURL(url), 1e3);
+	saveOrDownloadBlob(new Blob([content], { type: mimeType }), filename, mimeType.split(";")[0], true);
 }
 /** Escapes CSV fields and neutralizes spreadsheet formula injection (=, +, -, @, tab, CR). */
 function csvCell(value) {
@@ -170777,7 +171141,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-DLoEiKRL.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-u2MZ3ngj.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -171944,7 +172308,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-BCOiMOvh.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-CYOTr1vm.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -175763,13 +176127,21 @@ async function downloadStickersLegalPdf(params) {
 		}
 		pageNum++;
 	}
-	const safePo = (order.poNumber || order.orderNumber || "Order").replace(/[^a-zA-Z0-9_-]/g, "_");
-	doc.save(`SSG_Size_Stickers_LEGAL_${safePo}_${order.orderNumber.replace(/\//g, "-")}.pdf`);
+	const filename = `SSG_Size_Stickers_LEGAL_${(order.poNumber || order.orderNumber || "Order").replace(/[^a-zA-Z0-9_-]/g, "_")}_${order.orderNumber.replace(/\//g, "-")}.pdf`;
+	if (hasNativeFilesPlugin()) {
+		await saveOrDownloadBlob(doc.output("blob"), filename, "application/pdf", true);
+		return;
+	}
+	doc.save(filename);
 }
 /**
-* Clean zero-size hidden iframe printing.
+* Clean zero-size hidden iframe printing (web) or native Android PrintManager (APK).
 */
-function printStickersHtmlInIframe(html) {
+function printStickersHtmlInIframe(html, jobName = "SSG Size Stickers") {
+	if (isNativeAndroid()) {
+		if (hasNativeFilesPlugin()) return printHtmlNatively(html, jobName, "legal").then(() => void 0);
+		return Promise.reject(/* @__PURE__ */ new Error("Native Android printing requires the updated APK"));
+	}
 	return new Promise((resolve, reject) => {
 		try {
 			const existing = document.getElementById("ssg-sticker-print-iframe");
@@ -175880,7 +176252,7 @@ function SizeStickersModal({ order, items, onClose }) {
 				template,
 				startSlot,
 				showCutBorders
-			}));
+			}), `SSG Stickers ${order.orderNumber}`);
 		} catch {
 			setPrintErrorNotice(true);
 		} finally {
@@ -175898,6 +176270,8 @@ function SizeStickersModal({ order, items, onClose }) {
 				startSlot,
 				showCutBorders
 			});
+		} catch {
+			setPrintErrorNotice(true);
 		} finally {
 			setDownloadingPdf(false);
 		}
@@ -176431,6 +176805,126 @@ function SizeStickersModal({ order, items, onClose }) {
 	});
 }
 // src/components/AdminPanel.tsx
+function CatalogAccessSelector({ useAllCatalogs, selectedIds, customProducts, onChangeMode, onChangeSelectedIds, compact = false }) {
+	const options = (0, import_react.useMemo)(() => getAllCatalogOptions(customProducts), [customProducts]);
+	const selectedSet = (0, import_react.useMemo)(() => new Set(selectedIds), [selectedIds]);
+	const standardOpts = options.filter((o) => o.group === "standard");
+	const specialtyOpts = options.filter((o) => o.group !== "standard");
+	function toggleId(id) {
+		if (selectedSet.has(id)) onChangeSelectedIds(selectedIds.filter((item) => item !== id));
+		else onChangeSelectedIds([...selectedIds, id]);
+	}
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: `bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg ${compact ? "p-2.5 space-y-2" : "p-3 space-y-2.5"}`,
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "flex flex-wrap items-center justify-between gap-2",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+				className: "text-xs font-semibold text-[#11161D]",
+				children: "Catalog Access Permission"
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "inline-flex rounded-md border border-[#CBD5E1] bg-white p-0.5",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: () => onChangeMode(true),
+					className: `px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${useAllCatalogs ? "bg-[#1D4ED8] text-white" : "text-[#475569] hover:text-[#11161D]"}`,
+					children: "All Catalogs"
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: () => onChangeMode(false),
+					className: `px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${!useAllCatalogs ? "bg-[#1D4ED8] text-white" : "text-[#475569] hover:text-[#11161D]"}`,
+					children: "Selected Only"
+				})]
+			})]
+		}), useAllCatalogs ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+			className: "text-[11px] text-[#525C68]",
+			children: "Customer can browse, configure shades, search, and order across all standard and active specialty catalogs."
+		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "space-y-2",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center justify-between gap-2 text-[11px]",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: "text-[#475569] font-medium tabular-nums",
+						children: [
+							selectedIds.length,
+							" of ",
+							options.length,
+							" catalogs enabled"
+						]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => onChangeSelectedIds(options.map((o) => o.id)),
+								className: "font-semibold text-[#1D4ED8] hover:underline cursor-pointer",
+								children: "Select All"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[#CBD5E1]",
+								children: "|"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => onChangeSelectedIds([]),
+								className: "font-semibold text-[#64748B] hover:text-[#11161D] hover:underline cursor-pointer",
+								children: "Clear"
+							})
+						]
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "space-y-2 max-h-48 overflow-y-auto pr-1",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1",
+						children: "Standard Blind Catalogs"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-2 gap-1.5",
+						children: standardOpts.map((opt) => {
+							const checked = selectedSet.has(opt.id);
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: `flex items-start gap-2 px-2.5 py-1.5 rounded border text-xs cursor-pointer transition-colors ${checked ? "bg-[#EFF6FF] border-[#93C5FD] text-[#11161D] font-semibold" : "bg-white border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1]"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "checkbox",
+									checked,
+									onChange: () => toggleId(opt.id),
+									className: "mt-0.5 rounded border-[#CBD5E1] text-[#1D4ED8]"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "leading-snug",
+									children: opt.label
+								})]
+							}, opt.id);
+						})
+					})] }), specialtyOpts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1",
+						children: "Specialty & Custom Catalogs"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-2 gap-1.5",
+						children: specialtyOpts.map((opt) => {
+							const checked = selectedSet.has(opt.id);
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: `flex items-start gap-2 px-2.5 py-1.5 rounded border text-xs cursor-pointer transition-colors ${checked ? "bg-[#EFF6FF] border-[#93C5FD] text-[#11161D] font-semibold" : "bg-white border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1]"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "checkbox",
+									checked,
+									onChange: () => toggleId(opt.id),
+									className: "mt-0.5 rounded border-[#CBD5E1] text-[#1D4ED8]"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "leading-snug",
+									children: [opt.label, !opt.active ? " (Inactive)" : ""]
+								})]
+							}, opt.id);
+						})
+					})] })]
+				}),
+				selectedIds.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-[11px] font-medium text-[#B91C1C]",
+					children: "Select at least 1 catalog above, or switch to All Catalogs."
+				})
+			]
+		})]
+	});
+}
 function AdminPanel({ token, activeSection, onSectionChange, transportSettings = DEFAULT_TRANSPORT_SETTINGS, onTransportSettingsChange, shadeImages = {}, onShadeImagesChange, customProducts = [], onCustomProductsChange, ordersOverride, onOrdersChange, dealersOverride, onDealersChange, loadingOrdersOverride, loadingDealersOverride, lastSyncedAt, onManualRefreshAll, externalOrderToOpen, onExternalOrderOpened }) {
 	const { lang, t } = useI18n();
 	const [internalOrders, setInternalOrders] = (0, import_react.useState)([]);
@@ -176525,10 +177019,15 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 	const [dealerCourierChargeInput, setDealerCourierChargeInput] = (0, import_react.useState)("");
 	const [dealerGstNo, setDealerGstNo] = (0, import_react.useState)("");
 	const [dealerAddress, setDealerAddress] = (0, import_react.useState)("");
+	const [dealerUseAllCatalogs, setDealerUseAllCatalogs] = (0, import_react.useState)(true);
+	const [dealerAllowedCatalogs, setDealerAllowedCatalogs] = (0, import_react.useState)([]);
+	const [dealerFormError, setDealerFormError] = (0, import_react.useState)("");
 	const [savingDealer, setSavingDealer] = (0, import_react.useState)(false);
 	const [reviewingDealerId, setReviewingDealerId] = (0, import_react.useState)(null);
 	const [pendingDiscounts, setPendingDiscounts] = (0, import_react.useState)({});
 	const [pendingGstSlabs, setPendingGstSlabs] = (0, import_react.useState)({});
+	const [pendingCatalogModes, setPendingCatalogModes] = (0, import_react.useState)({});
+	const [pendingAllowedCatalogsMap, setPendingAllowedCatalogsMap] = (0, import_react.useState)({});
 	const [createOpen, setCreateOpen] = (0, import_react.useState)(false);
 	const [newCode, setNewCode] = (0, import_react.useState)("");
 	const [newCompany, setNewCompany] = (0, import_react.useState)("");
@@ -176540,6 +177039,8 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 	const [newDiscountPercent, setNewDiscountPercent] = (0, import_react.useState)(0);
 	const [newGstSlab, setNewGstSlab] = (0, import_react.useState)("auto");
 	const [newCourierChargeInput, setNewCourierChargeInput] = (0, import_react.useState)("");
+	const [newUseAllCatalogs, setNewUseAllCatalogs] = (0, import_react.useState)(true);
+	const [newAllowedCatalogs, setNewAllowedCatalogs] = (0, import_react.useState)([]);
 	const [discountManuallyEdited, setDiscountManuallyEdited] = (0, import_react.useState)(false);
 	const [createError, setCreateError] = (0, import_react.useState)("");
 	const [creatingDealer, setCreatingDealer] = (0, import_react.useState)(false);
@@ -177091,19 +177592,31 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 		setDealerCourierChargeInput(typeof d.defaultCourierCharge === "number" && Number.isFinite(d.defaultCourierCharge) ? String(d.defaultCourierCharge) : "");
 		setDealerGstNo(d.tradeLicenseId || "");
 		setDealerAddress(d.shippingAddress || "");
+		const restrictedList = sanitizeAllowedCatalogs(d.allowedCatalogs);
+		setDealerUseAllCatalogs(restrictedList === void 0);
+		setDealerAllowedCatalogs(restrictedList || []);
+		setDealerFormError("");
 	}
 	async function handleQuickReviewDealer(d, nextAccountStatus) {
+		const mode = pendingCatalogModes[d.uid] || (Array.isArray(d.allowedCatalogs) ? "selected" : "all");
+		const draftCatalogs = sanitizeAllowedCatalogs(pendingAllowedCatalogsMap[d.uid] ?? d.allowedCatalogs ?? []) || [];
+		if (nextAccountStatus === "approved" && mode === "selected" && draftCatalogs.length === 0) {
+			setLoadError(`Please select at least 1 catalog for ${d.companyName} or switch to All Catalogs.`);
+			return;
+		}
 		setReviewingDealerId(d.uid);
 		setLoadError("");
 		const chosenDiscount = pendingDiscounts[d.uid] ?? (typeof d.discountPercent === "number" ? d.discountPercent : getDefaultDiscountForDealerCode(d.dealerCode));
 		const finalDiscount = nextAccountStatus === "approved" ? Math.max(0, Math.min(90, Number(chosenDiscount) || 0)) : d.discountPercent ?? 0;
 		const finalGstSlab = pendingGstSlabs[d.uid] ?? d.gstSlab ?? "auto";
+		const nextAllowedCatalogs = mode === "all" ? null : draftCatalogs;
 		try {
 			const updated = await adminUpdateDealer(d.uid, {
 				accountStatus: nextAccountStatus,
 				...nextAccountStatus === "approved" ? {
 					discountPercent: finalDiscount,
-					gstSlab: finalGstSlab
+					gstSlab: finalGstSlab,
+					allowedCatalogs: nextAllowedCatalogs
 				} : {}
 			}, token, d);
 			if (auth.currentUser && nextAccountStatus === "approved" && updated.email) await adminCreateDealerInvite({
@@ -177115,7 +177628,8 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 				tradeLicenseId: updated.tradeLicenseId,
 				shippingAddress: updated.shippingAddress,
 				discountPercent: finalDiscount,
-				gstSlab: finalGstSlab
+				gstSlab: finalGstSlab,
+				allowedCatalogs: nextAllowedCatalogs
 			}).catch(() => null);
 			setDealers((prev) => prev.map((row) => row.uid === updated.uid || row.dealerCode === updated.dealerCode ? updated : row));
 		} catch (err) {
@@ -177127,10 +177641,17 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 	async function handleSaveDealerTerms(e) {
 		e.preventDefault();
 		if (!editingDealer) return;
+		setDealerFormError("");
+		const cleanedCatalogs = sanitizeAllowedCatalogs(dealerAllowedCatalogs) || [];
+		if (!dealerUseAllCatalogs && cleanedCatalogs.length === 0) {
+			setDealerFormError("Select at least 1 catalog or switch Catalog Access to All Catalogs.");
+			return;
+		}
 		setSavingDealer(true);
 		const finalDiscount = Math.max(0, Math.min(90, Number(dealerDiscountPercent) || 0));
 		const trimmedDefaultCourier = dealerCourierChargeInput.trim();
 		const parsedDefaultCourier = trimmedDefaultCourier === "" ? null : Number.isFinite(Number(trimmedDefaultCourier)) && Number(trimmedDefaultCourier) >= 0 ? Math.min(1e5, Number(Number(trimmedDefaultCourier).toFixed(2))) : null;
+		const nextAllowedCatalogs = dealerUseAllCatalogs ? null : cleanedCatalogs;
 		try {
 			const updated = await adminUpdateDealer(editingDealer.uid, {
 				accountStatus: dealerStatus,
@@ -177138,6 +177659,7 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 				discountPercent: finalDiscount,
 				gstSlab: dealerGstSlab,
 				defaultCourierCharge: parsedDefaultCourier,
+				allowedCatalogs: nextAllowedCatalogs,
 				...dealerGstNo.trim().length >= 3 ? { tradeLicenseId: dealerGstNo.trim().toUpperCase() } : {},
 				...dealerAddress.trim().length >= 4 ? { shippingAddress: dealerAddress.trim() } : {}
 			}, token, editingDealer);
@@ -177151,12 +177673,13 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 				shippingAddress: updated.shippingAddress,
 				discountPercent: finalDiscount,
 				gstSlab: dealerGstSlab,
-				defaultCourierCharge: parsedDefaultCourier
+				defaultCourierCharge: parsedDefaultCourier,
+				allowedCatalogs: nextAllowedCatalogs
 			}).catch(() => null);
 			setDealers((prev) => prev.map((d) => d.uid === updated.uid || d.dealerCode === updated.dealerCode ? updated : d));
 			setEditingDealer(null);
 		} catch (err) {
-			if (!(err instanceof ApiError && err.status === 401)) setLoadError(err instanceof Error ? err.message : "Unable to update dealer account.");
+			if (!(err instanceof ApiError && err.status === 401)) setDealerFormError(err instanceof Error ? err.message : "Unable to update dealer account.");
 		} finally {
 			setSavingDealer(false);
 		}
@@ -177164,6 +177687,11 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 	async function handleCreateDealerAccount(e) {
 		e.preventDefault();
 		setCreateError("");
+		const cleanedNewCatalogs = sanitizeAllowedCatalogs(newAllowedCatalogs) || [];
+		if (!newUseAllCatalogs && cleanedNewCatalogs.length === 0) {
+			setCreateError("Please select at least 1 catalog or switch to All Catalogs.");
+			return;
+		}
 		setCreatingDealer(true);
 		const trimmedNewCourier = newCourierChargeInput.trim();
 		const parsedNewCourier = trimmedNewCourier !== "" && Number.isFinite(Number(trimmedNewCourier)) && Number(trimmedNewCourier) >= 0 ? Math.min(1e5, Number(Number(trimmedNewCourier).toFixed(2))) : null;
@@ -177177,7 +177705,8 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 			shippingAddress: newAddress.trim(),
 			discountPercent: Math.max(0, Math.min(90, Number(newDiscountPercent) || 0)),
 			gstSlab: newGstSlab,
-			...parsedNewCourier !== null ? { defaultCourierCharge: parsedNewCourier } : {}
+			...parsedNewCourier !== null ? { defaultCourierCharge: parsedNewCourier } : {},
+			...!newUseAllCatalogs ? { allowedCatalogs: cleanedNewCatalogs } : {}
 		};
 		try {
 			let createdDealer = null;
@@ -177210,6 +177739,7 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 					discountPercent: invite.discountPercent,
 					gstSlab: invite.gstSlab,
 					defaultCourierCharge: invite.defaultCourierCharge,
+					...invite.allowedCatalogs !== void 0 ? { allowedCatalogs: invite.allowedCatalogs } : {},
 					createdAt: invite.createdAt,
 					updatedAt: invite.updatedAt
 				};
@@ -177226,6 +177756,8 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 			setNewDiscountPercent(0);
 			setNewGstSlab("auto");
 			setNewCourierChargeInput("");
+			setNewUseAllCatalogs(true);
+			setNewAllowedCatalogs([]);
 			setDiscountManuallyEdited(false);
 		} catch (err) {
 			setCreateError(err instanceof Error ? err.message : "Could not create customer account.");
@@ -178218,6 +178750,20 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 														]
 													})]
 												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CatalogAccessSelector, {
+													compact: true,
+													useAllCatalogs: (pendingCatalogModes[d.uid] || (Array.isArray(d.allowedCatalogs) ? "selected" : "all")) === "all",
+													selectedIds: pendingAllowedCatalogsMap[d.uid] ?? d.allowedCatalogs ?? [],
+													customProducts,
+													onChangeMode: (useAll) => setPendingCatalogModes((prev) => ({
+														...prev,
+														[d.uid]: useAll ? "all" : "selected"
+													})),
+													onChangeSelectedIds: (nextIds) => setPendingAllowedCatalogsMap((prev) => ({
+														...prev,
+														[d.uid]: nextIds
+													}))
+												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 													className: "pt-2 border-t border-[#E2E5E9] flex flex-wrap items-center justify-end gap-2",
 													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -178360,6 +178906,10 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 																typeof d.defaultCourierCharge === "number" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 																	className: "text-[10px] font-sans font-semibold text-[#1D4ED8]",
 																	children: ["Courier: ", d.defaultCourierCharge > 0 ? formatCurrency(d.defaultCourierCharge) : "Free"]
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																	className: `text-[10px] font-sans font-semibold ${Array.isArray(d.allowedCatalogs) ? "text-[#B45309]" : "text-[#64748B]"}`,
+																	children: formatAllowedCatalogsSummary(d.allowedCatalogs, customProducts)
 																})
 															]
 														}),
@@ -178868,6 +179418,20 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 															})
 														]
 													})]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CatalogAccessSelector, {
+													compact: true,
+													useAllCatalogs: (pendingCatalogModes[d.uid] || (Array.isArray(d.allowedCatalogs) ? "selected" : "all")) === "all",
+													selectedIds: pendingAllowedCatalogsMap[d.uid] ?? d.allowedCatalogs ?? [],
+													customProducts,
+													onChangeMode: (useAll) => setPendingCatalogModes((prev) => ({
+														...prev,
+														[d.uid]: useAll ? "all" : "selected"
+													})),
+													onChangeSelectedIds: (nextIds) => setPendingAllowedCatalogsMap((prev) => ({
+														...prev,
+														[d.uid]: nextIds
+													}))
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 													className: "pt-2 border-t border-[#E2E5E9] flex flex-wrap items-center justify-end gap-2",
@@ -179709,7 +180273,21 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 												disabled: loadingItems,
 												onClick: () => {
 													setPrintBlockedNotice(false);
-													triggerOrderPrint(() => setPrintBlockedNotice(true));
+													triggerOrderPrint(() => setPrintBlockedNotice(true), {
+														jobName: `Proforma ${selectedOrder.orderNumber}`,
+														buildHtml: () => buildPrintableOrderHtml({
+															order: selectedOrder,
+															items: orderItems,
+															companyName: selectedOrder.dealerCompany,
+															dealerCode: selectedOrder.dealerCode || "",
+															dealer: matchedDealer,
+															buyerOverride: buyerDraft ?? void 0,
+															transportSettings,
+															lang,
+															dispatchLabel: dispatchText,
+															notes: orderNotes
+														})
+													});
 												},
 												title: t.ordPrintBtn,
 												"aria-label": t.ordPrintBtn,
@@ -180661,7 +181239,7 @@ Dear *${matchedDealer?.companyName || selectedOrder.dealerCompany || "Valued Par
 			editingDealer && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#11161D]/45 backdrop-blur-[1px]",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "w-full max-w-md bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl",
+					className: "w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center justify-between mb-4",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
@@ -180839,6 +181417,17 @@ Dear *${matchedDealer?.companyName || selectedOrder.dealerCompany || "Valued Par
 									children: t.admDiscountRuleHint
 								})]
 							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CatalogAccessSelector, {
+								useAllCatalogs: dealerUseAllCatalogs,
+								selectedIds: dealerAllowedCatalogs,
+								customProducts,
+								onChangeMode: setDealerUseAllCatalogs,
+								onChangeSelectedIds: setDealerAllowedCatalogs
+							}),
+							dealerFormError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs font-medium text-[#B91C1C]",
+								children: dealerFormError
+							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "pt-3 border-t border-[#E2E5E9] flex justify-end gap-2",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -180860,7 +181449,7 @@ Dear *${matchedDealer?.companyName || selectedOrder.dealerCompany || "Valued Par
 			createOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#11161D]/45 backdrop-blur-[1px]",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "w-full max-w-lg bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl",
+					className: "w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center justify-between mb-4",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
@@ -181057,6 +181646,13 @@ Dear *${matchedDealer?.companyName || selectedOrder.dealerCompany || "Valued Par
 										})] })
 									]
 								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CatalogAccessSelector, {
+								useAllCatalogs: newUseAllCatalogs,
+								selectedIds: newAllowedCatalogs,
+								customProducts,
+								onChangeMode: setNewUseAllCatalogs,
+								onChangeSelectedIds: setNewAllowedCatalogs
 							}),
 							createError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 								className: "text-xs font-medium text-[#B91C1C]",
@@ -181770,28 +182366,20 @@ function PlatformApp() {
 						if (invite) dealer = await withTimeout(claimDealerFromInvite(uid, email, user.displayName || invite.companyName, invite).catch(() => null), 6e3, null);
 					}
 					if (cancelled) return;
-					if (serverRes?.status === "approved" && serverRes?.dealer) {
-						if (serverRes.sessionEnvelope) setStoredSessionEnvelope(serverRes.sessionEnvelope);
+					const reconciled = reconcileServerAndFirestoreDealer(dealer, serverRes?.dealer || null);
+					if (reconciled && reconciled.accountStatus === "approved") {
+						if (serverRes?.sessionEnvelope) setStoredSessionEnvelope(serverRes.sessionEnvelope);
 						setSession({
-							token: serverRes.token || idToken,
+							token: serverRes?.status === "approved" && serverRes?.token ? serverRes.token : idToken,
 							role: "dealer",
-							adminEmail: email || serverRes.dealer.email,
-							phone: serverRes.dealer.phone,
-							dealer: serverRes.dealer
+							adminEmail: email || reconciled.email,
+							phone: reconciled.phone,
+							dealer: reconciled
 						});
 						setWorkspaceRole("dealer");
 						return;
 					}
-					if (dealer && dealer.accountStatus === "approved") {
-						setSession({
-							token: idToken,
-							role: "dealer",
-							adminEmail: email,
-							phone: dealer.phone,
-							dealer
-						});
-						setWorkspaceRole("dealer");
-					} else if (!sessionRef.current) setSession(null);
+					if (!sessionRef.current) setSession(null);
 				}
 			} catch {
 				if (!sessionRef.current) setSession(null);
@@ -182136,7 +182724,7 @@ function PlatformApp() {
 				setSession((prev) => {
 					if (!prev || !prev.dealer) return prev;
 					const cur = prev.dealer;
-					if (cur.discountPercent === latest.discountPercent && (cur.gstSlab || "auto") === (latest.gstSlab || "auto") && cur.accountStatus === latest.accountStatus && cur.tier === latest.tier && cur.paymentTerms === latest.paymentTerms && cur.shippingAddress === latest.shippingAddress && cur.companyName === latest.companyName && cur.tradeLicenseId === latest.tradeLicenseId && cur.updatedAt === latest.updatedAt) return prev;
+					if (cur.discountPercent === latest.discountPercent && (cur.gstSlab || "auto") === (latest.gstSlab || "auto") && JSON.stringify(cur.allowedCatalogs ?? null) === JSON.stringify(latest.allowedCatalogs ?? null) && cur.accountStatus === latest.accountStatus && cur.tier === latest.tier && cur.paymentTerms === latest.paymentTerms && cur.shippingAddress === latest.shippingAddress && cur.companyName === latest.companyName && cur.tradeLicenseId === latest.tradeLicenseId && cur.updatedAt === latest.updatedAt) return prev;
 					return {
 						...prev,
 						dealer: latest
@@ -182165,6 +182753,22 @@ function PlatformApp() {
 	const watchedDealerUid = session?.dealer?.uid || "";
 	const watchedDiscountPercent = session?.dealer ? typeof session.dealer.discountPercent === "number" ? session.dealer.discountPercent : getDefaultDiscountForDealerCode(session.dealer.dealerCode) : 0;
 	const watchedGstSlab = session?.dealer?.gstSlab || "auto";
+	const watchedAllowedCatalogs = session?.role === "admin" ? void 0 : session?.dealer?.allowedCatalogs;
+	(0, import_react.useEffect)(() => {
+		if (session?.role === "admin" || !Array.isArray(watchedAllowedCatalogs)) return;
+		if (!isCatalogAllowed(activeProduct.id, watchedAllowedCatalogs)) {
+			const firstAllowed = SHADE_CATALOG.find((p) => isCatalogAllowed(p.id, watchedAllowedCatalogs));
+			if (firstAllowed) setActiveProduct(firstAllowed);
+			else if (dealerView === "configurator") setDealerView("quick-order");
+		}
+		if (configuringCustomProduct && !isCatalogAllowed(configuringCustomProduct.id, watchedAllowedCatalogs)) setConfiguringCustomProduct(null);
+	}, [
+		session?.role,
+		watchedAllowedCatalogs,
+		activeProduct.id,
+		configuringCustomProduct,
+		dealerView
+	]);
 	(0, import_react.useEffect)(() => {
 		if (!watchedDealerUid) {
 			hydratedDraftUidRef.current = null;
@@ -182661,7 +183265,18 @@ function PlatformApp() {
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "font-mono font-semibold text-[#0F172A] bg-slate-100 border border-slate-200 px-2 py-0.5 rounded",
 										children: getGstSlabLabel(activeDealer.gstSlab)
-									})
+									}),
+									Array.isArray(activeDealer.allowedCatalogs) && !isAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										"aria-hidden": "true",
+										children: "·"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono font-semibold text-[#1D4ED8] bg-blue-50 border border-blue-200 px-2 py-0.5 rounded whitespace-nowrap",
+										children: [
+											"Catalogs:",
+											" ",
+											formatAllowedCatalogsSummary(activeDealer.allowedCatalogs, customProducts)
+										]
+									})] })
 								] }),
 								isAdmin && lastSyncLabel && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									"aria-hidden": "true",
@@ -182930,6 +183545,7 @@ function PlatformApp() {
 							shippingAddress: activeDealer.shippingAddress,
 							shadeImages,
 							customProducts,
+							allowedCatalogs: isAdmin ? void 0 : activeDealer.allowedCatalogs,
 							draftItemCount: draftItems.length,
 							onAddCustomLineItem: handleAddLineItem,
 							onOpenDraftPo: () => setDraftDrawerOpen(true),
@@ -182938,11 +183554,13 @@ function PlatformApp() {
 						dealerView === "catalog" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DealerCatalog, {
 							discountPercent: activeDiscountPercent,
 							customProducts,
+							allowedCatalogs: isAdmin ? void 0 : activeDealer.allowedCatalogs,
 							onSelectProduct: handleSelectProduct,
 							onSelectCustomProduct: (cp) => setConfiguringCustomProduct(cp)
 						}),
 						dealerView === "configurator" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BlindConfigurator, {
 							initialProduct: activeProduct,
+							allowedCatalogs: isAdmin ? void 0 : activeDealer.allowedCatalogs,
 							discountPercent: activeDiscountPercent,
 							gstSlab: activeDealer.gstSlab,
 							transportSettings,

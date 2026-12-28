@@ -1,5 +1,6 @@
 import { SHADE_CATALOG } from '../data/catalog';
 import { getShadeAliasInfo } from '../data/shadeAliases';
+import { isBlindFamilyAllowed } from './catalogAccess';
 import type { ShadeCategory, ShadeMaterial, ShadeProduct } from '../types';
 
 export type BlindFamily = 'Roller' | 'Zebra' | 'Wooden' | 'Roman';
@@ -89,7 +90,10 @@ export const ALL_SHADE_INDEX: ShadeMatch[] = (() => {
   return entries;
 })();
 
-export function resolveShadeQuery(rawQuery: string): ShadeResolutionResult {
+export function resolveShadeQuery(
+  rawQuery: string,
+  allowedCatalogs?: string[] | null
+): ShadeResolutionResult {
   const trimmed = rawQuery.trim();
   if (!trimmed) {
     return { exactMatches: [], suggestions: [] };
@@ -101,8 +105,16 @@ export function resolveShadeQuery(rawQuery: string): ShadeResolutionResult {
     return { exactMatches: [], suggestions: [] };
   }
 
+  const searchableIndex = Array.isArray(allowedCatalogs)
+    ? ALL_SHADE_INDEX.filter((m) => isBlindFamilyAllowed(m.blindFamily, allowedCatalogs))
+    : ALL_SHADE_INDEX;
+
+  if (searchableIndex.length === 0) {
+    return { exactMatches: [], suggestions: [] };
+  }
+
   // Tier 1: Exact full normalized match or exact code-alias match (e.g. "B700-2", "A7041", "SSG 7041")
-  const tier1 = ALL_SHADE_INDEX.filter(
+  const tier1 = searchableIndex.filter(
     (m) => m.normalizedFull === qFull || (/\d/.test(qFull) && m.aliasTokens.includes(qFull))
   );
 
@@ -110,7 +122,7 @@ export function resolveShadeQuery(rawQuery: string): ShadeResolutionResult {
   const tier2 =
     tier1.length > 0
       ? []
-      : ALL_SHADE_INDEX.filter(
+      : searchableIndex.filter(
           (m) => m.normalizedNoSsg === qNoSsg || m.normalizedNoSsg === qFull
         );
 
@@ -118,7 +130,7 @@ export function resolveShadeQuery(rawQuery: string): ShadeResolutionResult {
   const tier3 =
     tier1.length > 0 || tier2.length > 0 || qNoSsg.length < 2
       ? []
-      : ALL_SHADE_INDEX.filter((m) => m.normalizedBare === qNoSsg && m.normalizedBare.length >= 2);
+      : searchableIndex.filter((m) => m.normalizedBare === qNoSsg && m.normalizedBare.length >= 2);
 
   const exactMatches = tier1.length > 0 ? tier1 : tier2.length > 0 ? tier2 : tier3;
 
@@ -127,7 +139,7 @@ export function resolveShadeQuery(rawQuery: string): ShadeResolutionResult {
   const suggestionMatches: ShadeMatch[] = [];
   const seenSuggestionKey = new Set<string>(exactMatches.map((m) => m.key));
 
-  for (const m of ALL_SHADE_INDEX) {
+  for (const m of searchableIndex) {
     if (seenSuggestionKey.has(m.key)) continue;
     const prefixMatch =
       m.normalizedFull.startsWith(qFull) ||

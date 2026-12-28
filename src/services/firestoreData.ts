@@ -29,6 +29,7 @@ import {
   getDefaultDiscountForDealerCode,
 } from '../data/catalog';
 import { sanitizeCustomizedBlindDefinition } from '../data/customProductTemplates';
+import { sanitizeAllowedCatalogs } from '../utils/catalogAccess';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   OperationType,
@@ -183,6 +184,9 @@ function mapDealerDoc(id: string, data: Record<string, unknown>): DealerAccount 
       typeof data.defaultCourierCharge === 'number' && Number.isFinite(data.defaultCourierCharge)
         ? clampNum(data.defaultCourierCharge, 0, 100000, 0)
         : undefined,
+    ...(sanitizeAllowedCatalogs(data.allowedCatalogs) !== undefined
+      ? { allowedCatalogs: sanitizeAllowedCatalogs(data.allowedCatalogs) }
+      : {}),
     approvedAt: clampStr(data.approvedAt, 60, '') || undefined,
     approvedBy: clampStr(data.approvedBy, 150, '') || undefined,
     createdAt: tsToIso(data.createdAt),
@@ -610,6 +614,9 @@ function buildFirestoreDealerCreatePayload(
           ),
         }
       : {}),
+    ...(sanitizeAllowedCatalogs(dealer.allowedCatalogs) !== undefined
+      ? { allowedCatalogs: sanitizeAllowedCatalogs(dealer.allowedCatalogs) }
+      : {}),
     approvedAt: clampStr(dealer.approvedAt || (safeStatus === 'approved' ? nowIso : ''), 60),
     approvedBy: clampStr(
       dealer.approvedBy || (safeStatus === 'approved' ? approvedByEmail : ''),
@@ -680,6 +687,9 @@ export async function adminMirrorDealerToFirestore(dealer: DealerAccount): Promi
                   clampNum(dealer.defaultCourierCharge, 0, 100000, 0).toFixed(2)
                 ),
               }
+            : {}),
+          ...(sanitizeAllowedCatalogs(dealer.allowedCatalogs) !== undefined
+            ? { allowedCatalogs: sanitizeAllowedCatalogs(dealer.allowedCatalogs) }
             : {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -818,6 +828,7 @@ export interface DealerInviteRecord {
   discountPercent: number;
   gstSlab?: GstSlab;
   defaultCourierCharge?: number;
+  allowedCatalogs?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -858,6 +869,9 @@ export async function fetchDealerInviteByEmail(
         typeof data.defaultCourierCharge === 'number' && Number.isFinite(data.defaultCourierCharge)
           ? clampNum(data.defaultCourierCharge, 0, 100000, 0)
           : undefined,
+      ...(sanitizeAllowedCatalogs(data.allowedCatalogs) !== undefined
+        ? { allowedCatalogs: sanitizeAllowedCatalogs(data.allowedCatalogs) }
+        : {}),
       createdAt: tsToIso(data.createdAt),
       updatedAt: tsToIso(data.updatedAt),
     };
@@ -948,6 +962,9 @@ export async function claimDealerFromInvite(
         ...(typeof invite.defaultCourierCharge === 'number' &&
         Number.isFinite(invite.defaultCourierCharge)
           ? { defaultCourierCharge: clampNum(invite.defaultCourierCharge, 0, 100000, 0) }
+          : {}),
+        ...(sanitizeAllowedCatalogs(invite.allowedCatalogs) !== undefined
+          ? { allowedCatalogs: sanitizeAllowedCatalogs(invite.allowedCatalogs) }
           : {}),
         approvedAt: invite.accountStatus === 'approved' ? nowIso : '',
         approvedBy: invite.accountStatus === 'approved' ? BOOTSTRAPPED_ADMIN_EMAIL : '',
@@ -1258,6 +1275,7 @@ export async function adminUpdateDealer(
     discountPercent?: number;
     gstSlab?: GstSlab;
     defaultCourierCharge?: number | null;
+    allowedCatalogs?: string[] | null;
     tradeLicenseId?: string;
     shippingAddress?: string;
     companyName?: string;
@@ -1302,6 +1320,11 @@ export async function adminUpdateDealer(
           clampNum(updates.defaultCourierCharge, 0, 100000, 0).toFixed(2)
         );
       }
+      if (updates.allowedCatalogs === null) {
+        payload.allowedCatalogs = deleteField();
+      } else if (Array.isArray(updates.allowedCatalogs)) {
+        payload.allowedCatalogs = sanitizeAllowedCatalogs(updates.allowedCatalogs) || [];
+      }
       if (updates.tradeLicenseId !== undefined) {
         payload.tradeLicenseId = clampStr(updates.tradeLicenseId.toUpperCase(), 60);
       }
@@ -1343,6 +1366,9 @@ export async function adminUpdateDealer(
         };
         if (updates.defaultCourierCharge === null) {
           delete upsertPayload.defaultCourierCharge;
+        }
+        if (updates.allowedCatalogs === null) {
+          delete upsertPayload.allowedCatalogs;
         }
         await setDoc(ref, upsertPayload);
         updatedIds.add(safeDocId);
@@ -1459,6 +1485,7 @@ export async function adminCreateDealerInvite(params: {
   discountPercent: number;
   gstSlab?: GstSlab;
   defaultCourierCharge?: number | null;
+  allowedCatalogs?: string[] | null;
 }): Promise<DealerInviteRecord> {
   const email = normalizeEmail(params.email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -1492,6 +1519,9 @@ export async function adminCreateDealerInvite(params: {
               clampNum(params.defaultCourierCharge, 0, 100000, 0).toFixed(2)
             ),
           }
+        : {}),
+      ...(Array.isArray(params.allowedCatalogs)
+        ? { allowedCatalogs: sanitizeAllowedCatalogs(params.allowedCatalogs) || [] }
         : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1538,6 +1568,9 @@ export async function fetchAllDealerInvites(): Promise<DealerInviteRecord[]> {
             Number.isFinite(data.defaultCourierCharge)
               ? clampNum(data.defaultCourierCharge, 0, 100000, 0)
               : undefined,
+          ...(sanitizeAllowedCatalogs(data.allowedCatalogs) !== undefined
+            ? { allowedCatalogs: sanitizeAllowedCatalogs(data.allowedCatalogs) }
+            : {}),
           createdAt: tsToIso(data.createdAt),
           updatedAt: tsToIso(data.updatedAt),
         };

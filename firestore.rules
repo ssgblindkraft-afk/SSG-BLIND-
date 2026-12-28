@@ -70,7 +70,7 @@ service cloud.firestore {
         'savedAddresses',
         'accountStatus', 'paymentTerms', 'creditLimit', 'committedBalance', 'tier',
         'discountPercent', 'approvedAt', 'approvedBy', 'createdAt', 'updatedAt',
-        'gstSlab', 'defaultCourierCharge'
+        'gstSlab', 'defaultCourierCharge', 'allowedCatalogs'
       ])
       && isValidId(data.uid)
       && isValidStr(data.dealerCode, 2, 40)
@@ -107,6 +107,11 @@ service cloud.firestore {
       && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
       && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
       && (!('defaultCourierCharge' in data) || (data.defaultCourierCharge is number && data.defaultCourierCharge >= 0 && data.defaultCourierCharge <= 100000))
+      && (!('allowedCatalogs' in data) || (
+        data.allowedCatalogs is list &&
+        data.allowedCatalogs.size() <= 100 &&
+        (data.allowedCatalogs.size() == 0 || isValidId(data.allowedCatalogs[0]))
+      ))
       && isValidStr(data.approvedAt, 0, 60)
       && isValidStr(data.approvedBy, 0, 150)
       && data.createdAt is timestamp
@@ -124,7 +129,7 @@ service cloud.firestore {
         'dealerCode', 'companyName', 'contactName', 'email', 'phone',
         'tradeLicenseId', 'shippingAddress', 'accountStatus',
         'paymentTerms', 'tier', 'discountPercent', 'createdAt', 'updatedAt',
-        'gstSlab', 'defaultCourierCharge'
+        'gstSlab', 'defaultCourierCharge', 'allowedCatalogs'
       ])
       && isValidStr(data.dealerCode, 2, 40)
       && isValidStr(data.companyName, 2, 120)
@@ -139,6 +144,11 @@ service cloud.firestore {
       && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
       && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
       && (!('defaultCourierCharge' in data) || (data.defaultCourierCharge is number && data.defaultCourierCharge >= 0 && data.defaultCourierCharge <= 100000))
+      && (!('allowedCatalogs' in data) || (
+        data.allowedCatalogs is list &&
+        data.allowedCatalogs.size() <= 100 &&
+        (data.allowedCatalogs.size() == 0 || isValidId(data.allowedCatalogs[0]))
+      ))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -578,6 +588,7 @@ service cloud.firestore {
                 && incoming().discountPercent == 0
                 && (!('gstSlab' in incoming()) || incoming().gstSlab == 'auto')
                 && !('defaultCourierCharge' in incoming())
+                && !('allowedCatalogs' in incoming())
               ) ||
               (
                 request.auth.token.email is string
@@ -592,6 +603,10 @@ service cloud.firestore {
                 && (!('defaultCourierCharge' in incoming()) || (
                   'defaultCourierCharge' in get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data &&
                   incoming().defaultCourierCharge == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.defaultCourierCharge
+                ))
+                && (!('allowedCatalogs' in incoming()) || (
+                  'allowedCatalogs' in get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data &&
+                  incoming().allowedCatalogs == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.allowedCatalogs
                 ))
               )
             )

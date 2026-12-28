@@ -67,6 +67,14 @@ import type {
   TransportSettings,
   UnitSystem,
 } from '../types';
+import {
+  getAllowedRollerPelmetOptions,
+  isAnyStandardCatalogAllowed,
+  isBlindFamilyAllowed,
+  isCatalogAllowed,
+  isRollerFamilyAllowed,
+  normalizeAllowedPelmetChoice,
+} from '../utils/catalogAccess';
 import { formatCurrency, formatWholeCurrency, generateSafeId } from '../utils/formatters';
 import { compressImageFileToDataUrl, resolveShadeImageUrl } from '../utils/shadeImageLookup';
 import {
@@ -110,6 +118,7 @@ interface QuickOrderSheetProps {
   shippingAddress?: string;
   shadeImages?: Record<string, string>;
   customProducts?: CustomProductDefinition[];
+  allowedCatalogs?: string[];
   draftItemCount?: number;
   onAddCustomLineItem?: (item: ConfiguredLineItem) => void;
   onOpenDraftPo?: () => void;
@@ -170,21 +179,31 @@ function serializeQuickRows(rows: QuickOrderRow[]): StoredQuickOrderRow[] {
   }));
 }
 
-function hydrateQuickRows(stored: StoredQuickOrderRow[]): QuickOrderRow[] {
+function hydrateQuickRows(
+  stored: StoredQuickOrderRow[],
+  allowedCatalogs?: string[]
+): QuickOrderRow[] {
   return stored.map((r) => {
     let selectedMatch: ShadeMatch | null = null;
     if (r.selectedMatchKey) {
-      selectedMatch = ALL_SHADE_INDEX.find((m) => m.key === r.selectedMatchKey) || null;
+      const candidate = ALL_SHADE_INDEX.find((m) => m.key === r.selectedMatchKey) || null;
+      if (candidate && isBlindFamilyAllowed(candidate.blindFamily, allowedCatalogs)) {
+        selectedMatch = candidate;
+      }
     }
     if (!selectedMatch && r.shadeQuery?.trim()) {
-      const { exactMatches } = resolveShadeQuery(r.shadeQuery);
+      const { exactMatches } = resolveShadeQuery(r.shadeQuery, allowedCatalogs);
       if (exactMatches.length > 0) selectedMatch = exactMatches[0];
     }
+    const rawWithPelmet = typeof r.withPelmet === 'boolean' ? r.withPelmet : true;
     return {
       id: r.id || generateSafeId('ROW'),
       shadeQuery: r.shadeQuery || '',
       selectedMatch,
-      withPelmet: typeof r.withPelmet === 'boolean' ? r.withPelmet : true,
+      withPelmet:
+        selectedMatch?.blindFamily === 'Roller'
+          ? normalizeAllowedPelmetChoice(rawWithPelmet, allowedCatalogs)
+          : rawWithPelmet,
       unitSystem: r.unitSystem === 'cm' ? 'cm' : 'in',
       width: typeof r.width === 'string' ? r.width : '',
       height: typeof r.height === 'string' ? r.height : '',
@@ -209,6 +228,7 @@ export function QuickOrderSheet({
   shippingAddress = '',
   shadeImages = {},
   customProducts = [],
+  allowedCatalogs,
   draftItemCount = 0,
   onAddCustomLineItem,
   onOpenDraftPo,
@@ -217,6 +237,9 @@ export function QuickOrderSheet({
   const { t } = useI18n();
   const [orderTab, setOrderTab] = useState<string>('standard');
   const [customAddedNotice, setCustomAddedNotice] = useState<string | null>(null);
+  const { allowWithPelmet, allowWithoutPelmet } = getAllowedRollerPelmetOptions(allowedCatalogs);
+  const standardTabAllowed = isAnyStandardCatalogAllowed(allowedCatalogs);
+
   const [defaultUnit, setDefaultUnit] = useState<UnitSystem>(() => {
     const saved = loadQuickOrderState(dealerUid);
     return saved?.defaultUnit || 'in';
@@ -224,7 +247,7 @@ export function QuickOrderSheet({
   const [rows, setRows] = useState<QuickOrderRow[]>(() => {
     const saved = loadQuickOrderState(dealerUid);
     if (saved && saved.rows.length > 0) {
-      return hydrateQuickRows(saved.rows);
+      return hydrateQuickRows(saved.rows, allowedCatalogs);
     }
     return [createBlankRow('in')];
   });
@@ -264,13 +287,50 @@ export function QuickOrderSheet({
       const saved = loadQuickOrderState(dealerUid);
       if (saved && saved.rows.length > 0) {
         setDefaultUnit(saved.defaultUnit);
-        setRows(hydrateQuickRows(saved.rows));
+        setRows(hydrateQuickRows(saved.rows, allowedCatalogs));
       } else {
         setDefaultUnit('in');
         setRows([createBlankRow('in')]);
       }
     }
-  }, [dealerUid]);
+  }, [dealerUid, allowedCatalogs]);
+
+  // Re-validate active sheet rows if Admin updates allowedCatalogs in real time
+  useEffect(() => {
+    setRows((prev) => {
+      let changed = false;
+      const next = prev.map((row) => {
+        if (row.selectedMatch && !isBlindFamilyAllowed(row.selectedMatch.blindFamily, allowedCatalogs)) {
+          changed = true;
+          return { ...row, selectedMatch: null };
+        }
+        if (row.selectedMatch?.blindFamily === 'Roller') {
+          const normalizedPelmet = normalizeAllowedPelmetChoice(row.withPelmet, allowedCatalogs);
+          if (normalizedPelmet !== row.withPelmet) {
+            changed = true;
+            return { ...row, withPelmet: normalizedPelmet };
+          }
+        }
+        if (!row.selectedMatch && row.shadeQuery.trim()) {
+          const { exactMatches } = resolveShadeQuery(row.shadeQuery, allowedCatalogs);
+          if (exactMatches.length > 0) {
+            changed = true;
+            const picked = exactMatches[0];
+            return {
+              ...row,
+              selectedMatch: picked,
+              withPelmet:
+                picked.blindFamily === 'Roller'
+                  ? normalizeAllowedPelmetChoice(row.withPelmet, allowedCatalogs)
+                  : true,
+            };
+          }
+        }
+        return row;
+      });
+      return changed ? next : prev;
+    });
+  }, [allowedCatalogs]);
 
   useEffect(() => {
     if (!dealerUid || hydratedUidRef.current !== dealerUid) {
@@ -326,7 +386,7 @@ export function QuickOrderSheet({
   }
 
   function handleShadeInputChange(rowId: string, value: string) {
-    const { exactMatches } = resolveShadeQuery(value);
+    const { exactMatches } = resolveShadeQuery(value, allowedCatalogs);
     updateRow(rowId, (prev) => {
       if (exactMatches.length > 0) {
         const sameFamilyMatch =
@@ -337,7 +397,10 @@ export function QuickOrderSheet({
           ...prev,
           shadeQuery: value,
           selectedMatch: picked,
-          withPelmet: picked.blindFamily === 'Roller' ? prev.withPelmet : true,
+          withPelmet:
+            picked.blindFamily === 'Roller'
+              ? normalizeAllowedPelmetChoice(prev.withPelmet, allowedCatalogs)
+              : true,
         };
       }
       return {
@@ -353,7 +416,10 @@ export function QuickOrderSheet({
       ...prev,
       shadeQuery: match.shadeCode,
       selectedMatch: match,
-      withPelmet: match.blindFamily === 'Roller' ? prev.withPelmet : true,
+      withPelmet:
+        match.blindFamily === 'Roller'
+          ? normalizeAllowedPelmetChoice(prev.withPelmet, allowedCatalogs)
+          : true,
     }));
     setFocusedRowId(null);
   }
@@ -511,6 +577,7 @@ export function QuickOrderSheet({
       const imported: QuickOrderRow[] = [];
       let matchedCount = 0;
       let unmatchedCount = 0;
+      let disallowedCount = 0;
 
       for (const cells of dataRows) {
         if (!Array.isArray(cells)) continue;
@@ -575,17 +642,26 @@ export function QuickOrderSheet({
           .slice(0, 80);
 
         const { exactMatches, suggestions } = shadeRaw
-          ? resolveShadeQuery(shadeRaw)
+          ? resolveShadeQuery(shadeRaw, allowedCatalogs)
           : { exactMatches: [], suggestions: [] };
         const picked = exactMatches[0] || (suggestions.length === 1 ? suggestions[0] : null);
-        if (picked) matchedCount += 1;
-        else unmatchedCount += 1;
+        if (picked) {
+          matchedCount += 1;
+        } else {
+          unmatchedCount += 1;
+          if (shadeRaw && resolveShadeQuery(shadeRaw).exactMatches.length > 0) {
+            disallowedCount += 1;
+          }
+        }
 
         imported.push({
           id: generateSafeId('ROW'),
           shadeQuery: picked ? picked.shadeCode : shadeRaw,
           selectedMatch: picked,
-          withPelmet: picked?.blindFamily === 'Roller' ? withPelmet : true,
+          withPelmet:
+            picked?.blindFamily === 'Roller'
+              ? normalizeAllowedPelmetChoice(withPelmet, allowedCatalogs)
+              : true,
           unitSystem,
           width: String(widthRaw).trim(),
           height: String(heightRaw).trim() === '' ? '0' : String(heightRaw).trim(),
@@ -615,7 +691,13 @@ export function QuickOrderSheet({
 
       setExcelNotice({
         type: 'ok',
-        text: `Imported ${imported.length} row(s): ${matchedCount} auto-matched${unmatchedCount > 0 ? `, ${unmatchedCount} need shade selection` : ''}.`,
+        text: `Imported ${imported.length} row(s): ${matchedCount} auto-matched${
+          unmatchedCount > 0
+            ? `, ${unmatchedCount} need shade selection${
+                disallowedCount > 0 ? ` (${disallowedCount} not in your enabled catalogs)` : ''
+              }`
+            : ''
+        }.`,
       });
     } catch (err) {
       setExcelNotice({
@@ -668,16 +750,21 @@ export function QuickOrderSheet({
       }
 
       let matchedCount = 0;
+      let disallowedCount = 0;
       const autoFilledRows: QuickOrderRow[] = [];
       const reviewRows: HandwrittenReviewRow[] = [];
 
       rawRows.slice(0, MAX_QUICK_ROWS).forEach((r, i) => {
         const query = (r.shadeCode || '').trim();
         const { exactMatches, suggestions } = query
-          ? resolveShadeQuery(query)
+          ? resolveShadeQuery(query, allowedCatalogs)
           : { exactMatches: [], suggestions: [] };
         const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
-        if (picked) matchedCount += 1;
+        if (picked) {
+          matchedCount += 1;
+        } else if (query && resolveShadeQuery(query).exactMatches.length > 0) {
+          disallowedCount += 1;
+        }
 
         const driveType: DriveType = r.drive === 'Motorized' ? 'Motorized' : 'Manual';
         const remoteType: RemoteType =
@@ -690,7 +777,10 @@ export function QuickOrderSheet({
         const splitParts: SplitParts = (
           r.parts && [1, 2, 3, 4].includes(r.parts) ? r.parts : 1
         ) as SplitParts;
-        const withPelmet = picked?.blindFamily === 'Roller' ? r.pelmet !== false : true;
+        const withPelmet =
+          picked?.blindFamily === 'Roller'
+            ? normalizeAllowedPelmetChoice(r.pelmet !== false, allowedCatalogs)
+            : true;
         const mechanismSide: MechanismSide = r.side === 'Left' ? 'Left' : 'Right';
         const quantity = Math.max(1, Math.min(5000, Math.round(r.quantity || 1)));
         const widthStr = r.width && r.width > 0 ? String(r.width) : '';
@@ -761,9 +851,13 @@ export function QuickOrderSheet({
 
       const unmatchedCount = autoFilledRows.length - matchedCount;
       setAiStatus({
-        type: 'ok',
+        type: disallowedCount > 0 ? 'warn' : 'ok',
         text: `Auto-filled ${autoFilledRows.length} Excel row(s) below (${matchedCount} shade(s) matched${
-          unmatchedCount > 0 ? `, ${unmatchedCount} need shade code check` : ''
+          unmatchedCount > 0
+            ? `, ${unmatchedCount} need shade code check${
+                disallowedCount > 0 ? ` — ${disallowedCount} not in your enabled catalogs` : ''
+              }`
+            : ''
         }). Review rows directly in the sheet and click Submit to PO.`,
       });
     } catch (err) {
@@ -785,7 +879,7 @@ export function QuickOrderSheet({
 
     const converted: QuickOrderRow[] = included.map((r) => {
       const { exactMatches, suggestions } = r.shadeCode.trim()
-        ? resolveShadeQuery(r.shadeCode.trim())
+        ? resolveShadeQuery(r.shadeCode.trim(), allowedCatalogs)
         : { exactMatches: [], suggestions: [] };
       const picked = exactMatches[0] || (suggestions.length >= 1 ? suggestions[0] : null);
       const remoteVal: RemoteType =
@@ -795,7 +889,10 @@ export function QuickOrderSheet({
         id: r.id || generateSafeId('ROW'),
         shadeQuery: picked ? picked.shadeCode : r.shadeCode,
         selectedMatch: picked,
-        withPelmet: picked?.blindFamily === 'Roller' ? r.pelmet : true,
+        withPelmet:
+          picked?.blindFamily === 'Roller'
+            ? normalizeAllowedPelmetChoice(r.pelmet, allowedCatalogs)
+            : true,
         unitSystem: r.unit,
         width: r.width.trim(),
         height: r.height.trim() === '' ? '0' : r.height.trim(),
@@ -867,7 +964,7 @@ export function QuickOrderSheet({
     return rows.map((row, index) => {
       const match = row.selectedMatch;
       const resolution = row.shadeQuery.trim()
-        ? resolveShadeQuery(row.shadeQuery)
+        ? resolveShadeQuery(row.shadeQuery, allowedCatalogs)
         : { exactMatches: [], suggestions: [] };
 
       const safeSplit: SplitParts = (
@@ -893,6 +990,12 @@ export function QuickOrderSheet({
           : 0;
 
       const queryTrimmed = row.shadeQuery.trim();
+      const blockedByCatalog = Boolean(
+        queryTrimmed &&
+          !match &&
+          resolution.suggestions.length === 0 &&
+          resolveShadeQuery(queryTrimmed).exactMatches.length > 0
+      );
 
       if (!match) {
         return {
@@ -924,6 +1027,7 @@ export function QuickOrderSheet({
           heightOutOfBounds: false,
           isAutoMatched: false,
           isUnmatched: Boolean(queryTrimmed),
+          blockedByCatalog,
           belowMoq: false,
           moqBreakdown: null,
           isReady: false,
@@ -931,7 +1035,10 @@ export function QuickOrderSheet({
         };
       }
 
-      const effectiveWithPelmet = match.blindFamily === 'Roller' ? row.withPelmet : true;
+      const effectiveWithPelmet =
+        match.blindFamily === 'Roller'
+          ? normalizeAllowedPelmetChoice(row.withPelmet, allowedCatalogs)
+          : true;
       const product =
         match.blindFamily === 'Roller'
           ? getRollerProductVariant(effectiveWithPelmet)
@@ -1088,13 +1195,14 @@ export function QuickOrderSheet({
         heightOutOfBounds,
         isAutoMatched,
         isUnmatched,
+        blockedByCatalog: false,
         belowMoq,
         moqBreakdown,
         isReady,
         lineItem,
       };
     });
-  }, [rows, discountPercent, gstSlab, transportSettings]);
+  }, [rows, discountPercent, gstSlab, transportSettings, allowedCatalogs]);
 
   const summary = useMemo(() => {
     const readyItems: ConfiguredLineItem[] = [];
@@ -1147,6 +1255,108 @@ export function QuickOrderSheet({
       gstSummary,
     };
   }, [computedRows, gstSlab, transportSettings, shippingAddress]);
+
+  const availableTabs = useMemo(() => {
+    const customizedRollerProd = resolveSpecialtyProduct(
+      SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
+      customProducts
+    );
+    const curtainTrackProd = resolveSpecialtyProduct(
+      SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
+      customProducts
+    );
+    const honeycombProd = resolveSpecialtyProduct(
+      SPECIALTY_PRODUCT_IDS.HONEYCOMB,
+      customProducts
+    );
+    const builtinIds = new Set<string>([
+      SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
+      SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
+      SPECIALTY_PRODUCT_IDS.HONEYCOMB,
+    ]);
+    const extraActiveProducts = customProducts.filter(
+      (cp) => cp.active && !builtinIds.has(cp.id) && isCatalogAllowed(cp.id, allowedCatalogs)
+    );
+
+    const allowedStandardFamilies = [
+      isRollerFamilyAllowed(allowedCatalogs) ? 'Roller' : null,
+      isCatalogAllowed('zebra-blind', allowedCatalogs) ? 'Zebra' : null,
+      isCatalogAllowed('wooden-blind', allowedCatalogs) ? 'Wooden' : null,
+      isCatalogAllowed('roman-blind', allowedCatalogs) ? 'Roman' : null,
+    ].filter((label): label is string => Boolean(label));
+
+    const tabs: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      icon: 'standard' | 'custom' | 'track' | 'honeycomb';
+      product?: CustomProductDefinition | null;
+    }> = [
+      ...(standardTabAllowed
+        ? [
+            {
+              id: 'standard',
+              title:
+                allowedStandardFamilies.length > 0
+                  ? allowedStandardFamilies.join(' · ')
+                  : 'Roller · Zebra · Wooden · Roman',
+              subtitle: 'Direct shade entry',
+              icon: 'standard' as const,
+            },
+          ]
+        : []),
+      ...(customizedRollerProd && isCatalogAllowed(customizedRollerProd.id, allowedCatalogs)
+        ? [
+            {
+              id: customizedRollerProd.id,
+              title: 'Customized Blind',
+              subtitle: 'Roller · Zebra',
+              icon: 'custom' as const,
+              product: customizedRollerProd,
+            },
+          ]
+        : []),
+      ...(curtainTrackProd && isCatalogAllowed(curtainTrackProd.id, allowedCatalogs)
+        ? [
+            {
+              id: curtainTrackProd.id,
+              title: 'Curtain Track',
+              subtitle: 'Arabian / 3-Pleat',
+              icon: 'track' as const,
+              product: curtainTrackProd,
+            },
+          ]
+        : []),
+      ...(honeycombProd &&
+      customProducts.some((cp) => cp.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && cp.active) &&
+      isCatalogAllowed(honeycombProd.id, allowedCatalogs)
+        ? [
+            {
+              id: honeycombProd.id,
+              title: 'Honeycomb',
+              subtitle: 'Cellular / TDBU',
+              icon: 'honeycomb' as const,
+              product: honeycombProd,
+            },
+          ]
+        : []),
+      ...extraActiveProducts.map((cp) => ({
+        id: cp.id,
+        title: cp.categoryLabel || cp.name,
+        subtitle: cp.code,
+        icon: 'custom' as const,
+        product: cp,
+      })),
+    ];
+
+    return tabs;
+  }, [customProducts, allowedCatalogs, standardTabAllowed]);
+
+  useEffect(() => {
+    if (availableTabs.length > 0 && !availableTabs.some((tb) => tb.id === orderTab)) {
+      setOrderTab(availableTabs[0].id);
+    }
+  }, [availableTabs, orderTab]);
 
   const familyBadgeStyles: Record<'Roller' | 'Zebra' | 'Wooden' | 'Roman', string> = {
     Roller: 'bg-blue-100 text-blue-900 border-2 border-blue-400 font-bold',
@@ -1229,133 +1439,94 @@ export function QuickOrderSheet({
           </div>
 
           {/* Interactive Compact Mini Blind Showcase Strip */}
-          <div className="hidden md:grid grid-cols-4 lg:grid-cols-2 gap-2 lg:w-[232px] shrink-0">
-            {[
-              {
-                label: 'Roller',
-                src: '/src/assets/images/shade_roller_solar_1796669424852.jpg',
-                tabId: 'standard',
-              },
-              {
-                label: 'Zebra',
-                src: '/src/assets/images/shade_zebra_dual_1796669424548.jpg',
-                tabId: 'standard',
-              },
-              {
-                label: 'Custom Print',
-                src: '/src/assets/images/custom_printed_blind_showcase_1797917725434.jpg',
-                tabId: SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
-              },
-              {
-                label: 'Curtain Track',
-                src: '/src/assets/images/curtain_track_arabian_wave_1797917724224.jpg',
-                tabId: SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
-              },
-            ].map((tile) => (
-              <button
-                key={tile.label}
-                type="button"
-                onClick={() => {
-                  setOrderTab(tile.tabId);
-                  setCustomAddedNotice(null);
-                }}
-                className="group relative aspect-[16/9] rounded-lg overflow-hidden border border-white/30 bg-slate-900/60 shadow-md cursor-pointer text-left"
-              >
-                <img
-                  src={tile.src}
-                  alt={tile.label}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
-                <span className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-[9px] font-semibold text-white truncate">
-                  {tile.label}
-                </span>
-              </button>
-            ))}
-          </div>
+          {(() => {
+            const showcaseTiles = [
+              ...(isRollerFamilyAllowed(allowedCatalogs)
+                ? [
+                    {
+                      label: 'Roller',
+                      src: '/src/assets/images/shade_roller_solar_1796669424852.jpg',
+                      tabId: 'standard',
+                    },
+                  ]
+                : []),
+              ...(isCatalogAllowed('zebra-blind', allowedCatalogs)
+                ? [
+                    {
+                      label: 'Zebra',
+                      src: '/src/assets/images/shade_zebra_dual_1796669424548.jpg',
+                      tabId: 'standard',
+                    },
+                  ]
+                : []),
+              ...(isCatalogAllowed(SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER, allowedCatalogs)
+                ? [
+                    {
+                      label: 'Custom Print',
+                      src: '/src/assets/images/custom_printed_blind_showcase_1797917725434.jpg',
+                      tabId: SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
+                    },
+                  ]
+                : []),
+              ...(isCatalogAllowed(SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK, allowedCatalogs)
+                ? [
+                    {
+                      label: 'Curtain Track',
+                      src: '/src/assets/images/curtain_track_arabian_wave_1797917724224.jpg',
+                      tabId: SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
+                    },
+                  ]
+                : []),
+            ];
+            if (showcaseTiles.length === 0) return null;
+            return (
+              <div className="hidden md:grid grid-cols-4 lg:grid-cols-2 gap-2 lg:w-[232px] shrink-0">
+                {showcaseTiles.map((tile) => (
+                  <button
+                    key={tile.label}
+                    type="button"
+                    onClick={() => {
+                      setOrderTab(tile.tabId);
+                      setCustomAddedNotice(null);
+                    }}
+                    className="group relative aspect-[16/9] rounded-lg overflow-hidden border border-white/30 bg-slate-900/60 shadow-md cursor-pointer text-left"
+                  >
+                    <img
+                      src={tile.src}
+                      alt={tile.label}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                    <span className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-[9px] font-semibold text-white truncate">
+                      {tile.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
         </div>
       </div>
 
-      {/* 4-Option Product Type Slider */}
+      {/* Product Type Slider */}
       {(() => {
-        const customizedRollerProd = resolveSpecialtyProduct(
-          SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
-          customProducts
-        );
-        const curtainTrackProd = resolveSpecialtyProduct(
-          SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
-          customProducts
-        );
-        const honeycombProd = resolveSpecialtyProduct(
-          SPECIALTY_PRODUCT_IDS.HONEYCOMB,
-          customProducts
-        );
-        const builtinIds = new Set<string>([
-          SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER,
-          SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK,
-          SPECIALTY_PRODUCT_IDS.HONEYCOMB,
-        ]);
-        const extraActiveProducts = customProducts.filter(
-          (cp) => cp.active && !builtinIds.has(cp.id)
-        );
+        if (availableTabs.length === 0) {
+          return (
+            <div className="bg-white/95 border border-[#E2E5E9] rounded-2xl p-10 text-center space-y-2 shadow-sm">
+              <AlertCircle className="w-7 h-7 text-amber-600 mx-auto" />
+              <p className="text-sm font-bold text-[#11161D]">
+                No catalogs are currently enabled for your account
+              </p>
+              <p className="text-xs text-[#525C68]">
+                Please contact SSG Admin to enable one or more blind catalogs for your account.
+              </p>
+            </div>
+          );
+        }
 
-        const tabs: Array<{
-          id: string;
-          title: string;
-          subtitle: string;
-          icon: 'standard' | 'custom' | 'track' | 'honeycomb';
-          product?: CustomProductDefinition | null;
-        }> = [
-          {
-            id: 'standard',
-            title: 'Roller · Zebra · Wooden · Roman',
-            subtitle: 'Direct shade entry',
-            icon: 'standard',
-          },
-          ...(customizedRollerProd
-            ? [
-                {
-                  id: customizedRollerProd.id,
-                  title: 'Customized Blind',
-                  subtitle: 'Roller · Zebra',
-                  icon: 'custom' as const,
-                  product: customizedRollerProd,
-                },
-              ]
-            : []),
-          ...(curtainTrackProd
-            ? [
-                {
-                  id: curtainTrackProd.id,
-                  title: 'Curtain Track',
-                  subtitle: 'Arabian / 3-Pleat',
-                  icon: 'track' as const,
-                  product: curtainTrackProd,
-                },
-              ]
-            : []),
-          ...(honeycombProd &&
-          customProducts.some((cp) => cp.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && cp.active)
-            ? [
-                {
-                  id: honeycombProd.id,
-                  title: 'Honeycomb',
-                  subtitle: 'Cellular / TDBU',
-                  icon: 'honeycomb' as const,
-                  product: honeycombProd,
-                },
-              ]
-            : []),
-          ...extraActiveProducts.map((cp) => ({
-            id: cp.id,
-            title: cp.categoryLabel || cp.name,
-            subtitle: cp.code,
-            icon: 'custom' as const,
-            product: cp,
-          })),
-        ];
-
-        const activeSpecialtyTab = tabs.find((tb) => tb.id === orderTab && tb.id !== 'standard');
+        const activeSpecialtyTab = availableTabs.find(
+          (tb) => tb.id === orderTab && tb.id !== 'standard'
+        );
         const isHoneycombUpcoming =
           activeSpecialtyTab?.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB &&
           !customProducts.some((cp) => cp.id === SPECIALTY_PRODUCT_IDS.HONEYCOMB && cp.active);
@@ -1364,7 +1535,7 @@ export function QuickOrderSheet({
           <>
             <div className="bg-white/92 backdrop-blur-md border-2 border-white/80 rounded-2xl p-2 shadow-[0_8px_28px_rgba(15,23,42,0.14)]">
               <div className="flex items-center gap-2 overflow-x-auto pb-0.5 snap-x">
-                {tabs.map((tab) => {
+                {availableTabs.map((tab) => {
                   const isActive = orderTab === tab.id;
                   return (
                     <button
@@ -1457,16 +1628,18 @@ export function QuickOrderSheet({
                   <p className="text-sm text-slate-600 leading-relaxed max-w-md">
                     Online ordering for Honeycomb blinds is launching soon. Until then, please place orders for Roller, Zebra, Wooden, Roman, Customized Blind, or Curtain Track.
                   </p>
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setOrderTab('standard')}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#0F172A] hover:bg-slate-800 rounded-xl cursor-pointer shadow-sm"
-                    >
-                      <span>Order Roller / Zebra / Wooden / Roman</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
+                  {standardTabAllowed && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setOrderTab('standard')}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#0F172A] hover:bg-slate-800 rounded-xl cursor-pointer shadow-sm"
+                      >
+                        <span>Order Roller / Zebra / Wooden / Roman</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1540,7 +1713,7 @@ export function QuickOrderSheet({
         );
       })()}
 
-      {orderTab === 'standard' && (
+      {orderTab === 'standard' && standardTabAllowed && (
       <>
       {/* Clean Full-Width Excel Template Import Toolbar */}
       <div className="bg-white/92 backdrop-blur-md border-2 border-white/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_8px_28px_rgba(15,23,42,0.12)]">
@@ -1972,35 +2145,47 @@ export function QuickOrderSheet({
                           </div>
 
                           {isRoller ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[11px] font-bold text-slate-600 shrink-0">
-                                Pelmet:
-                              </span>
-                              <div className="inline-flex items-center p-0.5 bg-slate-200 border border-slate-300 rounded-md">
-                                <button
-                                  type="button"
-                                  onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: true }))}
-                                  className={`px-2.5 py-1 text-xs font-bold rounded transition-colors cursor-pointer whitespace-nowrap ${
-                                    row.withPelmet
-                                      ? 'bg-blue-600 text-white shadow-sm'
-                                      : 'text-slate-800 hover:text-slate-950'
-                                  }`}
-                                >
-                                  {t.qoPelmetWith}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: false }))}
-                                  className={`px-2.5 py-1 text-xs font-bold rounded transition-colors cursor-pointer whitespace-nowrap ${
-                                    !row.withPelmet
-                                      ? 'bg-blue-600 text-white shadow-sm'
-                                      : 'text-slate-800 hover:text-slate-950'
-                                  }`}
-                                >
-                                  {t.qoPelmetWithout}
-                                </button>
-                              </div>
-                            </div>
+                            (() => {
+                              const rowPelmet = normalizeAllowedPelmetChoice(
+                                row.withPelmet,
+                                allowedCatalogs
+                              );
+                              return (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[11px] font-bold text-slate-600 shrink-0">
+                                    Pelmet:
+                                  </span>
+                                  <div className="inline-flex items-center p-0.5 bg-slate-200 border border-slate-300 rounded-md">
+                                    <button
+                                      type="button"
+                                      disabled={!allowWithPelmet}
+                                      title={!allowWithPelmet ? 'With Pelmet not enabled for your account' : undefined}
+                                      onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: true }))}
+                                      className={`px-2.5 py-1 text-xs font-bold rounded transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                                        rowPelmet
+                                          ? 'bg-blue-600 text-white shadow-sm cursor-pointer'
+                                          : 'text-slate-800 hover:text-slate-950 cursor-pointer'
+                                      }`}
+                                    >
+                                      {t.qoPelmetWith}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!allowWithoutPelmet}
+                                      title={!allowWithoutPelmet ? 'Without Pelmet not enabled for your account' : undefined}
+                                      onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: false }))}
+                                      className={`px-2.5 py-1 text-xs font-bold rounded transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                                        !rowPelmet
+                                          ? 'bg-blue-600 text-white shadow-sm cursor-pointer'
+                                          : 'text-slate-800 hover:text-slate-950 cursor-pointer'
+                                      }`}
+                                    >
+                                      {t.qoPelmetWithout}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()
                           ) : (
                             <p className="text-xs font-semibold text-slate-600">
                               {t.qoPelmetNotRequired(t.qoBlindFamilies[match.blindFamily])}
@@ -2012,7 +2197,11 @@ export function QuickOrderSheet({
                       resolution.suggestions.length === 0 ? (
                         <p className="text-xs font-bold text-red-600 flex items-center gap-1">
                           <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                          <span>{t.qoNoShadeFound} (Check catalogue code)</span>
+                          <span>
+                            {c.blockedByCatalog
+                              ? 'Shade belongs to a catalog not enabled for your account'
+                              : `${t.qoNoShadeFound} (Check catalogue code)`}
+                          </span>
                         </p>
                       ) : (
                         <p className="text-xs font-bold text-slate-700">
@@ -2942,7 +3131,7 @@ export function QuickOrderSheet({
                                   onChange={(e) => {
                                     const val = e.target.value;
                                     const { exactMatches, suggestions } = val.trim()
-                                      ? resolveShadeQuery(val.trim())
+                                      ? resolveShadeQuery(val.trim(), allowedCatalogs)
                                       : { exactMatches: [], suggestions: [] };
                                     const picked = exactMatches[0] || (suggestions.length === 1 ? suggestions[0] : null);
                                     setHandwrittenReviewModal((prev) =>

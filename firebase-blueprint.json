@@ -86,6 +86,10 @@
         "defaultCourierCharge": {
           "type": "number"
         },
+        "allowedCatalogs": {
+          "type": "array",
+          "description": "Optional list of catalog/product IDs this customer is permitted to view and order. If omitted, all catalogs are accessible."
+        },
         "approvedAt": {
           "type": "string",
           "minLength": 0,
@@ -189,6 +193,10 @@
         },
         "defaultCourierCharge": {
           "type": "number"
+        },
+        "allowedCatalogs": {
+          "type": "array",
+          "description": "Optional list of catalog/product IDs this customer is permitted to view and order."
         },
         "createdAt": {
           "type": "string",

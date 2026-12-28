@@ -97,7 +97,7 @@ import {
   exportDealersCsv,
   exportOrdersCsv,
 } from '../utils/backupExport';
-import { downloadPrintableOrderHtml, triggerOrderPrint } from '../utils/printOrder';
+import { buildPrintableOrderHtml, downloadPrintableOrderHtml, triggerOrderPrint } from '../utils/printOrder';
 import {
   buildDesignDeptItemShareText,
   buildDesignDeptShareText,
@@ -124,10 +124,180 @@ import {
 } from '../utils/pdfCatalogueExtractor';
 import { getShadeAliasInfo, matchesShadeAliasSearch } from '../data/shadeAliases';
 import { ALL_SHADE_INDEX } from '../utils/shadeResolver';
+import {
+  formatAllowedCatalogsSummary,
+  getAllCatalogOptions,
+  sanitizeAllowedCatalogs,
+} from '../utils/catalogAccess';
 import { AdminProductBuilder } from './AdminProductBuilder';
 import { type EditableBuyerDetails, getInitialBuyerDetails, ProformaInvoiceSheet } from './ProformaInvoiceSheet';
 import { SizeStickersModal } from './SizeStickersModal';
 import { AccountStatusText, OrderStatusText } from './StatusIndicator';
+
+function CatalogAccessSelector({
+  useAllCatalogs,
+  selectedIds,
+  customProducts,
+  onChangeMode,
+  onChangeSelectedIds,
+  compact = false,
+}: {
+  useAllCatalogs: boolean;
+  selectedIds: string[];
+  customProducts: CustomProductDefinition[];
+  onChangeMode: (useAll: boolean) => void;
+  onChangeSelectedIds: (nextIds: string[]) => void;
+  compact?: boolean;
+}) {
+  const options = useMemo(() => getAllCatalogOptions(customProducts), [customProducts]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const standardOpts = options.filter((o) => o.group === 'standard');
+  const specialtyOpts = options.filter((o) => o.group !== 'standard');
+
+  function toggleId(id: string) {
+    if (selectedSet.has(id)) {
+      onChangeSelectedIds(selectedIds.filter((item) => item !== id));
+    } else {
+      onChangeSelectedIds([...selectedIds, id]);
+    }
+  }
+
+  return (
+    <div className={`bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg ${compact ? 'p-2.5 space-y-2' : 'p-3 space-y-2.5'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-[#11161D]">
+          Catalog Access Permission
+        </span>
+        <div className="inline-flex rounded-md border border-[#CBD5E1] bg-white p-0.5">
+          <button
+            type="button"
+            onClick={() => onChangeMode(true)}
+            className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+              useAllCatalogs
+                ? 'bg-[#1D4ED8] text-white'
+                : 'text-[#475569] hover:text-[#11161D]'
+            }`}
+          >
+            All Catalogs
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeMode(false)}
+            className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+              !useAllCatalogs
+                ? 'bg-[#1D4ED8] text-white'
+                : 'text-[#475569] hover:text-[#11161D]'
+            }`}
+          >
+            Selected Only
+          </button>
+        </div>
+      </div>
+
+      {useAllCatalogs ? (
+        <p className="text-[11px] text-[#525C68]">
+          Customer can browse, configure shades, search, and order across all standard and active specialty catalogs.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-[#475569] font-medium tabular-nums">
+              {selectedIds.length} of {options.length} catalogs enabled
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onChangeSelectedIds(options.map((o) => o.id))}
+                className="font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+              >
+                Select All
+              </button>
+              <span className="text-[#CBD5E1]">|</span>
+              <button
+                type="button"
+                onClick={() => onChangeSelectedIds([])}
+                className="font-semibold text-[#64748B] hover:text-[#11161D] hover:underline cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
+                Standard Blind Catalogs
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {standardOpts.map((opt) => {
+                  const checked = selectedSet.has(opt.id);
+                  return (
+                    <label
+                      key={opt.id}
+                      className={`flex items-start gap-2 px-2.5 py-1.5 rounded border text-xs cursor-pointer transition-colors ${
+                        checked
+                          ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#11161D] font-semibold'
+                          : 'bg-white border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleId(opt.id)}
+                        className="mt-0.5 rounded border-[#CBD5E1] text-[#1D4ED8]"
+                      />
+                      <span className="leading-snug">{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {specialtyOpts.length > 0 && (
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
+                  Specialty &amp; Custom Catalogs
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {specialtyOpts.map((opt) => {
+                    const checked = selectedSet.has(opt.id);
+                    return (
+                      <label
+                        key={opt.id}
+                        className={`flex items-start gap-2 px-2.5 py-1.5 rounded border text-xs cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#11161D] font-semibold'
+                            : 'bg-white border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1]'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleId(opt.id)}
+                          className="mt-0.5 rounded border-[#CBD5E1] text-[#1D4ED8]"
+                        />
+                        <span className="leading-snug">
+                          {opt.label}
+                          {!opt.active ? ' (Inactive)' : ''}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {selectedIds.length === 0 && (
+            <p className="text-[11px] font-medium text-[#B91C1C]">
+              Select at least 1 catalog above, or switch to All Catalogs.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export type AdminSection = 'orders' | 'accounts' | 'dispatches' | 'mobiles' | 'catalogue' | 'products';
 
@@ -304,10 +474,15 @@ export function AdminPanel({
   const [dealerCourierChargeInput, setDealerCourierChargeInput] = useState<string>('');
   const [dealerGstNo, setDealerGstNo] = useState<string>('');
   const [dealerAddress, setDealerAddress] = useState<string>('');
+  const [dealerUseAllCatalogs, setDealerUseAllCatalogs] = useState<boolean>(true);
+  const [dealerAllowedCatalogs, setDealerAllowedCatalogs] = useState<string[]>([]);
+  const [dealerFormError, setDealerFormError] = useState<string>('');
   const [savingDealer, setSavingDealer] = useState(false);
   const [reviewingDealerId, setReviewingDealerId] = useState<string | null>(null);
   const [pendingDiscounts, setPendingDiscounts] = useState<Record<string, number>>({});
   const [pendingGstSlabs, setPendingGstSlabs] = useState<Record<string, GstSlab>>({});
+  const [pendingCatalogModes, setPendingCatalogModes] = useState<Record<string, 'all' | 'selected'>>({});
+  const [pendingAllowedCatalogsMap, setPendingAllowedCatalogsMap] = useState<Record<string, string[]>>({});
 
   // Create New Customer Unique Code Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -321,6 +496,8 @@ export function AdminPanel({
   const [newDiscountPercent, setNewDiscountPercent] = useState<number>(0);
   const [newGstSlab, setNewGstSlab] = useState<GstSlab>('auto');
   const [newCourierChargeInput, setNewCourierChargeInput] = useState<string>('');
+  const [newUseAllCatalogs, setNewUseAllCatalogs] = useState<boolean>(true);
+  const [newAllowedCatalogs, setNewAllowedCatalogs] = useState<string[]>([]);
   const [discountManuallyEdited, setDiscountManuallyEdited] = useState(false);
   const [createError, setCreateError] = useState('');
   const [creatingDealer, setCreatingDealer] = useState(false);
@@ -1070,9 +1247,22 @@ export function AdminPanel({
     );
     setDealerGstNo(d.tradeLicenseId || '');
     setDealerAddress(d.shippingAddress || '');
+    const restrictedList = sanitizeAllowedCatalogs(d.allowedCatalogs);
+    setDealerUseAllCatalogs(restrictedList === undefined);
+    setDealerAllowedCatalogs(restrictedList || []);
+    setDealerFormError('');
   }
 
   async function handleQuickReviewDealer(d: DealerAccount, nextAccountStatus: 'approved' | 'suspended') {
+    const mode = pendingCatalogModes[d.uid] || (Array.isArray(d.allowedCatalogs) ? 'selected' : 'all');
+    const draftCatalogs = sanitizeAllowedCatalogs(
+      pendingAllowedCatalogsMap[d.uid] ?? d.allowedCatalogs ?? []
+    ) || [];
+    if (nextAccountStatus === 'approved' && mode === 'selected' && draftCatalogs.length === 0) {
+      setLoadError(`Please select at least 1 catalog for ${d.companyName} or switch to All Catalogs.`);
+      return;
+    }
+
     setReviewingDealerId(d.uid);
     setLoadError('');
     const chosenDiscount =
@@ -1085,13 +1275,18 @@ export function AdminPanel({
         ? Math.max(0, Math.min(90, Number(chosenDiscount) || 0))
         : d.discountPercent ?? 0;
     const finalGstSlab: GstSlab = pendingGstSlabs[d.uid] ?? d.gstSlab ?? 'auto';
+    const nextAllowedCatalogs: string[] | null = mode === 'all' ? null : draftCatalogs;
     try {
       const updated = await adminUpdateDealer(
         d.uid,
         {
           accountStatus: nextAccountStatus,
           ...(nextAccountStatus === 'approved'
-            ? { discountPercent: finalDiscount, gstSlab: finalGstSlab }
+            ? {
+                discountPercent: finalDiscount,
+                gstSlab: finalGstSlab,
+                allowedCatalogs: nextAllowedCatalogs,
+              }
             : {}),
         },
         token,
@@ -1108,6 +1303,7 @@ export function AdminPanel({
           shippingAddress: updated.shippingAddress,
           discountPercent: finalDiscount,
           gstSlab: finalGstSlab,
+          allowedCatalogs: nextAllowedCatalogs,
         }).catch(() => null);
       }
       setDealers((prev) => prev.map((row) => (row.uid === updated.uid || row.dealerCode === updated.dealerCode ? updated : row)));
@@ -1123,6 +1319,13 @@ export function AdminPanel({
   async function handleSaveDealerTerms(e: React.FormEvent) {
     e.preventDefault();
     if (!editingDealer) return;
+    setDealerFormError('');
+    const cleanedCatalogs = sanitizeAllowedCatalogs(dealerAllowedCatalogs) || [];
+    if (!dealerUseAllCatalogs && cleanedCatalogs.length === 0) {
+      setDealerFormError('Select at least 1 catalog or switch Catalog Access to All Catalogs.');
+      return;
+    }
+
     setSavingDealer(true);
     const finalDiscount = Math.max(0, Math.min(90, Number(dealerDiscountPercent) || 0));
     const trimmedDefaultCourier = dealerCourierChargeInput.trim();
@@ -1132,6 +1335,7 @@ export function AdminPanel({
         : Number.isFinite(Number(trimmedDefaultCourier)) && Number(trimmedDefaultCourier) >= 0
           ? Math.min(100000, Number(Number(trimmedDefaultCourier).toFixed(2)))
           : null;
+    const nextAllowedCatalogs: string[] | null = dealerUseAllCatalogs ? null : cleanedCatalogs;
     try {
       const updated = await adminUpdateDealer(
         editingDealer.uid,
@@ -1141,6 +1345,7 @@ export function AdminPanel({
           discountPercent: finalDiscount,
           gstSlab: dealerGstSlab,
           defaultCourierCharge: parsedDefaultCourier,
+          allowedCatalogs: nextAllowedCatalogs,
           ...(dealerGstNo.trim().length >= 3 ? { tradeLicenseId: dealerGstNo.trim().toUpperCase() } : {}),
           ...(dealerAddress.trim().length >= 4 ? { shippingAddress: dealerAddress.trim() } : {}),
         },
@@ -1159,13 +1364,14 @@ export function AdminPanel({
           discountPercent: finalDiscount,
           gstSlab: dealerGstSlab,
           defaultCourierCharge: parsedDefaultCourier,
+          allowedCatalogs: nextAllowedCatalogs,
         }).catch(() => null);
       }
       setDealers((prev) => prev.map((d) => (d.uid === updated.uid || d.dealerCode === updated.dealerCode ? updated : d)));
       setEditingDealer(null);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
-        setLoadError(err instanceof Error ? err.message : 'Unable to update dealer account.');
+        setDealerFormError(err instanceof Error ? err.message : 'Unable to update dealer account.');
       }
     } finally {
       setSavingDealer(false);
@@ -1175,6 +1381,12 @@ export function AdminPanel({
   async function handleCreateDealerAccount(e: React.FormEvent) {
     e.preventDefault();
     setCreateError('');
+    const cleanedNewCatalogs = sanitizeAllowedCatalogs(newAllowedCatalogs) || [];
+    if (!newUseAllCatalogs && cleanedNewCatalogs.length === 0) {
+      setCreateError('Please select at least 1 catalog or switch to All Catalogs.');
+      return;
+    }
+
     setCreatingDealer(true);
     const trimmedNewCourier = newCourierChargeInput.trim();
     const parsedNewCourier =
@@ -1194,6 +1406,7 @@ export function AdminPanel({
       discountPercent: Math.max(0, Math.min(90, Number(newDiscountPercent) || 0)),
       gstSlab: newGstSlab,
       ...(parsedNewCourier !== null ? { defaultCourierCharge: parsedNewCourier } : {}),
+      ...(!newUseAllCatalogs ? { allowedCatalogs: cleanedNewCatalogs } : {}),
     };
     try {
       let createdDealer: DealerAccount | null = null;
@@ -1230,6 +1443,7 @@ export function AdminPanel({
             discountPercent: invite.discountPercent,
             gstSlab: invite.gstSlab,
             defaultCourierCharge: invite.defaultCourierCharge,
+            ...(invite.allowedCatalogs !== undefined ? { allowedCatalogs: invite.allowedCatalogs } : {}),
             createdAt: invite.createdAt,
             updatedAt: invite.updatedAt,
           };
@@ -1250,6 +1464,8 @@ export function AdminPanel({
       setNewDiscountPercent(0);
       setNewGstSlab('auto');
       setNewCourierChargeInput('');
+      setNewUseAllCatalogs(true);
+      setNewAllowedCatalogs([]);
       setDiscountManuallyEdited(false);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'Could not create customer account.');
@@ -2289,6 +2505,25 @@ export function AdminPanel({
                         </select>
                       </div>
 
+                      <CatalogAccessSelector
+                        compact
+                        useAllCatalogs={(pendingCatalogModes[d.uid] || (Array.isArray(d.allowedCatalogs) ? 'selected' : 'all')) === 'all'}
+                        selectedIds={pendingAllowedCatalogsMap[d.uid] ?? d.allowedCatalogs ?? []}
+                        customProducts={customProducts}
+                        onChangeMode={(useAll) =>
+                          setPendingCatalogModes((prev) => ({
+                            ...prev,
+                            [d.uid]: useAll ? 'all' : 'selected',
+                          }))
+                        }
+                        onChangeSelectedIds={(nextIds) =>
+                          setPendingAllowedCatalogsMap((prev) => ({
+                            ...prev,
+                            [d.uid]: nextIds,
+                          }))
+                        }
+                      />
+
                       <div className="pt-2 border-t border-[#E2E5E9] flex flex-wrap items-center justify-end gap-2">
                         <button
                           type="button"
@@ -2408,6 +2643,13 @@ export function AdminPanel({
                                 Courier: {d.defaultCourierCharge > 0 ? formatCurrency(d.defaultCourierCharge) : 'Free'}
                               </div>
                             )}
+                            <div
+                              className={`text-[10px] font-sans font-semibold ${
+                                Array.isArray(d.allowedCatalogs) ? 'text-[#B45309]' : 'text-[#64748B]'
+                              }`}
+                            >
+                              {formatAllowedCatalogsSummary(d.allowedCatalogs, customProducts)}
+                            </div>
                           </td>
                           <td className="py-3 px-4 text-right">
                             <button
@@ -2935,6 +3177,25 @@ export function AdminPanel({
                             <option value="5">5% Fixed GST</option>
                           </select>
                         </div>
+
+                        <CatalogAccessSelector
+                          compact
+                          useAllCatalogs={(pendingCatalogModes[d.uid] || (Array.isArray(d.allowedCatalogs) ? 'selected' : 'all')) === 'all'}
+                          selectedIds={pendingAllowedCatalogsMap[d.uid] ?? d.allowedCatalogs ?? []}
+                          customProducts={customProducts}
+                          onChangeMode={(useAll) =>
+                            setPendingCatalogModes((prev) => ({
+                              ...prev,
+                              [d.uid]: useAll ? 'all' : 'selected',
+                            }))
+                          }
+                          onChangeSelectedIds={(nextIds) =>
+                            setPendingAllowedCatalogsMap((prev) => ({
+                              ...prev,
+                              [d.uid]: nextIds,
+                            }))
+                          }
+                        />
 
                         <div className="pt-2 border-t border-[#E2E5E9] flex flex-wrap items-center justify-end gap-2">
                           <button
@@ -3867,7 +4128,22 @@ export function AdminPanel({
                     disabled={loadingItems}
                     onClick={() => {
                       setPrintBlockedNotice(false);
-                      triggerOrderPrint(() => setPrintBlockedNotice(true));
+                      triggerOrderPrint(() => setPrintBlockedNotice(true), {
+                        jobName: `Proforma ${selectedOrder.orderNumber}`,
+                        buildHtml: () =>
+                          buildPrintableOrderHtml({
+                            order: selectedOrder,
+                            items: orderItems,
+                            companyName: selectedOrder.dealerCompany,
+                            dealerCode: selectedOrder.dealerCode || '',
+                            dealer: matchedDealer,
+                            buyerOverride: buyerDraft ?? undefined,
+                            transportSettings,
+                            lang,
+                            dispatchLabel: dispatchText,
+                            notes: orderNotes,
+                          }),
+                      });
                     }}
                     title={t.ordPrintBtn}
                     aria-label={t.ordPrintBtn}
@@ -4994,7 +5270,7 @@ export function AdminPanel({
       {/* DEALER TERMS & PASSWORD RESET MODAL */}
       {editingDealer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#11161D]/45 backdrop-blur-[1px]">
-          <div className="w-full max-w-md bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl">
+          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <p className="text-xs font-mono text-[#1D4ED8] font-semibold">
@@ -5157,6 +5433,18 @@ export function AdminPanel({
                 <span className="text-[11px] text-[#525C68] ml-1">{t.admDiscountRuleHint}</span>
               </div>
 
+              <CatalogAccessSelector
+                useAllCatalogs={dealerUseAllCatalogs}
+                selectedIds={dealerAllowedCatalogs}
+                customProducts={customProducts}
+                onChangeMode={setDealerUseAllCatalogs}
+                onChangeSelectedIds={setDealerAllowedCatalogs}
+              />
+
+              {dealerFormError && (
+                <p className="text-xs font-medium text-[#B91C1C]">{dealerFormError}</p>
+              )}
+
               <div className="pt-3 border-t border-[#E2E5E9] flex justify-end gap-2">
                 <button
                   type="button"
@@ -5181,7 +5469,7 @@ export function AdminPanel({
       {/* CREATE NEW CUSTOMER UNIQUE CODE MODAL */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#11161D]/45 backdrop-blur-[1px]">
-          <div className="w-full max-w-lg bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl">
+          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-base font-semibold text-[#11161D]">
@@ -5384,6 +5672,14 @@ export function AdminPanel({
                   </div>
                 </div>
               </div>
+
+              <CatalogAccessSelector
+                useAllCatalogs={newUseAllCatalogs}
+                selectedIds={newAllowedCatalogs}
+                customProducts={customProducts}
+                onChangeMode={setNewUseAllCatalogs}
+                onChangeSelectedIds={setNewAllowedCatalogs}
+              />
 
               {createError && (
                 <p className="text-xs font-medium text-[#B91C1C]">{createError}</p>

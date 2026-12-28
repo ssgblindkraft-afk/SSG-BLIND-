@@ -32,12 +32,14 @@ import type {
   TransportSettings,
   UnitSystem,
 } from '../types';
+import { getAllowedRollerPelmetOptions, isCatalogAllowed } from '../utils/catalogAccess';
 import { formatCurrency, generateSafeId } from '../utils/formatters';
 import { resolveShadeImageUrl } from '../utils/shadeImageLookup';
 import { BlindSchematic } from './BlindSchematic';
 
 interface BlindConfiguratorProps {
   initialProduct: ShadeProduct;
+  allowedCatalogs?: string[];
   discountPercent?: number;
   gstSlab?: GstSlab;
   transportSettings?: TransportSettings;
@@ -50,6 +52,7 @@ interface BlindConfiguratorProps {
 
 export function BlindConfigurator({
   initialProduct,
+  allowedCatalogs,
   discountPercent = 0,
   gstSlab = 'auto',
   transportSettings = DEFAULT_TRANSPORT_SETTINGS,
@@ -60,6 +63,12 @@ export function BlindConfigurator({
   draftItemCount,
 }: BlindConfiguratorProps) {
   const { t } = useI18n();
+  const permittedProducts = useMemo(() => {
+    const list = SHADE_CATALOG.filter((p) => isCatalogAllowed(p.id, allowedCatalogs));
+    return list.length > 0 ? list : [initialProduct];
+  }, [allowedCatalogs, initialProduct]);
+  const { allowWithPelmet, allowWithoutPelmet } = getAllowedRollerPelmetOptions(allowedCatalogs);
+
   const [selectedProductId, setSelectedProductId] = useState(initialProduct.id);
   const [zoomPhoto, setZoomPhoto] = useState<{ code: string; url: string; label?: string } | null>(null);
   const widthRef = useRef<HTMLInputElement | null>(null);
@@ -68,9 +77,37 @@ export function BlindConfigurator({
   const qtyRef = useRef<HTMLInputElement | null>(null);
 
   const product = useMemo(
-    () => SHADE_CATALOG.find((p) => p.id === selectedProductId) || initialProduct,
-    [selectedProductId, initialProduct]
+    () =>
+      permittedProducts.find((p) => p.id === selectedProductId) ||
+      permittedProducts[0] ||
+      initialProduct,
+    [permittedProducts, selectedProductId, initialProduct]
   );
+
+  useEffect(() => {
+    if (product.id === 'roller-ready-with-pelmet' && !allowWithPelmet && allowWithoutPelmet) {
+      setSelectedProductId('roller-ready-without-pelmet');
+      return;
+    }
+    if (product.id === 'roller-ready-without-pelmet' && !allowWithoutPelmet && allowWithPelmet) {
+      setSelectedProductId('roller-ready-with-pelmet');
+      return;
+    }
+    if (
+      Array.isArray(allowedCatalogs) &&
+      permittedProducts.length > 0 &&
+      !permittedProducts.some((p) => p.id === selectedProductId)
+    ) {
+      setSelectedProductId(permittedProducts[0].id);
+    }
+  }, [
+    allowedCatalogs,
+    permittedProducts,
+    selectedProductId,
+    product.id,
+    allowWithPelmet,
+    allowWithoutPelmet,
+  ]);
 
   const [selectedSeries, setSelectedSeries] = useState<string>('ALL');
   const [fabricSearch, setFabricSearch] = useState<string>('');
@@ -188,6 +225,8 @@ export function BlindConfigurator({
   }
 
   function handlePelmetToggle(nextWithPelmet: boolean) {
+    if (nextWithPelmet && !allowWithPelmet) return;
+    if (!nextWithPelmet && !allowWithoutPelmet) return;
     if (product.id === 'roller-ready-with-pelmet' && !nextWithPelmet) {
       setSelectedProductId('roller-ready-without-pelmet');
       return;
@@ -589,7 +628,7 @@ export function BlindConfigurator({
                 onChange={(e) => setSelectedProductId(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
               >
-                {SHADE_CATALOG.map((p) => {
+                {permittedProducts.map((p) => {
                   const st = getCatalogFabricStats(p);
                   return (
                     <option key={p.id} value={p.id}>
@@ -1007,23 +1046,28 @@ export function BlindConfigurator({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
+                  disabled={!allowWithPelmet}
                   onClick={() => handlePelmetToggle(true)}
-                  className={`p-4 rounded-lg border text-left transition-colors cursor-pointer ${
-                    withPelmet
-                      ? 'border-[#1D4ED8] bg-[#EFF6FF]/60'
-                      : 'border-[#E2E5E9] bg-white hover:border-[#CBD5E1]'
+                  className={`p-4 rounded-lg border text-left transition-colors ${
+                    !allowWithPelmet
+                      ? 'border-[#E2E5E9] bg-[#F6F7F8] opacity-55 cursor-not-allowed'
+                      : withPelmet
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF]/60 cursor-pointer'
+                        : 'border-[#E2E5E9] bg-white hover:border-[#CBD5E1] cursor-pointer'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm font-semibold text-[#11161D]">{t.cfgWithPelmet}</span>
                     <span className="text-xs font-mono font-semibold text-[#1D4ED8] tabular-nums">
-                      {product.pelmetRatePerSqFt
-                        ? `+${formatCurrency(product.pelmetRatePerSqFt)} ${t.catPerSqFt}`
-                        : product.pelmetRatePerRunningFtWidth
-                          ? controlSide === 'Motorized'
-                            ? `+${formatCurrency(product.pelmetRatePerRunningFtWidth)} / ft`
-                            : formatCurrency(0)
-                          : `+${formatCurrency(product.pelmetPricePerUnit)}`}
+                      {!allowWithPelmet
+                        ? 'Not enabled'
+                        : product.pelmetRatePerSqFt
+                          ? `+${formatCurrency(product.pelmetRatePerSqFt)} ${t.catPerSqFt}`
+                          : product.pelmetRatePerRunningFtWidth
+                            ? controlSide === 'Motorized'
+                              ? `+${formatCurrency(product.pelmetRatePerRunningFtWidth)} / ft`
+                              : formatCurrency(0)
+                            : `+${formatCurrency(product.pelmetPricePerUnit)}`}
                     </span>
                   </div>
                   <p className="text-xs text-[#525C68]">{localizedProd?.pelmetName || product.pelmetName}</p>
@@ -1032,17 +1076,20 @@ export function BlindConfigurator({
 
                 <button
                   type="button"
+                  disabled={!allowWithoutPelmet}
                   onClick={() => handlePelmetToggle(false)}
-                  className={`p-4 rounded-lg border text-left transition-colors cursor-pointer ${
-                    !withPelmet
-                      ? 'border-[#1D4ED8] bg-[#EFF6FF]/60'
-                      : 'border-[#E2E5E9] bg-white hover:border-[#CBD5E1]'
+                  className={`p-4 rounded-lg border text-left transition-colors ${
+                    !allowWithoutPelmet
+                      ? 'border-[#E2E5E9] bg-[#F6F7F8] opacity-55 cursor-not-allowed'
+                      : !withPelmet
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF]/60 cursor-pointer'
+                        : 'border-[#E2E5E9] bg-white hover:border-[#CBD5E1] cursor-pointer'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm font-semibold text-[#11161D]">{t.cfgWithoutPelmet}</span>
                     <span className="text-xs font-mono font-semibold text-[#525C68] tabular-nums">
-                      {formatCurrency(0)}
+                      {!allowWithoutPelmet ? 'Not enabled' : formatCurrency(0)}
                     </span>
                   </div>
                   <p className="text-xs text-[#525C68]">{localizedProd?.noPelmetLabel || product.noPelmetLabel}</p>

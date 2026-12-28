@@ -5,6 +5,8 @@
   "server": {
     "androidScheme": "https",
     "allowNavigation": [
+      "orders.ssgblindkraft.com",
+      "ssgwindowblind.ai.studio",
       "ais-pre-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app",
       "*.firebaseapp.com",
       "*.googleapis.com",

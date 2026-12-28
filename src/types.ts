@@ -84,6 +84,7 @@ export interface DealerAccount {
   discountPercent: number;
   gstSlab?: GstSlab;
   defaultCourierCharge?: number;
+  allowedCatalogs?: string[];
   approvedAt?: string;
   approvedBy?: string;
   createdAt: string;

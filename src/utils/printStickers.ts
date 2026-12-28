@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { COMPANY_LOGO_URL, getPartMechanismSide } from '../data/catalog';
 import type { OrderItemRecord, OrderRecord } from '../types';
+import { hasNativeFilesPlugin, isNativeAndroid, printHtmlNatively, saveOrDownloadBlob } from './nativeFiles';
 
 export interface StickerItem {
   id: string;
@@ -779,13 +780,26 @@ export async function downloadStickersLegalPdf(params: {
   }
 
   const safePo = (order.poNumber || order.orderNumber || 'Order').replace(/[^a-zA-Z0-9_-]/g, '_');
-  doc.save(`SSG_Size_Stickers_LEGAL_${safePo}_${order.orderNumber.replace(/\//g, '-')}.pdf`);
+  const filename = `SSG_Size_Stickers_LEGAL_${safePo}_${order.orderNumber.replace(/\//g, '-')}.pdf`;
+  if (hasNativeFilesPlugin()) {
+    const pdfBlob = doc.output('blob');
+    await saveOrDownloadBlob(pdfBlob, filename, 'application/pdf', true);
+    return;
+  }
+  doc.save(filename);
 }
 
 /**
- * Clean zero-size hidden iframe printing.
+ * Clean zero-size hidden iframe printing (web) or native Android PrintManager (APK).
  */
-export function printStickersHtmlInIframe(html: string): Promise<void> {
+export function printStickersHtmlInIframe(html: string, jobName = 'SSG Size Stickers'): Promise<void> {
+  if (isNativeAndroid()) {
+    if (hasNativeFilesPlugin()) {
+      return printHtmlNatively(html, jobName, 'legal').then(() => undefined);
+    }
+    return Promise.reject(new Error('Native Android printing requires the updated APK'));
+  }
+
   return new Promise((resolve, reject) => {
     try {
       const existing = document.getElementById('ssg-sticker-print-iframe');

@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { SHADE_CATALOG } from '../data/catalog';
+import { saveOrDownloadBlob } from './nativeFiles';
 
 function applyThinGridBorders(cell: ExcelJS.Cell, color = 'FF94A3B8') {
   cell.border = {
@@ -258,14 +259,12 @@ export async function downloadDecoratedExcelTemplate(): Promise<void> {
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'SSG_Window_Blinds_Order_Template.xlsx';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await saveOrDownloadBlob(
+    blob,
+    'SSG_Window_Blinds_Order_Template.xlsx',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    true
+  );
 }
 
 export function downloadCsvOrderTemplate(): void {
@@ -291,12 +290,5 @@ export function downloadCsvOrderTemplate(): void {
   ];
   const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'SSG_Window_Blinds_Order_Template.csv';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  void saveOrDownloadBlob(blob, 'SSG_Window_Blinds_Order_Template.csv', 'text/csv', true);
 }

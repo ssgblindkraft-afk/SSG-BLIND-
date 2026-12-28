@@ -96,7 +96,7 @@ export function SizeStickersModal({ order, items, onClose }: SizeStickersModalPr
         startSlot,
         showCutBorders,
       });
-      await printStickersHtmlInIframe(html);
+      await printStickersHtmlInIframe(html, `SSG Stickers ${order.orderNumber}`);
     } catch {
       setPrintErrorNotice(true);
     } finally {
@@ -115,6 +115,8 @@ export function SizeStickersModal({ order, items, onClose }: SizeStickersModalPr
         startSlot,
         showCutBorders,
       });
+    } catch {
+      setPrintErrorNotice(true);
     } finally {
       setDownloadingPdf(false);
     }
