@@ -17,10 +17,12 @@ import {
   CheckCircle2,
   Clock,
   Eye,
+  Globe,
   KeyRound,
   LogOut,
   Mail,
   MessageCircle,
+  Phone,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -39,8 +41,14 @@ import {
   reconcileServerAndFirestoreDealer,
   submitNewDealerSignup,
   subscribeDealerProfile,
+  upsertCustomerLead,
 } from '../services/firestoreData';
-import { COMPANY_LOGO_URL, COMPANY_PHONE, HERO_BANNER_URL } from '../data/catalog';
+import {
+  COMPANY_LOGO_URL,
+  COMPANY_PHONE,
+  COMPANY_WEBSITE_URL,
+  HERO_BANNER_URL,
+} from '../data/catalog';
 import { DEFAULT_CATALOGUE_SHADE_IMAGES } from '../data/cataloguePhotos';
 import { ALL_SHADE_INDEX } from '../utils/shadeResolver';
 import { resolveShadeImageUrl } from '../utils/shadeImageLookup';
@@ -73,7 +81,7 @@ const BACKDROP_BLIND_3 = '/src/assets/images/custom_printed_blind_showcase_17979
 const BACKDROP_BLIND_4 = '/src/assets/images/curtain_track_arabian_wave_1797917724224.jpg';
 const PENDING_STATUS_TOKEN_KEY = 'ssg_pending_dealer_status_token_v1';
 
-type AuthStep = 'google' | 'firm' | 'pending';
+type AuthStep = 'google' | 'mobile' | 'firm' | 'pending';
 type PortalView = 'dealer' | 'admin';
 type EntryMode = 'google' | 'otp';
 type OtpSubStep = 'identifier' | 'needs_email' | 'verify_otp';
@@ -193,7 +201,8 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
 
   // Email / Mobile OTP login states
   const [otpSubStep, setOtpSubStep] = useState<OtpSubStep>('identifier');
-  const [identifierInput, setIdentifierInput] = useState('');
+  const [otpEmailInput, setOtpEmailInput] = useState('');
+  const [otpPhoneInput, setOtpPhoneInput] = useState('');
   const [otpPhoneForEmailBind, setOtpPhoneForEmailBind] = useState('');
   const [otpEmailForBind, setOtpEmailForBind] = useState('');
   const [otpChallengeId, setOtpChallengeId] = useState('');
@@ -209,6 +218,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
   const [firmName, setFirmName] = useState('');
   const [contactName, setContactName] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
+  const [savingMobileStep, setSavingMobileStep] = useState(false);
 
   // Pending approval record
   const [pendingDealer, setPendingDealer] = useState<DealerAccount | null>(null);
@@ -394,11 +404,19 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
             return;
           }
 
-          // Signed into Google, but not yet submitted firm setup form
+          // Signed into Google, but not yet submitted firm setup form — capture lead & ask mobile first
           setOnboardingToken(idToken);
           setVerifiedEmail(email);
           setContactName(fbUser.displayName || '');
-          setStep('firm');
+          void upsertCustomerLead({
+            uid,
+            email,
+            phone: '',
+            contactName: fbUser.displayName || '',
+            source: 'google',
+            status: 'new',
+          });
+          setStep('mobile');
           return;
         }
 
@@ -606,27 +624,45 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
     return () => unsub();
   }, [step, pendingDealer?.uid, onDealerLogin]);
 
-  // Step 1A: Send Email / Mobile OTP
+  // Step 1A: Send Email + Mobile OTP (captures both Email & Mobile immediately as a sales lead!)
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
     if (otpBusy) return;
     setAuthError('');
     setInfoMessage('');
+
+    const cleanEmail = (otpSubStep === 'needs_email' ? otpEmailForBind : otpEmailInput)
+      .trim()
+      .toLowerCase();
+    const rawPhone = otpSubStep === 'needs_email' ? otpPhoneForEmailBind : otpPhoneInput;
+    const phoneDigits = rawPhone.replace(/\D/g, '');
+    const normalizedPhone10 =
+      phoneDigits.length === 10
+        ? phoneDigits
+        : phoneDigits.length === 12 && phoneDigits.startsWith('91')
+          ? phoneDigits.slice(2)
+          : phoneDigits.length === 11 && phoneDigits.startsWith('0')
+            ? phoneDigits.slice(1)
+            : '';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAuthError('Please enter a valid Email Address.');
+      return;
+    }
+    if (!normalizedPhone10) {
+      setAuthError('Please enter a valid 10-digit Mobile Number.');
+      return;
+    }
+
     setOtpBusy(true);
     try {
-      const cleanedId = identifierInput.trim();
-      const payload =
-        otpSubStep === 'needs_email'
-          ? { email: otpEmailForBind.trim().toLowerCase(), phone: otpPhoneForEmailBind.trim() }
-          : { identifier: cleanedId.includes('@') ? cleanedId.toLowerCase() : cleanedId.replace(/\s+/g, '') };
-
       const res = await authFetchWithRetry(
         resolveApiUrl('/api/auth/dealer/send-otp'),
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           credentials: 'include',
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ email: cleanEmail, phone: normalizedPhone10 }),
         },
         15000,
         1
@@ -637,10 +673,10 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
       }
 
       if (data.status === 'needs_email') {
-        setOtpPhoneForEmailBind(data.phone || identifierInput.trim());
+        setOtpPhoneForEmailBind(data.phone || normalizedPhone10);
         setOtpSubStep('needs_email');
         setInfoMessage(
-          `Mobile +91 ${data.phone || identifierInput.trim()} is not linked to an account yet. Enter your Email ID to verify.`
+          `Mobile +91 ${data.phone || normalizedPhone10} is not linked to an account yet. Enter your Email ID to verify.`
         );
         return;
       }
@@ -650,12 +686,78 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
       setOtpDeliveryMode(data.deliveryMode === 'preview' ? 'preview' : 'email');
       setOtpPreviewCode(data.previewOtp || '');
       setOtpCodeInput('');
-      if (data.phone) setOtpPhoneForEmailBind(data.phone);
+      setVerifiedEmail(cleanEmail);
+      setPhoneInput(data.phone || normalizedPhone10);
+      setOtpPhoneForEmailBind(data.phone || normalizedPhone10);
       setOtpSubStep('verify_otp');
     } catch (err) {
       setAuthError(formatFriendlyAuthError(err, 'Unable to send OTP. Please try again.'));
     } finally {
       setOtpBusy(false);
+    }
+  }
+
+  // Step 1.5 (Google Sign-In new users): capture mobile immediately before firm setup
+  async function handleSaveMobileLead(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    const digits = phoneInput.replace(/\D/g, '');
+    const normalizedPhone10 =
+      digits.length === 10
+        ? digits
+        : digits.length === 12 && digits.startsWith('91')
+          ? digits.slice(2)
+          : digits.length === 11 && digits.startsWith('0')
+            ? digits.slice(1)
+            : '';
+    if (!normalizedPhone10) {
+      setAuthError('Please enter a valid 10-digit Mobile Number.');
+      return;
+    }
+
+    setSavingMobileStep(true);
+    try {
+      setPhoneInput(normalizedPhone10);
+      const fbUser = auth.currentUser;
+      const emailToSave = verifiedEmail.trim().toLowerCase() || fbUser?.email?.toLowerCase() || '';
+      const nameToSave = contactName.trim() || fbUser?.displayName || '';
+      let bearer = onboardingToken;
+      if (!bearer && fbUser) {
+        bearer = await fbUser.getIdToken().catch(() => '');
+      }
+      await Promise.allSettled([
+        fbUser
+          ? upsertCustomerLead({
+              uid: fbUser.uid,
+              email: emailToSave,
+              phone: normalizedPhone10,
+              contactName: nameToSave,
+              source: 'google',
+              status: 'new',
+            })
+          : Promise.resolve(),
+        bearer
+          ? fetch(resolveApiUrl('/api/auth/dealer/capture-contact'), {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                Authorization: `Bearer ${bearer}`,
+              },
+              credentials: 'include',
+              body: JSON.stringify({
+                email: emailToSave,
+                phone: normalizedPhone10,
+                contactName: nameToSave,
+                source: 'google',
+                status: 'new',
+              }),
+            })
+          : Promise.resolve(),
+      ]);
+      setStep('firm');
+    } finally {
+      setSavingMobileStep(false);
     }
   }
 
@@ -858,6 +960,16 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
             phone: phoneInput.trim(),
           }).catch((err) => {
             console.warn('Firestore signup mirror warning:', err);
+          });
+          void upsertCustomerLead({
+            uid: fbUser.uid,
+            email: verifiedEmail || fbUser.email || '',
+            phone: phoneInput.trim(),
+            contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
+            companyName: firmName.trim(),
+            dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
+            source: 'firm_setup',
+            status: 'registered',
           });
         }
         const pendingObj: DealerAccount = data.dealer || {
@@ -1104,11 +1216,19 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         return;
       }
 
-      // Prompt firm signup
+      // Prompt mobile capture immediately after Google Sign-In so Sales always gets Email + Mobile
       setOnboardingToken(idToken);
       setVerifiedEmail(email);
       setContactName(user.displayName || '');
-      setStep('firm');
+      void upsertCustomerLead({
+        uid,
+        email,
+        phone: '',
+        contactName: user.displayName || '',
+        source: 'google',
+        status: 'new',
+      });
+      setStep('mobile');
     } catch (err) {
       const friendly = formatFriendlyAuthError(err, 'Google sign-in could not be completed. Please try again.');
       if (friendly) setAuthError(friendly);
@@ -1407,8 +1527,8 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
                     </h2>
                     <p className="text-xs sm:text-sm font-medium text-slate-600 leading-relaxed">
                       {entryMode === 'google'
-                        ? 'Instant verification with SSG Partner Google Sign-In. First-time buyers complete a quick firm setup.'
-                        : 'Enter your registered Mobile Number or Email Address to verify and access your SSG wholesale account.'}
+                        ? 'Instant verification with SSG Partner Google Sign-In. First-time buyers share their mobile number next.'
+                        : 'Enter your Email Address and 10-Digit Mobile Number to continue — both help us share rates & quick approval.'}
                     </p>
                   </div>
 
@@ -1592,19 +1712,46 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
                           />
                         </div>
                       ) : (
-                        <div>
-                          <label className="block text-xs font-bold text-slate-900 mb-1">
-                            Email ID or 10-Digit Mobile Number *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            maxLength={150}
-                            value={identifierInput}
-                            onChange={(e) => setIdentifierInput(e.target.value)}
-                            placeholder="e.g. firm@gmail.com or 98XXXXXXXX"
-                            className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm"
-                          />
+                        <div className="space-y-3">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-900 mb-1">
+                              Email Address *
+                            </label>
+                            <input
+                              type="email"
+                              required
+                              maxLength={150}
+                              value={otpEmailInput}
+                              onChange={(e) => setOtpEmailInput(e.target.value)}
+                              placeholder="e.g. yourfirm@gmail.com"
+                              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-900 mb-1">
+                              10-Digit Mobile Number *
+                            </label>
+                            <div className="flex items-center">
+                              <span className="px-3 py-2.5 text-sm font-mono font-bold text-slate-700 bg-slate-100 border-2 border-r-0 border-slate-300 rounded-l-xl">
+                                +91
+                              </span>
+                              <input
+                                type="tel"
+                                inputMode="numeric"
+                                required
+                                maxLength={10}
+                                value={otpPhoneInput}
+                                onChange={(e) =>
+                                  setOtpPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))
+                                }
+                                placeholder="98XXXXXXXX"
+                                className="w-full px-3.5 py-2.5 text-sm font-mono font-bold bg-white border-2 border-slate-300 rounded-r-xl focus:outline-none focus:border-blue-600 shadow-sm"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-slate-500 font-medium">
+                            Our SSG sales team uses your Email &amp; Mobile to assist you with wholesale pricing and quick account activation.
+                          </p>
                         </div>
                       )}
 
@@ -1634,6 +1781,107 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
                   )}
 
                 </div>
+              )}
+
+              {/* STEP 1.5: QUICK MOBILE NUMBER CAPTURE (FIRST-TIME GOOGLE USERS) */}
+              {step === 'mobile' && (
+                <form onSubmit={handleSaveMobileLead} className="ssg-card-enter space-y-4">
+                  <div className="relative -mx-5 -mt-5 sm:-mx-7 sm:-mt-7 mb-1 rounded-t-2xl overflow-hidden bg-[#0F172A] h-24 flex items-end p-4 sm:px-6 border-b border-blue-900/50">
+                    <img
+                      src={BACKDROP_BLIND_4}
+                      alt="SSG Window Blinds"
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover opacity-45"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/95 via-[#0F172A]/80 to-[#1D4ED8]/45" />
+                    <div className="relative z-10 flex items-center gap-2.5">
+                      <img
+                        src={COMPANY_LOGO_URL}
+                        alt="SSG Logo"
+                        referrerPolicy="no-referrer"
+                        className="h-9 w-9 rounded-lg bg-white object-contain p-0.5 border border-white/40 shrink-0"
+                      />
+                      <div>
+                        <span className="block text-[10px] font-bold tracking-widest text-blue-200 uppercase">
+                          Step 1 of 2 · Quick Contact
+                        </span>
+                        <span className="block text-sm font-extrabold text-white leading-tight">
+                          Enter Your Mobile Number
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
+                      Share Your WhatsApp / Mobile
+                    </h2>
+                    <p className="text-xs font-semibold text-slate-600 mt-1 leading-relaxed">
+                      Signed in as{' '}
+                      <strong className="font-mono text-slate-900">{verifiedEmail}</strong>. Enter your mobile number so our sales team can contact you with wholesale rates &amp; approval.
+                    </p>
+                  </div>
+
+                  {authError && (
+                    <div className="p-3 rounded-lg bg-red-50 border-2 border-red-300 text-xs font-bold text-red-700">
+                      {authError}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-900 mb-1">
+                      10-Digit Mobile / WhatsApp Number *
+                    </label>
+                    <div className="flex items-center">
+                      <span className="px-3.5 py-2.5 text-sm font-mono font-bold text-slate-700 bg-slate-100 border-2 border-r-0 border-slate-300 rounded-l-xl">
+                        +91
+                      </span>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        required
+                        autoFocus
+                        maxLength={10}
+                        value={phoneInput}
+                        onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                        placeholder="98XXXXXXXX"
+                        className="w-full px-3.5 py-2.5 text-base font-mono font-bold bg-white border-2 border-slate-300 rounded-r-xl focus:outline-none focus:border-blue-600 shadow-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={savingMobileStep || phoneInput.replace(/\D/g, '').length < 10}
+                      className="w-full flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-all cursor-pointer shadow-md"
+                    >
+                      <Phone className="w-4 h-4 stroke-[2.5]" />
+                      <span>{savingMobileStep ? 'Saving...' : 'Save & Continue'}</span>
+                      <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        savePendingStatusToken(null);
+                        try {
+                          await signOut(auth);
+                        } catch {}
+                        setStep('google');
+                        setPortalView('dealer');
+                        setOnboardingToken('');
+                        setVerifiedEmail('');
+                        setPhoneInput('');
+                        setAuthError('');
+                        setInfoMessage('');
+                      }}
+                      className="w-full py-2 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                    >
+                      Use a Different Account
+                    </button>
+                  </div>
+                </form>
               )}
 
               {/* STEP 2: MANDATORY DEALER FIRM & GST REGISTRATION (FOR NEW DEALERS) */}
@@ -2055,6 +2303,16 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
       {/* Footer */}
       <footer className="relative z-10 max-w-5xl w-full mx-auto flex flex-wrap items-center justify-center gap-3 text-center text-xs text-white/80 py-2 font-medium">
         <span>{t.footerRight}</span>
+        <span>·</span>
+        <a
+          href={COMPANY_WEBSITE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 font-bold text-blue-200 hover:text-white underline"
+        >
+          <Globe className="w-3.5 h-3.5" />
+          <span>ssgblindkraft.com</span>
+        </a>
         <span>·</span>
         <a
           href={`https://api.whatsapp.com/send?phone=${COMPANY_PHONE.replace(/\D/g, '')}&text=${encodeURIComponent(

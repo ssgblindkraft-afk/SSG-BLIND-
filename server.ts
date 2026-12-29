@@ -578,6 +578,22 @@ interface StoreData {
     notes: string;
     updatedAt: string;
   };
+  customerLeads?: StoredCustomerLead[];
+}
+
+interface StoredCustomerLead {
+  id: string;
+  uid?: string;
+  email: string;
+  phone: string;
+  contactName: string;
+  companyName: string;
+  dealerCode: string;
+  source: 'otp' | 'google' | 'firm_setup';
+  status: 'new' | 'contacted' | 'registered';
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 function hashPassword(password: string, salt?: string): { salt: string; hash: string } {
@@ -794,6 +810,9 @@ function loadStore(): StoreData {
   }
   if (!Array.isArray(parsed.customProducts)) {
     parsed.customProducts = [];
+  }
+  if (!Array.isArray(parsed.customerLeads)) {
+    parsed.customerLeads = [];
   }
   if (!parsed.adminPhones) parsed.adminPhones = [];
   if (!parsed.adminEmails) parsed.adminEmails = [];
@@ -1278,6 +1297,138 @@ function verifyDealerApprovalToken(token: string): DealerApprovalTokenPayload | 
     return parsed;
   } catch {
     return null;
+  }
+}
+
+function upsertServerCustomerLead(
+  store: StoreData,
+  input: {
+    uid?: string;
+    email: string;
+    phone?: string;
+    contactName?: string;
+    companyName?: string;
+    dealerCode?: string;
+    source: StoredCustomerLead['source'];
+    status?: 'new' | 'registered';
+  }
+): { lead: StoredCustomerLead; isNew: boolean; phoneAdded: boolean } {
+  if (!Array.isArray(store.customerLeads)) store.customerLeads = [];
+  const email = normalizeEmail(input.email) || '';
+  const phone = input.phone ? normalizePhone(input.phone) || '' : '';
+  const contactName = cleanStr(input.contactName, 100);
+  const companyName = cleanStr(input.companyName, 120);
+  const dealerCode = cleanStr(input.dealerCode, 40).toUpperCase();
+  const now = new Date().toISOString();
+
+  const existing = store.customerLeads.find(
+    (l) =>
+      (input.uid && l.uid === input.uid) ||
+      (email && l.email.toLowerCase() === email) ||
+      (phone && l.phone && l.phone === phone && (!email || !l.email || l.email.toLowerCase() === email))
+  );
+
+  if (existing) {
+    const phoneAdded = Boolean(phone && !existing.phone);
+    if (input.uid && !existing.uid) existing.uid = input.uid;
+    if (email && !existing.email) existing.email = email;
+    if (phone && (!existing.phone || phone !== existing.phone)) existing.phone = phone;
+    if (contactName && !existing.contactName) existing.contactName = contactName;
+    if (companyName && (!existing.companyName || input.source === 'firm_setup')) {
+      existing.companyName = companyName;
+    }
+    if (dealerCode && (!existing.dealerCode || input.source === 'firm_setup')) {
+      existing.dealerCode = dealerCode;
+    }
+    if (input.status === 'registered') {
+      existing.status = 'registered';
+    }
+    if (input.source === 'firm_setup' || existing.source === 'google') {
+      existing.source = input.source;
+    }
+    existing.updatedAt = now;
+    store.customerLeads = store.customerLeads
+      .slice()
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 500);
+    saveStore(store);
+    return { lead: existing, isNew: false, phoneAdded };
+  }
+
+  const safeId = (
+    input.uid ||
+    `lead-${email.replace(/[^a-z0-9_-]/gi, '_').slice(0, 64)}-${Date.now().toString(36)}`
+  )
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+
+  const created: StoredCustomerLead = {
+    id: safeId || `lead-${Date.now().toString(36)}`,
+    ...(input.uid ? { uid: input.uid } : {}),
+    email,
+    phone,
+    contactName,
+    companyName,
+    dealerCode,
+    source: input.source,
+    status: input.status === 'registered' ? 'registered' : 'new',
+    notes: '',
+    createdAt: now,
+    updatedAt: now,
+  };
+  store.customerLeads.unshift(created);
+  store.customerLeads = store.customerLeads.slice(0, 500);
+  saveStore(store);
+  return { lead: created, isNew: true, phoneAdded: Boolean(phone) };
+}
+
+async function sendAdminNewLeadEmail(
+  lead: StoredCustomerLead,
+  store: StoreData
+): Promise<void> {
+  try {
+    const subject = `New Login Lead: ${lead.contactName || lead.email} ${lead.phone ? `(+91 ${lead.phone})` : ''}`.trim();
+    const text = [
+      `New Customer Login Lead on SSG Window Blinds`,
+      ``,
+      `Email: ${lead.email || '—'}`,
+      `Mobile: ${lead.phone ? `+91 ${lead.phone}` : 'Not entered yet'}`,
+      `Name: ${lead.contactName || '—'}`,
+      `Source: ${lead.source.toUpperCase()}`,
+      lead.companyName ? `Firm: ${lead.companyName}` : '',
+      lead.dealerCode ? `Code: ${lead.dealerCode}` : '',
+      ``,
+      `Open Admin Panel -> Approvals & Leads tab to call or WhatsApp immediately.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const adminTargets = Array.from(
+      new Set(
+        getAdminEmailAllowlist(store)
+          .map((entry) => entry.email)
+          .filter(Boolean)
+      )
+    );
+    if (adminTargets.length === 0) adminTargets.push(BOOTSTRAPPED_ADMIN_EMAIL);
+
+    const html = `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;border:1px solid #cbd5e1;border-radius:12px;background:#ffffff;">
+      <h2 style="margin:0 0 8px;color:#0F172A;font-size:18px;">New Customer Login Lead</h2>
+      <p style="margin:0 0 14px;color:#475569;font-size:13px;">A customer just started logging in to SSG Window Blinds. Follow up quickly while they are active!</p>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;width:32%;">Email</td><td style="padding:7px 10px;border:1px solid #e2e8f0;">${escapeHtmlServer(lead.email || '—')}</td></tr>
+        <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Mobile</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-family:monospace;font-weight:700;color:#15803D;">${escapeHtmlServer(lead.phone ? `+91 ${lead.phone}` : 'Pending')}</td></tr>
+        <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Name</td><td style="padding:7px 10px;border:1px solid #e2e8f0;">${escapeHtmlServer(lead.contactName || '—')}</td></tr>
+        <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Source</td><td style="padding:7px 10px;border:1px solid #e2e8f0;text-transform:uppercase;font-weight:700;">${escapeHtmlServer(lead.source)}</td></tr>
+      </table>
+    </div>`;
+
+    for (const target of adminTargets) {
+      await sendTransactionalEmail({ to: target, subject, text, html });
+    }
+  } catch {
+    // Non-blocking notification
   }
 }
 
@@ -1984,6 +2135,9 @@ async function startServer() {
       origin === 'http://localhost' ||
       origin === 'capacitor://localhost' ||
       origin === 'https://orders.ssgblindkraft.com' ||
+      origin === 'https://order.ssgblindkraft.com' ||
+      origin === 'https://ssgblindkraft.com' ||
+      origin === 'https://www.ssgblindkraft.com' ||
       origin === 'https://ssgwindowblind.ai.studio' ||
       /^https?:\/\/localhost(:\d+)?$/i.test(origin) ||
       /^https:\/\/[a-z0-9-]+\.asia-east1\.run\.app$/i.test(origin);
@@ -2218,6 +2372,23 @@ async function startServer() {
               'This mobile number is already linked to an existing firm. Use Sign In with your mobile number to verify its registered email.',
           });
           return;
+        }
+      }
+
+      // Immediately capture new / unapproved customer contact lead so Sales can follow up even if OTP or firm setup is abandoned
+      const existingEmailDealer = findDealerByEmail(store, email);
+      if (!existingEmailDealer || existingEmailDealer.accountStatus !== 'approved') {
+        const savedLead = upsertServerCustomerLead(store, {
+          email,
+          phone: phone || existingEmailDealer?.phone || '',
+          contactName: existingEmailDealer?.contactName || '',
+          companyName: existingEmailDealer?.companyName || '',
+          dealerCode: existingEmailDealer?.dealerCode || '',
+          source: 'otp',
+          status: existingEmailDealer ? 'registered' : 'new',
+        });
+        if (savedLead.isNew) {
+          void sendAdminNewLeadEmail(savedLead.lead, store);
         }
       }
 
@@ -2777,6 +2948,16 @@ async function startServer() {
         };
         store.dealers.unshift(dealer);
         requiresAdminApproval = true;
+        upsertServerCustomerLead(store, {
+          uid: fbUid || undefined,
+          email: verifiedEmail,
+          phone: verifiedPhone,
+          contactName,
+          companyName: firmName,
+          dealerCode: effectiveCode,
+          source: 'firm_setup',
+          status: 'registered',
+        });
         saveStore(store);
       } else {
         const phones = Array.isArray(dealer.authorizedPhones) ? dealer.authorizedPhones : [];
@@ -3863,6 +4044,18 @@ async function startServer() {
       }
 
       if (!dealer) {
+        const displayName = cleanStr((decoded as { name?: string }).name, 100);
+        const savedLead = upsertServerCustomerLead(store, {
+          uid: decoded.uid,
+          email,
+          phone: '',
+          contactName: displayName,
+          source: 'google',
+          status: 'new',
+        });
+        if (savedLead.isNew) {
+          void sendAdminNewLeadEmail(savedLead.lead, store);
+        }
         res.json({ status: 'needs_firm_binding', email });
         return;
       }
@@ -5683,6 +5876,116 @@ async function startServer() {
       .map(sanitizeDealer)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     res.json({ dealers });
+  });
+
+  // Sales Lead Capture endpoint (authenticated via Firebase ID token or onboarding session token)
+  app.post('/api/auth/dealer/capture-contact', async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const session = bearer ? verifySessionToken(bearer) : null;
+    let fbUid: string | null = null;
+    let fbEmail: string | null = null;
+    let fbName = '';
+    if (bearer && !session && firebaseProjectId) {
+      try {
+        const decoded = await verifyFirebaseIdToken(bearer, firebaseProjectId);
+        if (decoded.email_verified) {
+          fbUid = decoded.uid;
+          fbEmail = normalizeEmail(decoded.email);
+          fbName = cleanStr((decoded as { name?: string }).name, 100);
+        }
+      } catch {
+        // invalid token
+      }
+    }
+    if (!session && !fbUid) {
+      res.status(401).json({ error: 'Valid login session is required.' });
+      return;
+    }
+
+    const email = normalizeEmail(fbEmail || session?.email || req.body?.email);
+    if (!email) {
+      res.status(400).json({ error: 'Valid email address is required.' });
+      return;
+    }
+    const rawPhone = cleanStr(req.body?.phone, 20);
+    const phone = rawPhone ? normalizePhone(rawPhone) || '' : '';
+    if (rawPhone && !phone) {
+      res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+      return;
+    }
+    const store = loadStore();
+    if (isAdminEmailAllowed(email, store)) {
+      res.json({ ok: true, skipped: 'admin' });
+      return;
+    }
+    const rawSource = cleanStr(req.body?.source, 20);
+    const source: StoredCustomerLead['source'] =
+      rawSource === 'otp' || rawSource === 'firm_setup' ? rawSource : 'google';
+    const rawStatus = cleanStr(req.body?.status, 20);
+    const status: 'new' | 'registered' = rawStatus === 'registered' ? 'registered' : 'new';
+    const saved = upsertServerCustomerLead(store, {
+      uid: fbUid || undefined,
+      email,
+      phone,
+      contactName: cleanStr(req.body?.contactName, 100) || fbName,
+      companyName: cleanStr(req.body?.companyName, 120),
+      dealerCode: cleanStr(req.body?.dealerCode, 40).toUpperCase(),
+      source,
+      status,
+    });
+    if (saved.isNew || (phone && saved.phoneAdded)) {
+      void sendAdminNewLeadEmail(saved.lead, store);
+    }
+    res.json({ ok: true, lead: saved.lead });
+  });
+
+  app.get('/api/admin/leads', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
+    const store = loadStore();
+    const leads = (store.customerLeads || [])
+      .slice()
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    res.json({ leads });
+  });
+
+  app.patch('/api/admin/leads/:leadId', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const leadId = cleanStr(req.params.leadId, 128);
+    const store = loadStore();
+    const leads = store.customerLeads || [];
+    const target = leads.find((l) => l.id === leadId);
+    if (!target) {
+      res.status(404).json({ error: 'Lead not found.' });
+      return;
+    }
+    const rawStatus = cleanStr(req.body?.status, 20);
+    if (rawStatus === 'new' || rawStatus === 'contacted' || rawStatus === 'registered') {
+      target.status = rawStatus;
+    }
+    if (typeof req.body?.notes === 'string') {
+      target.notes = cleanStr(req.body.notes, 300);
+    }
+    if (typeof req.body?.contactName === 'string') {
+      target.contactName = cleanStr(req.body.contactName, 100);
+    }
+    if (typeof req.body?.companyName === 'string') {
+      target.companyName = cleanStr(req.body.companyName, 120);
+    }
+    if (typeof req.body?.phone === 'string') {
+      const normalized = normalizePhone(req.body.phone);
+      target.phone = normalized ?? req.body.phone.replace(/\D/g, '').slice(0, 15);
+    }
+    target.updatedAt = new Date().toISOString();
+    saveStore(store);
+    res.json({ ok: true, lead: target });
+  });
+
+  app.delete('/api/admin/leads/:leadId', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const leadId = cleanStr(req.params.leadId, 128);
+    const store = loadStore();
+    const before = (store.customerLeads || []).length;
+    store.customerLeads = (store.customerLeads || []).filter((l) => l.id !== leadId);
+    saveStore(store);
+    res.json({ ok: true, deleted: before - store.customerLeads.length });
   });
 
   // Two-way permanent sync: hydrate Express store from Cloud Firestore dealers so OTP logins never lose customer records after container restarts

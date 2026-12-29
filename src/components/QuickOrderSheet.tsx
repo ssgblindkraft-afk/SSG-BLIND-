@@ -39,6 +39,7 @@ import {
   applyTradeDiscount,
   calculateLineGst,
   calculateLineWeight,
+  calculatePelmetAddonPrice,
   calculateTransportCharge,
   calculateUnitWholesalePrice,
   calculateWholesaleMoq,
@@ -1013,6 +1014,16 @@ export function QuickOrderSheet({
           actualSqFt,
           chargeableSqFt: 0,
           isMinApplied: false,
+          effectiveWithPelmet: false,
+          fabricRateRrp: 0,
+          fabricRateNet: 0,
+          pelmetRateRrp: 0,
+          pelmetRateNet: 0,
+          effectiveBlindRateRrp: 0,
+          effectiveBlindRateNet: 0,
+          pelmetAddonRrpUnit: 0,
+          pelmetUnitNet: 0,
+          pelmetLineNet: 0,
           rrpUnitPrice: 0,
           rrpLineTotal: 0,
           unitPrice: 0,
@@ -1166,6 +1177,29 @@ export function QuickOrderSheet({
           }
         : null;
 
+      const pelmetAddonRrpUnit = hasValidDims
+        ? calculatePelmetAddonPrice(
+            product,
+            partWidthInches,
+            heightInches,
+            effectiveWithPelmet,
+            effectiveControlSide
+          )
+        : 0;
+      const pelmetUnitNet = applyTradeDiscount(pelmetAddonRrpUnit, discountPercent);
+      const pelmetLineNet = Number((pelmetUnitNet * totalPieces).toFixed(2));
+      const fabricRateRrp = match.material.ratePerSqFt;
+      const fabricRateNet = applyTradeDiscount(fabricRateRrp, discountPercent);
+      const pelmetRateRrp =
+        effectiveWithPelmet && product.pelmetRatePerSqFt
+          ? product.pelmetRatePerSqFt
+          : effectiveWithPelmet && chargeableSqFt > 0 && pelmetAddonRrpUnit > 0
+            ? Number((pelmetAddonRrpUnit / chargeableSqFt).toFixed(2))
+            : 0;
+      const pelmetRateNet = applyTradeDiscount(pelmetRateRrp, discountPercent);
+      const effectiveBlindRateRrp = Number((fabricRateRrp + pelmetRateRrp).toFixed(2));
+      const effectiveBlindRateNet = Number((fabricRateNet + pelmetRateNet).toFixed(2));
+
       return {
         row,
         index,
@@ -1181,6 +1215,16 @@ export function QuickOrderSheet({
         actualSqFt,
         chargeableSqFt,
         isMinApplied,
+        effectiveWithPelmet,
+        fabricRateRrp,
+        fabricRateNet,
+        pelmetRateRrp,
+        pelmetRateNet,
+        effectiveBlindRateRrp,
+        effectiveBlindRateNet,
+        pelmetAddonRrpUnit,
+        pelmetUnitNet,
+        pelmetLineNet,
         rrpUnitPrice,
         rrpLineTotal,
         unitPrice,
@@ -1296,11 +1340,11 @@ export function QuickOrderSheet({
         ? [
             {
               id: 'standard',
-              title:
+              title: 'Standard Blinds',
+              subtitle:
                 allowedStandardFamilies.length > 0
                   ? allowedStandardFamilies.join(' · ')
                   : 'Roller · Zebra · Wooden · Roman',
-              subtitle: 'Direct shade entry',
               icon: 'standard' as const,
             },
           ]
@@ -1359,80 +1403,75 @@ export function QuickOrderSheet({
   }, [availableTabs, orderTab]);
 
   const familyBadgeStyles: Record<'Roller' | 'Zebra' | 'Wooden' | 'Roman', string> = {
-    Roller: 'bg-blue-100 text-blue-900 border-2 border-blue-400 font-bold',
-    Zebra: 'bg-purple-100 text-purple-900 border-2 border-purple-400 font-bold',
-    Wooden: 'bg-amber-100 text-amber-950 border-2 border-amber-400 font-bold',
-    Roman: 'bg-emerald-100 text-emerald-950 border-2 border-emerald-400 font-bold',
+    Roller: 'bg-blue-50 text-blue-700 border border-blue-200/80 font-semibold',
+    Zebra: 'bg-violet-50 text-violet-700 border border-violet-200/80 font-semibold',
+    Wooden: 'bg-amber-50 text-amber-800 border border-amber-200/80 font-semibold',
+    Roman: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-semibold',
   };
 
   return (
-    <div className="space-y-5">
-      {/* Compact Editorial Header & Global Unit Toolbar (keeps Row #1 visible above the fold) */}
-      <div className="relative rounded-2xl overflow-hidden border border-white/70 shadow-lg bg-[#0F172A]">
+    <div className="space-y-3 sm:space-y-4">
+      {/* Compact Slim Header & Unit Bar (keeps Row #1 immediately visible above the fold) */}
+      <div className="relative rounded-xl overflow-hidden border border-white/50 shadow-md bg-[#0F172A]">
         <img
           src="/src/assets/images/portal_hero_livingroom_1797917725023.jpg"
           alt="Modern living room with architectural roller and zebra window blinds"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-70"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/92 via-[#0F172A]/74 to-[#0F172A]/45"
+          className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/94 via-[#0F172A]/82 to-[#0F172A]/55"
         />
 
-        <div className="relative z-10 px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-          <div className="max-w-2xl space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-blue-200 font-medium">
-              <img
-                src={COMPANY_LOGO_URL}
-                alt="SSG Window Blinds Logo"
-                referrerPolicy="no-referrer"
-                className="h-5 w-5 rounded bg-white object-contain p-0.5 border border-white/40 shrink-0"
-              />
-              <span className="font-bold text-white tracking-wide">SSG Window Blinds</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono text-emerald-300">Discount {discountPercent}% RRP</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono text-white/90">{getGstSlabLabel(gstSlab)}</span>
+        <div className="relative z-10 px-3.5 py-2.5 sm:px-5 sm:py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between lg:justify-start gap-2 sm:gap-5 flex-1 min-w-0">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[10px] sm:text-[11px] font-medium text-slate-300 leading-none mb-1">
+                <span className="font-mono text-emerald-300 font-semibold">{discountPercent}% RRP</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-slate-200">{getGstSlabLabel(gstSlab)}</span>
+              </div>
+              <h1 className="text-base sm:text-xl font-bold text-white tracking-tight truncate leading-tight">
+                {t.qoTitle}
+              </h1>
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight text-balance leading-tight">
-              {t.qoTitle}
-            </h1>
-            <p className="hidden sm:block text-xs font-medium text-slate-200 leading-snug max-w-xl">
-              {t.qoSubtitle}
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs font-semibold text-slate-200">{t.qoDefaultUnit}</span>
-              <div className="flex items-center gap-1 p-0.5 bg-white/15 backdrop-blur-sm border border-white/25 rounded-lg">
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="hidden sm:inline text-[11px] font-medium text-slate-300">Unit:</span>
+              <div className="inline-flex items-center p-0.5 bg-white/12 backdrop-blur-sm border border-white/20 rounded-full">
                 <button
                   type="button"
+                  title={`in (${t.qoApplyUnitAll})`}
                   onClick={() => handleApplyDefaultUnitAll('in')}
-                  className={`px-2.5 py-1 text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1 text-[11px] font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
                     defaultUnit === 'in'
-                      ? 'bg-[#2563EB] text-white shadow'
-                      : 'text-slate-100 hover:bg-white/15'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-200 hover:text-white'
                   }`}
                 >
-                  in ({t.qoApplyUnitAll})
+                  in
                 </button>
                 <button
                   type="button"
+                  title={`cm (${t.qoApplyUnitAll})`}
                   onClick={() => handleApplyDefaultUnitAll('cm')}
-                  className={`px-2.5 py-1 text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1 text-[11px] font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
                     defaultUnit === 'cm'
-                      ? 'bg-[#2563EB] text-white shadow'
-                      : 'text-slate-100 hover:bg-white/15'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-200 hover:text-white'
                   }`}
                 >
-                  cm ({t.qoApplyUnitAll})
+                  cm
                 </button>
               </div>
               <button
                 type="button"
                 onClick={handleResetSheet}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-slate-900 bg-white/95 hover:bg-white border border-white/80 rounded-lg cursor-pointer whitespace-nowrap shadow-sm"
+                title={t.qoClearAll}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white/95 bg-white/12 hover:bg-white/20 border border-white/20 rounded-full cursor-pointer whitespace-nowrap transition-colors"
               >
-                <RotateCcw className="w-3.5 h-3.5 stroke-[2.5]" />
+                <RotateCcw className="w-3 h-3" />
                 <span>{t.qoClearAll}</span>
               </button>
             </div>
@@ -1533,8 +1572,18 @@ export function QuickOrderSheet({
 
         return (
           <>
-            <div className="bg-white/92 backdrop-blur-md border-2 border-white/80 rounded-2xl p-2 shadow-[0_8px_28px_rgba(15,23,42,0.14)]">
-              <div className="flex items-center gap-2 overflow-x-auto pb-0.5 snap-x">
+            <div className="bg-white/90 backdrop-blur-xl border border-white/75 rounded-2xl p-1.5 shadow-[0_8px_24px_rgba(15,23,42,0.10)]">
+              <div
+                className={`grid gap-1.5 ${
+                  availableTabs.length === 1
+                    ? 'grid-cols-1'
+                    : availableTabs.length === 2
+                      ? 'grid-cols-2'
+                      : availableTabs.length === 3
+                        ? 'grid-cols-2 sm:grid-cols-3'
+                        : 'grid-cols-2 md:grid-cols-4'
+                }`}
+              >
                 {availableTabs.map((tab) => {
                   const isActive = orderTab === tab.id;
                   return (
@@ -1545,30 +1594,30 @@ export function QuickOrderSheet({
                         setOrderTab(tab.id);
                         setCustomAddedNotice(null);
                       }}
-                      className={`snap-start shrink-0 flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-left border-2 transition-all cursor-pointer ${
+                      className={`w-full flex items-center gap-2 px-2.5 sm:px-3 py-2 rounded-xl text-left transition-all duration-150 cursor-pointer min-w-0 ${
                         isActive
-                          ? 'bg-[#0F172A] text-white border-[#0F172A] shadow-md'
-                          : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
+                          ? 'bg-[#0F172A] text-white shadow-[0_4px_14px_rgba(15,23,42,0.25)]'
+                          : 'bg-slate-50/90 text-slate-800 border border-slate-200/70 hover:bg-white hover:border-slate-300'
                       }`}
                     >
                       <span
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                           isActive
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-white text-blue-700 border border-slate-200'
+                            ? 'bg-[#2563EB] text-white shadow-sm'
+                            : 'bg-white text-[#2563EB] border border-slate-200/80'
                         }`}
                       >
-                        {tab.icon === 'standard' && <Layers className="w-4 h-4" />}
-                        {tab.icon === 'custom' && <Sparkles className="w-4 h-4" />}
-                        {tab.icon === 'track' && <SlidersHorizontal className="w-4 h-4" />}
-                        {tab.icon === 'honeycomb' && <Hexagon className="w-4 h-4" />}
+                        {tab.icon === 'standard' && <Layers className="w-3.5 h-3.5" />}
+                        {tab.icon === 'custom' && <Sparkles className="w-3.5 h-3.5" />}
+                        {tab.icon === 'track' && <SlidersHorizontal className="w-3.5 h-3.5" />}
+                        {tab.icon === 'honeycomb' && <Hexagon className="w-3.5 h-3.5" />}
                       </span>
-                      <span className="min-w-0">
-                        <span className="block text-xs sm:text-sm font-extrabold leading-tight whitespace-nowrap">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[11px] sm:text-xs font-bold leading-tight truncate">
                           {tab.title}
                         </span>
                         <span
-                          className={`block text-[10px] sm:text-[11px] font-medium whitespace-nowrap ${
+                          className={`block text-[9.5px] sm:text-[10px] font-medium leading-tight truncate mt-0.5 ${
                             isActive ? 'text-slate-300' : 'text-slate-500'
                           }`}
                         >
@@ -1715,40 +1764,46 @@ export function QuickOrderSheet({
 
       {orderTab === 'standard' && standardTabAllowed && (
       <>
-      {/* Clean Full-Width Excel Template Import Toolbar */}
-      <div className="bg-white/92 backdrop-blur-md border-2 border-white/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_8px_28px_rgba(15,23,42,0.12)]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center justify-center shrink-0">
-            <FileSpreadsheet className="w-4 h-4" />
+      {/* Clean Sleek 1-Row Quick Import & Photo Scan Bar */}
+      <div className="bg-white/92 backdrop-blur-xl border border-white/75 rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+        <div className="hidden sm:flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex items-center justify-center shrink-0">
+            <FileSpreadsheet className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-bold text-slate-900">Bulk Excel / CSV Import</p>
-            <p className="text-[11px] text-slate-600">
-              Download styled Excel sheet with borders &amp; dropdowns, fill &amp; upload back
+            <p className="text-xs font-bold text-slate-900 truncate">Bulk Import</p>
+            <p className="text-[10.5px] text-slate-500 truncate">
+              Excel / CSV template or size photo scan
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-4 sm:flex items-center gap-1.5 w-full sm:w-auto">
           <button
             type="button"
             disabled={excelBusy}
             onClick={() => void handleDownloadExcelTemplate()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer disabled:opacity-60"
+            title="Download Excel template (.xlsx)"
+            className="inline-flex items-center justify-center gap-1 h-8 px-2 sm:px-2.5 text-[11px] font-semibold text-slate-800 bg-slate-100/90 hover:bg-slate-200 border border-slate-200/90 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>{excelBusy ? 'Creating…' : 'Template (.xlsx)'}</span>
+            <Download className="w-3 h-3 shrink-0" />
+            <span>{excelBusy ? '…' : '.xlsx'}</span>
           </button>
           <button
             type="button"
             onClick={downloadCsvOrderTemplate}
             title="Download plain CSV format"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer"
+            className="inline-flex items-center justify-center gap-1 h-8 px-2 sm:px-2.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200/90 rounded-lg cursor-pointer whitespace-nowrap"
           >
+            <Download className="w-3 h-3 shrink-0 sm:hidden" />
             <span>CSV</span>
           </button>
-          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer">
-            <Upload className="w-3.5 h-3.5" />
-            <span>Upload Excel / CSV</span>
+          <label
+            title="Upload filled Excel / CSV"
+            className="inline-flex items-center justify-center gap-1 h-8 px-2 sm:px-3 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer whitespace-nowrap"
+          >
+            <Upload className="w-3 h-3 shrink-0" />
+            <span className="sm:hidden">Upload</span>
+            <span className="hidden sm:inline">Upload Excel</span>
             <input
               type="file"
               accept=".xlsx,.xls,.csv"
@@ -1760,20 +1815,23 @@ export function QuickOrderSheet({
             />
           </label>
           <label
-            title="Printed SSG Excel sheet ya handwritten size list ka photo upload karein — AI automatically sizes detect karke Excel table me fill kar dega"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer ${
+            title="Printed SSG Excel sheet ya handwritten size list ka photo upload karein — AI automatically sizes detect karke table me fill kar dega"
+            className={`inline-flex items-center justify-center gap-1 h-8 px-2 sm:px-3 text-[11px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg cursor-pointer whitespace-nowrap ${
               photoBusy || aiExtracting ? 'opacity-60 pointer-events-none' : ''
             }`}
           >
-            <Camera className="w-3.5 h-3.5" />
-            <span>
+            <Camera className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">
+              {photoBusy ? '…' : aiExtracting ? '…' : 'Scan'}
+            </span>
+            <span className="hidden sm:inline">
               {photoBusy
-                ? 'Reading Photo…'
+                ? 'Reading…'
                 : aiExtracting
                   ? 'Auto-Filling…'
                   : scannedPhoto
-                    ? 'Scan Another Photo'
-                    : 'Scan Size Photo (Auto-Fill)'}
+                    ? 'Scan Another'
+                    : 'Scan Size Photo'}
             </span>
             <input
               type="file"
@@ -1906,30 +1964,29 @@ export function QuickOrderSheet({
       )}
 
       {/* Structured Order Lines Sheet */}
-      <div className="bg-white/93 backdrop-blur-md border-2 border-white/80 rounded-2xl overflow-visible shadow-[0_12px_36px_rgba(15,23,42,0.16)]">
-        <div className="px-4 sm:px-5 py-3 bg-slate-100 border-b-2 border-slate-300 rounded-t-2xl flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs sm:text-sm font-mono font-extrabold uppercase tracking-wider text-slate-900">
-              Order Lines ({rows.length})
+      <div className="bg-white/95 backdrop-blur-md border border-slate-200/85 rounded-2xl overflow-visible shadow-[0_6px_24px_rgba(15,23,42,0.06)]">
+        <div className="px-4 sm:px-5 py-2.5 bg-slate-50/80 border-b border-slate-200/80 rounded-t-2xl flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-slate-900 whitespace-nowrap tabular-nums">
+              Order lines · {rows.length}
             </span>
-            <span className="hidden sm:inline text-xs font-medium text-slate-600">
-              · {t.qoColShade} · {t.qoColDimensions}
+            <span className="hidden sm:inline text-xs text-slate-500 truncate">
+              {t.qoColShade} · {t.qoColDimensions}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold">
+          <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
             {discountPercent > 0 && (
-              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 whitespace-nowrap">
-                -{discountPercent}% RRP
+              <span className="font-semibold text-emerald-700 whitespace-nowrap">
+                -{discountPercent}%
               </span>
             )}
-            <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-900 border border-blue-200 whitespace-nowrap">
-              {getGstSlabLabel(gstSlab)}
-            </span>
+            {discountPercent > 0 && <span aria-hidden="true" className="text-slate-300">·</span>}
+            <span className="whitespace-nowrap">{getGstSlabLabel(gstSlab)}</span>
           </div>
         </div>
 
         {/* Clean Card-Formatted Order Rows (1-col mobile, 2x2 md/lg, spacious 4-col xl) */}
-        <div className="divide-y-2 divide-slate-200">
+        <div className="divide-y divide-slate-200/80">
           {computedRows.map((c) => {
             const { row, index, resolution, product } = c;
             const match = row.selectedMatch;
@@ -1946,21 +2003,21 @@ export function QuickOrderSheet({
             return (
               <div
                 key={row.id}
-                className={`p-4 sm:px-5 sm:py-4 transition-colors space-y-3 ${
-                  c.isReady ? 'bg-white' : 'bg-slate-50/75'
+                className={`p-3.5 sm:px-5 sm:py-4 transition-colors space-y-3.5 ${
+                  c.isReady ? 'bg-white' : 'bg-white'
                 }`}
               >
                 {/* Row Header Strip: Line #, Auto-Detected Blind Type, Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="inline-flex items-center justify-center min-w-[30px] h-7 px-2 rounded-lg bg-[#0F172A] text-xs font-mono font-extrabold text-white tabular-nums shrink-0">
+                    <span className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 rounded-md bg-slate-100 text-[11px] font-mono font-semibold text-slate-700 tabular-nums shrink-0">
                       #{index + 1}
                     </span>
 
                     {match ? (
                       <>
                         <span
-                          className={`px-2.5 py-0.5 text-xs font-extrabold rounded-md border-2 whitespace-nowrap ${
+                          className={`px-2 py-0.5 text-[11px] rounded-md whitespace-nowrap ${
                             familyBadgeStyles[match.blindFamily]
                           }`}
                         >
@@ -1975,40 +2032,40 @@ export function QuickOrderSheet({
                                 key={alt.key}
                                 type="button"
                                 onClick={() => handlePickSuggestion(row.id, alt)}
-                                className="px-2 py-0.5 text-xs font-bold text-slate-800 hover:text-slate-950 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded cursor-pointer whitespace-nowrap"
+                                className="px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:text-slate-950 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer whitespace-nowrap transition-colors"
                               >
                                 Switch: {t.qoBlindFamilies[alt.blindFamily]} ({formatCurrency(alt.material.ratePerSqFt)})
                               </button>
                             ))}
 
                         {c.isReady ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded whitespace-nowrap">
-                            <Check className="w-3 h-3 stroke-[3]" />
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 whitespace-nowrap">
+                            <Check className="w-3 h-3 stroke-[2.75]" />
                             Ready
                           </span>
                         ) : c.dimInvalid ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-red-800 bg-red-50 border border-red-200 rounded whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 whitespace-nowrap">
                             <AlertCircle className="w-3 h-3" />
                             Check size
                           </span>
                         ) : null}
                       </>
                     ) : (
-                      <span className="text-xs font-semibold text-slate-500">
+                      <span className="text-xs text-slate-400">
                         {t.qoSearchingShade}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleDuplicateRow(index)}
                       title={t.qoDuplicateRow}
                       aria-label={t.qoDuplicateRow}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-slate-950 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
                     >
-                      <Copy className="w-3.5 h-3.5 stroke-[2.25]" />
+                      <Copy className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Copy</span>
                     </button>
                     <button
@@ -2016,24 +2073,24 @@ export function QuickOrderSheet({
                       onClick={() => handleRemoveRow(row.id)}
                       title={t.qoRemoveRow}
                       aria-label={t.qoRemoveRow}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-red-600 hover:text-red-800 bg-white hover:bg-red-50 border border-red-200 rounded-lg cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
                     >
-                      <Trash2 className="w-3.5 h-3.5 stroke-[2.25]" />
+                      <Trash2 className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Remove</span>
                     </button>
                   </div>
                 </div>
 
                 {/* Row Body: 4 Well-Spaced Sections (Zero Overlap at Any Width) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(255px,1.2fr)_minmax(225px,1fr)_minmax(275px,1.15fr)_minmax(215px,0.9fr)] gap-4 items-start">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(255px,1.2fr)_minmax(225px,1fr)_minmax(275px,1.15fr)_minmax(215px,0.9fr)] gap-3.5 sm:gap-4 items-start">
                   {/* Section 1: Shade # Search, Matched Swatch & Pelmet */}
                   <div className="relative min-w-0 space-y-2">
-                    <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                    <label className="block text-[11px] font-medium text-slate-500">
                       {t.qoColShade}
-                    </div>
+                    </label>
 
                     <div className="relative">
-                      <Search className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none stroke-[2.5]" />
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         ref={(el) => {
                           inputRefs.current[row.id] = el;
@@ -2057,12 +2114,12 @@ export function QuickOrderSheet({
                           }
                         }}
                         placeholder={t.qoShadePlaceholder}
-                        className={`w-full pl-9 pr-3 py-2 text-sm font-mono font-bold text-slate-900 bg-white border-2 rounded-lg shadow-sm focus:outline-none placeholder:text-slate-500 placeholder:font-medium ${
+                        className={`w-full h-10 pl-8.5 pr-3 text-sm font-mono font-semibold text-slate-900 bg-slate-50/60 border rounded-xl transition-all focus:outline-none focus:bg-white focus:ring-2 placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal ${
                           row.shadeQuery.trim() && !match && resolution.suggestions.length === 0
-                            ? 'border-red-500 focus:border-red-600 bg-red-50/20'
+                            ? 'border-rose-300 bg-rose-50/30 focus:border-rose-500 focus:ring-rose-500/15'
                             : match
-                              ? 'border-blue-500 focus:border-blue-600 bg-blue-50/20'
-                              : 'border-slate-300 hover:border-slate-400 focus:border-blue-600'
+                              ? 'border-blue-300 bg-blue-50/20 focus:border-blue-500 focus:ring-blue-500/15'
+                              : 'border-slate-200 hover:border-slate-300 focus:border-blue-500 focus:ring-blue-500/15'
                         }`}
                       />
                     </div>
@@ -2078,141 +2135,155 @@ export function QuickOrderSheet({
                         <div className="space-y-2">
                           <div className="flex items-start gap-2.5 text-xs text-slate-800">
                             {matchedPhotoUrl ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setZoomPhoto({
-                                    code: match.shadeCode,
-                                    url: matchedPhotoUrl,
-                                    label: `${match.blindFamily} · ${match.material.name}`,
-                                  })
-                                }
-                                className="relative group w-10 h-10 rounded-lg overflow-hidden border-2 border-blue-500 shrink-0 bg-white cursor-pointer shadow-sm"
-                                title="Click to view shade catalogue photo"
-                              >
-                                <img
-                                  src={matchedPhotoUrl}
-                                  alt={match.shadeCode}
-                                  className="w-full h-full object-cover"
-                                />
-                                <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                  <ZoomIn className="w-4 h-4 text-white" />
-                                </span>
-                              </button>
-                            ) : (
-                              <span
-                                className="relative w-10 h-10 rounded-lg border-2 border-slate-300 shrink-0 shadow-inner overflow-hidden flex items-end justify-center"
-                                style={{
-                                  backgroundColor: match.material.swatchHex,
-                                  backgroundImage:
-                                    match.blindFamily === 'Wooden'
-                                      ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 2px, rgba(0,0,0,0.28) 2px, rgba(0,0,0,0.28) 6px)'
-                                      : match.blindFamily === 'Zebra'
-                                        ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.34) 0px, rgba(255,255,255,0.34) 5px, rgba(0,0,0,0.18) 5px, rgba(0,0,0,0.18) 10px)'
-                                        : match.blindFamily === 'Roman'
-                                          ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1px, rgba(0,0,0,0.16) 9px, rgba(0,0,0,0.16) 11px)'
-                                          : 'repeating-linear-gradient(90deg, rgba(255,255,255,0.16) 0px, rgba(255,255,255,0.16) 1px, transparent 1px, transparent 4px)',
-                                }}
-                                title={`${match.blindFamily} swatch · ${match.material.name}`}
-                              >
-                                <span className="w-full text-center text-[6.5px] font-extrabold tracking-wide bg-black/55 text-white py-px leading-none">
-                                  {match.blindFamily === 'Wooden' ? 'WOOD' : match.blindFamily.toUpperCase()}
-                                </span>
-                              </span>
-                            )}
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="font-extrabold text-slate-900 leading-snug break-words">
-                                {match.shadeCode}
-                                {match.colorName || match.catalogueCode
-                                  ? ` (${[match.colorName, match.catalogueCode && match.catalogueCode !== match.shadeCode ? `Cat: ${match.catalogueCode}` : ''].filter(Boolean).join(' · ')})`
-                                  : ''}{' '}
-                                · {match.material.name}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-mono font-bold text-blue-700">
-                                  {discountPercent > 0
-                                    ? `${formatCurrency(applyTradeDiscount(match.material.ratePerSqFt, discountPercent))}/sf net (${formatCurrency(match.material.ratePerSqFt)} RRP)`
-                                    : `${formatCurrency(match.material.ratePerSqFt)}/sf RRP`}
-                                </span>
-                                {c.isAutoMatched && (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded px-1.5 py-0.5">
-                                    <Check className="w-2.5 h-2.5 text-amber-700" />
-                                    <span>Auto-matched</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setZoomPhoto({
+                                      code: match.shadeCode,
+                                      url: matchedPhotoUrl,
+                                      label: `${match.blindFamily} · ${match.material.name}`,
+                                    })
+                                  }
+                                  className="relative group w-10 h-10 rounded-lg overflow-hidden border border-slate-200 shrink-0 bg-white cursor-pointer"
+                                  title="Click to view shade catalogue photo"
+                                >
+                                  <img
+                                    src={matchedPhotoUrl}
+                                    alt={match.shadeCode}
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                    <ZoomIn className="w-4 h-4 text-white" />
                                   </span>
-                                )}
+                                </button>
+                              ) : (
+                                <span
+                                  className="relative w-10 h-10 rounded-lg border border-slate-200 shrink-0 overflow-hidden flex items-end justify-center"
+                                  style={{
+                                    backgroundColor: match.material.swatchHex,
+                                    backgroundImage:
+                                      match.blindFamily === 'Wooden'
+                                        ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 2px, rgba(0,0,0,0.28) 2px, rgba(0,0,0,0.28) 6px)'
+                                        : match.blindFamily === 'Zebra'
+                                          ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.34) 0px, rgba(255,255,255,0.34) 5px, rgba(0,0,0,0.18) 5px, rgba(0,0,0,0.18) 10px)'
+                                          : match.blindFamily === 'Roman'
+                                            ? 'repeating-linear-gradient(180deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1px, rgba(0,0,0,0.16) 9px, rgba(0,0,0,0.16) 11px)'
+                                            : 'repeating-linear-gradient(90deg, rgba(255,255,255,0.16) 0px, rgba(255,255,255,0.16) 1px, transparent 1px, transparent 4px)',
+                                  }}
+                                  title={`${match.blindFamily} swatch · ${match.material.name}`}
+                                >
+                                  <span className="w-full text-center text-[6.5px] font-bold tracking-wide bg-black/50 text-white py-px leading-none">
+                                    {match.blindFamily === 'Wooden' ? 'WOOD' : match.blindFamily.toUpperCase()}
+                                  </span>
+                                </span>
+                              )}
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="text-xs font-semibold text-slate-900 leading-snug break-words">
+                                  {match.shadeCode}
+                                  {match.colorName || match.catalogueCode
+                                    ? ` (${[match.colorName, match.catalogueCode && match.catalogueCode !== match.shadeCode ? `Cat: ${match.catalogueCode}` : ''].filter(Boolean).join(' · ')})`
+                                    : ''}{' '}
+                                  · <span className="font-normal text-slate-600">{match.material.name}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span className="font-mono font-semibold text-blue-700 tabular-nums">
+                                    {(() => {
+                                      const effRate = discountPercent > 0 ? c.effectiveBlindRateNet : c.effectiveBlindRateRrp;
+                                      const fabRate = discountPercent > 0 ? c.fabricRateNet : c.fabricRateRrp;
+                                      const pelRate = discountPercent > 0 ? c.pelmetRateNet : c.pelmetRateRrp;
+                                      const rateSuffix = discountPercent > 0 ? 'net' : 'RRP';
+                                      if (isRoller && c.effectiveWithPelmet && pelRate > 0) {
+                                        return `${formatCurrency(effRate)}/sf ${rateSuffix} (${formatCurrency(fabRate)} + ${formatCurrency(pelRate)} Pelmet)`;
+                                      }
+                                      if (isRoller && !c.effectiveWithPelmet) {
+                                        return `${formatCurrency(fabRate)}/sf ${rateSuffix} (${t.qoPelmetWithout})`;
+                                      }
+                                      return discountPercent > 0
+                                        ? `${formatCurrency(c.fabricRateNet)}/sf net · ${formatCurrency(c.fabricRateRrp)} RRP`
+                                        : `${formatCurrency(c.fabricRateRrp)}/sf RRP`;
+                                    })()}
+                                  </span>
+                                  {c.isAutoMatched && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                                      · Auto-matched
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          {isRoller ? (
-                            (() => {
-                              const rowPelmet = normalizeAllowedPelmetChoice(
-                                row.withPelmet,
-                                allowedCatalogs
-                              );
-                              return (
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-[11px] font-bold text-slate-600 shrink-0">
-                                    Pelmet:
-                                  </span>
-                                  <div className="inline-flex items-center p-0.5 bg-slate-200 border border-slate-300 rounded-md">
-                                    <button
-                                      type="button"
-                                      disabled={!allowWithPelmet}
-                                      title={!allowWithPelmet ? 'With Pelmet not enabled for your account' : undefined}
-                                      onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: true }))}
-                                      className={`px-2.5 py-1 text-xs font-bold rounded transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
-                                        rowPelmet
-                                          ? 'bg-blue-600 text-white shadow-sm cursor-pointer'
-                                          : 'text-slate-800 hover:text-slate-950 cursor-pointer'
-                                      }`}
-                                    >
-                                      {t.qoPelmetWith}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={!allowWithoutPelmet}
-                                      title={!allowWithoutPelmet ? 'Without Pelmet not enabled for your account' : undefined}
-                                      onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: false }))}
-                                      className={`px-2.5 py-1 text-xs font-bold rounded transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
-                                        !rowPelmet
-                                          ? 'bg-blue-600 text-white shadow-sm cursor-pointer'
-                                          : 'text-slate-800 hover:text-slate-950 cursor-pointer'
-                                      }`}
-                                    >
-                                      {t.qoPelmetWithout}
-                                    </button>
+                            {isRoller ? (
+                              (() => {
+                                const rowPelmet = normalizeAllowedPelmetChoice(
+                                  row.withPelmet,
+                                  allowedCatalogs
+                                );
+                                const pelmetToggleSqFtRate = discountPercent > 0
+                                  ? applyTradeDiscount(60, discountPercent)
+                                  : 60;
+                                return (
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-[11px] font-medium text-slate-500 shrink-0">
+                                      Pelmet
+                                    </span>
+                                    <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200/70">
+                                      <button
+                                        type="button"
+                                        disabled={!allowWithPelmet}
+                                        title={!allowWithPelmet ? 'With Pelmet not enabled for your account' : undefined}
+                                        onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: true }))}
+                                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                                          rowPelmet
+                                            ? 'bg-white text-blue-700 shadow-sm cursor-pointer'
+                                            : 'text-slate-600 hover:text-slate-900 cursor-pointer'
+                                        }`}
+                                      >
+                                        {t.qoPelmetWith} (+₹{pelmetToggleSqFtRate}/sf)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!allowWithoutPelmet}
+                                        title={!allowWithoutPelmet ? 'Without Pelmet not enabled for your account' : undefined}
+                                        onClick={() => updateRow(row.id, (p) => ({ ...p, withPelmet: false }))}
+                                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                                          !rowPelmet
+                                            ? 'bg-white text-blue-700 shadow-sm cursor-pointer'
+                                            : 'text-slate-600 hover:text-slate-900 cursor-pointer'
+                                        }`}
+                                      >
+                                        {t.qoPelmetWithout}
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              );
-                            })()
-                          ) : (
-                            <p className="text-xs font-semibold text-slate-600">
-                              {t.qoPelmetNotRequired(t.qoBlindFamilies[match.blindFamily])}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })() : row.shadeQuery.trim() ? (
-                      resolution.suggestions.length === 0 ? (
-                        <p className="text-xs font-bold text-red-600 flex items-center gap-1">
-                          <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                          <span>
-                            {c.blockedByCatalog
-                              ? 'Shade belongs to a catalog not enabled for your account'
-                              : `${t.qoNoShadeFound} (Check catalogue code)`}
-                          </span>
-                        </p>
-                      ) : (
-                        <p className="text-xs font-bold text-slate-700">
-                          {resolution.suggestions.length} matching shades
-                        </p>
-                      )
-                    ) : null}
+                                );
+                              })()
+                            ) : (
+                              <p className="text-[11px] text-slate-500">
+                                {t.qoPelmetNotRequired(t.qoBlindFamilies[match.blindFamily])}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })() : row.shadeQuery.trim() ? (
+                        resolution.suggestions.length === 0 ? (
+                          <p className="text-[11px] font-medium text-rose-600 flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {c.blockedByCatalog
+                                ? 'Shade belongs to a catalog not enabled for your account'
+                                : `${t.qoNoShadeFound} (Check catalogue code)`}
+                            </span>
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-slate-500">
+                            {resolution.suggestions.length} matching shades
+                          </p>
+                        )
+                      ) : null}
 
-                    {/* Instant Autocomplete Popover */}
-                    {showSuggestions && (
-                      <div className="absolute left-0 right-0 top-[68px] z-30 bg-white border-2 border-slate-300 rounded-lg shadow-xl max-h-60 overflow-y-auto divide-y-2 divide-slate-100">
+                      {/* Instant Autocomplete Popover */}
+                      {showSuggestions && (
+                        <div className="absolute left-0 right-0 top-[68px] z-30 bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-y-auto divide-y divide-slate-100">
                         {resolution.suggestions.map((sug) => {
                           const sugImgUrl = resolveShadeImageUrl(
                             shadeImages,
@@ -2281,17 +2352,17 @@ export function QuickOrderSheet({
                   {/* Section 2: Unit (in/cm) + Width × Height + Location */}
                   <div className="min-w-0 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                      <span className="text-[11px] font-medium text-slate-500">
                         Dimensions (W × H)
                       </span>
-                      <div className="inline-flex p-0.5 bg-slate-200 border border-slate-300 rounded-md shrink-0">
+                      <div className="inline-flex p-0.5 bg-slate-100 border border-slate-200/70 rounded-lg shrink-0">
                         <button
                           type="button"
                           onClick={() => handleRowUnitToggle(row.id, 'in')}
-                          className={`px-2.5 py-0.5 text-[11px] font-mono font-bold rounded transition-colors cursor-pointer ${
+                          className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all cursor-pointer ${
                             row.unitSystem === 'in'
-                              ? 'bg-blue-600 text-white shadow-sm'
-                              : 'text-slate-800 hover:text-slate-950'
+                              ? 'bg-white text-blue-700 shadow-sm'
+                              : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
                           in
@@ -2299,10 +2370,10 @@ export function QuickOrderSheet({
                         <button
                           type="button"
                           onClick={() => handleRowUnitToggle(row.id, 'cm')}
-                          className={`px-2.5 py-0.5 text-[11px] font-mono font-bold rounded transition-colors cursor-pointer ${
+                          className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all cursor-pointer ${
                             row.unitSystem === 'cm'
-                              ? 'bg-blue-600 text-white shadow-sm'
-                              : 'text-slate-800 hover:text-slate-950'
+                              ? 'bg-white text-blue-700 shadow-sm'
+                              : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
                           cm
@@ -2310,9 +2381,15 @@ export function QuickOrderSheet({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <div className="relative flex-1 min-w-[78px]">
-                        <span className="text-xs font-mono font-extrabold text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 min-w-0">
+                      <div
+                        className={`flex items-center h-10 rounded-xl border bg-slate-50/60 overflow-hidden transition-all focus-within:bg-white focus-within:ring-2 ${
+                          c.dimInvalid
+                            ? 'border-rose-300 bg-rose-50/30 focus-within:border-rose-500 focus-within:ring-rose-500/15'
+                            : 'border-slate-200 hover:border-slate-300 focus-within:border-blue-500 focus-within:ring-blue-500/15'
+                        }`}
+                      >
+                        <span className="pl-2.5 pr-1 text-[11px] font-semibold text-slate-400 select-none shrink-0">
                           {t.qoWidthShort}
                         </span>
                         <input
@@ -2320,6 +2397,7 @@ export function QuickOrderSheet({
                             widthRefs.current[row.id] = el;
                           }}
                           type="number"
+                          inputMode="decimal"
                           step="0.1"
                           min="0"
                           value={row.width}
@@ -2333,18 +2411,23 @@ export function QuickOrderSheet({
                             }
                           }}
                           placeholder="48"
-                          className={`w-full pl-7 pr-2 py-2 text-sm font-mono font-bold tabular-nums text-slate-900 bg-white border-2 rounded-lg shadow-sm focus:outline-none placeholder:text-slate-400 placeholder:font-medium ${
-                            c.dimInvalid
-                              ? 'border-red-500 focus:border-red-600 bg-red-50/20'
-                              : 'border-slate-300 hover:border-slate-400 focus:border-blue-600'
-                          }`}
+                          className="w-full min-w-0 h-full px-1 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-transparent focus:outline-none placeholder:text-slate-300 placeholder:font-normal [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
+                        <span className="pr-2.5 text-[10px] font-medium text-slate-400 select-none shrink-0">
+                          {row.unitSystem}
+                        </span>
                       </div>
 
-                      <span className="text-sm font-extrabold text-slate-500 shrink-0">×</span>
+                      <span className="text-xs font-medium text-slate-300 select-none">×</span>
 
-                      <div className="relative flex-1 min-w-[78px]">
-                        <span className="text-xs font-mono font-extrabold text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                      <div
+                        className={`flex items-center h-10 rounded-xl border bg-slate-50/60 overflow-hidden transition-all focus-within:bg-white focus-within:ring-2 ${
+                          c.dimInvalid
+                            ? 'border-rose-300 bg-rose-50/30 focus-within:border-rose-500 focus-within:ring-rose-500/15'
+                            : 'border-slate-200 hover:border-slate-300 focus-within:border-blue-500 focus-within:ring-blue-500/15'
+                        }`}
+                      >
+                        <span className="pl-2.5 pr-1 text-[11px] font-semibold text-slate-400 select-none shrink-0">
                           {t.qoHeightShort}
                         </span>
                         <input
@@ -2352,6 +2435,7 @@ export function QuickOrderSheet({
                             heightRefs.current[row.id] = el;
                           }}
                           type="number"
+                          inputMode="decimal"
                           step="0.1"
                           min="0"
                           value={row.height}
@@ -2365,17 +2449,16 @@ export function QuickOrderSheet({
                             }
                           }}
                           placeholder="60"
-                          className={`w-full pl-7 pr-2 py-2 text-sm font-mono font-bold tabular-nums text-slate-900 bg-white border-2 rounded-lg shadow-sm focus:outline-none placeholder:text-slate-400 placeholder:font-medium ${
-                            c.dimInvalid
-                              ? 'border-red-500 focus:border-red-600 bg-red-50/20'
-                              : 'border-slate-300 hover:border-slate-400 focus:border-blue-600'
-                          }`}
+                          className="w-full min-w-0 h-full px-1 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-transparent focus:outline-none placeholder:text-slate-300 placeholder:font-normal [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
+                        <span className="pr-2.5 text-[10px] font-medium text-slate-400 select-none shrink-0">
+                          {row.unitSystem}
+                        </span>
                       </div>
                     </div>
 
                     <div className="relative">
-                      <MapPin className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[2.5]" />
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         ref={(el) => {
                           locationRefs.current[row.id] = el;
@@ -2394,28 +2477,28 @@ export function QuickOrderSheet({
                         }}
                         placeholder={t.qoRoomOptionalPlaceholder}
                         aria-label="Blind location (optional)"
-                        className="w-full pl-8 pr-2.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 placeholder:font-medium bg-white border-2 border-slate-300 rounded-lg shadow-sm focus:border-blue-600 focus:outline-none"
+                        className="w-full h-9 pl-8.5 pr-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal bg-slate-50/60 border border-slate-200 hover:border-slate-300 rounded-xl transition-all focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
                       />
                     </div>
 
                     {c.safeSplit > 1 && c.partWidthRaw > 0 && (
-                      <div className="text-[11px] font-mono font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md inline-block tabular-nums">
+                      <p className="text-[11px] font-mono text-blue-700 tabular-nums">
                         Each part: {c.partWidthRaw.toFixed(1)} {row.unitSystem} wide
-                      </div>
+                      </p>
                     )}
 
                     {(c.widthOutOfBounds || c.heightOutOfBounds) && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-md px-2 py-1">
-                        <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-rose-700 bg-rose-50/70 border border-rose-200/80 rounded-lg px-2.5 py-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                         {c.widthOutOfBounds && (
                           <span>W: {c.partWidthRaw}{row.unitSystem} out of range</span>
                         )}
-                        {c.widthOutOfBounds && c.heightOutOfBounds && <span>•</span>}
+                        {c.widthOutOfBounds && c.heightOutOfBounds && <span>·</span>}
                         {c.heightOutOfBounds && (
                           <span>H: {row.height}{row.unitSystem} out of range</span>
                         )}
                         {product && (
-                          <span className="font-mono">
+                          <span className="font-mono text-rose-600">
                             (Max W:{convertFromInches(product.maxWidthIn, row.unitSystem)}, H:
                             {convertFromInches(product.maxHeightIn, row.unitSystem)} {row.unitSystem})
                           </span>
@@ -2426,12 +2509,12 @@ export function QuickOrderSheet({
 
                   {/* Section 3: Drive, Side, Parts (1P-4P) & Quantity */}
                   <div className="min-w-0 space-y-2">
-                    <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                    <span className="block text-[11px] font-medium text-slate-500">
                       {t.qoColDriveQty}
-                    </div>
+                    </span>
 
                     {/* Drive + Chain Side */}
-                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <select
                         value={row.driveType}
                         onChange={(e) => {
@@ -2447,7 +2530,7 @@ export function QuickOrderSheet({
                                 : 'none',
                           }));
                         }}
-                        className="flex-1 min-w-[110px] px-2.5 py-2 text-xs sm:text-sm font-bold text-slate-900 bg-white border-2 border-slate-300 rounded-lg shadow-sm focus:outline-none focus:border-blue-600"
+                        className="flex-1 min-w-[100px] h-10 px-2.5 text-xs sm:text-sm font-medium text-slate-900 bg-slate-50/60 border border-slate-200 hover:border-slate-300 rounded-xl transition-all focus:bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
                       >
                         <option value="Manual">{t.qoManualShort}</option>
                         <option value="Motorized">{t.qoMotorShort}</option>
@@ -2455,7 +2538,7 @@ export function QuickOrderSheet({
 
                       {c.safeSplit > 1 ? (
                         <div
-                          className="px-2.5 py-1.5 text-xs font-mono font-extrabold bg-blue-100 text-blue-900 border border-blue-300 rounded-lg shrink-0 whitespace-nowrap shadow-sm"
+                          className="h-10 px-3 flex items-center text-xs font-mono font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 rounded-xl shrink-0 whitespace-nowrap"
                           title="Auto chain side per part"
                         >
                           {getSplitPartMechanismSides(c.safeSplit, row.mechanismSide)
@@ -2463,16 +2546,16 @@ export function QuickOrderSheet({
                             .join(' · ')}
                         </div>
                       ) : (
-                        <div className="grid grid-cols-2 p-0.5 bg-slate-200 border border-slate-300 rounded-lg shrink-0">
+                        <div className="grid grid-cols-2 p-0.5 h-10 bg-slate-100 border border-slate-200/70 rounded-xl shrink-0">
                           <button
                             type="button"
                             onClick={() =>
                               updateRow(row.id, (p) => ({ ...p, mechanismSide: 'Left' }))
                             }
-                            className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`px-3 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                               row.mechanismSide === 'Left'
-                                ? 'bg-blue-600 text-white shadow-sm'
-                                : 'text-slate-800 hover:text-slate-950'
+                                ? 'bg-white text-blue-700 shadow-sm'
+                                : 'text-slate-500 hover:text-slate-800'
                             }`}
                           >
                             {t.qoLeftShort}
@@ -2482,10 +2565,10 @@ export function QuickOrderSheet({
                             onClick={() =>
                               updateRow(row.id, (p) => ({ ...p, mechanismSide: 'Right' }))
                             }
-                            className={`px-2.5 py-1.5 text-xs font-mono font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`px-3 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                               row.mechanismSide === 'Right'
-                                ? 'bg-blue-600 text-white shadow-sm'
-                                : 'text-slate-800 hover:text-slate-950'
+                                ? 'bg-white text-blue-700 shadow-sm'
+                                : 'text-slate-500 hover:text-slate-800'
                             }`}
                           >
                             {t.qoRightShort}
@@ -2504,7 +2587,7 @@ export function QuickOrderSheet({
                           }))
                         }
                         aria-label={t.cfgRemoteLabel}
-                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-blue-50 border-2 border-blue-300 text-blue-900 rounded-lg shadow-sm focus:outline-none focus:border-blue-600"
+                        className="w-full h-9 px-2.5 text-xs font-medium bg-blue-50/70 border border-blue-200 text-blue-900 rounded-xl focus:outline-none focus:border-blue-500"
                       >
                         <option value="single">
                           {t.qoRemoteSingle} (+₹1,600{discountPercent > 0 ? ` / ${formatCurrency(applyTradeDiscount(1600, discountPercent))}` : ''})
@@ -2518,37 +2601,39 @@ export function QuickOrderSheet({
                       </select>
                     )}
 
-                    {/* Parts Split Selector */}
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-11 shrink-0 text-[11px] font-bold uppercase tracking-wide text-slate-600">
-                        {t.qoPartsLabel}
-                      </span>
-                      <div className="flex-1 min-w-0 grid grid-cols-4 p-0.5 bg-slate-200 border border-slate-300 rounded-lg">
-                        {([1, 2, 3, 4] as const).map((parts) => (
-                          <button
-                            key={parts}
-                            type="button"
-                            onClick={() =>
-                              updateRow(row.id, (p) => ({ ...p, splitParts: parts }))
-                            }
-                            className={`py-1.5 text-xs font-mono font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                              c.safeSplit === parts
-                                ? 'bg-blue-600 text-white shadow-sm'
-                                : 'text-slate-800 hover:text-slate-950'
-                            }`}
-                          >
-                            {parts}P
-                          </button>
-                        ))}
+                    {/* Parts & Qty Row */}
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-1 min-w-[140px]">
+                        <span className="text-[11px] font-medium text-slate-500 shrink-0">
+                          {t.qoPartsLabel}
+                        </span>
+                        <div className="flex-1 min-w-0 grid grid-cols-4 p-0.5 h-9 bg-slate-100 border border-slate-200/70 rounded-xl">
+                          {([1, 2, 3, 4] as const).map((parts) => (
+                            <button
+                              key={parts}
+                              type="button"
+                              onClick={() =>
+                                updateRow(row.id, (p) => ({ ...p, splitParts: parts }))
+                              }
+                              className={`text-[11px] font-mono font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                                c.safeSplit === parts
+                                  ? 'bg-white text-blue-700 shadow-sm'
+                                  : 'text-slate-500 hover:text-slate-800'
+                              }`}
+                            >
+                              {parts}P
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
 
-                    {/* Qty Stepper + Total Pieces Badge */}
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-11 shrink-0 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    {/* Qty Stepper + Unboxed Total Pieces */}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-[11px] font-medium text-slate-500 shrink-0 w-9">
                         Qty
                       </span>
-                      <div className="flex-1 min-w-[104px] flex items-stretch border-2 border-slate-300 rounded-lg overflow-hidden bg-white shadow-sm focus-within:border-blue-600">
+                      <div className="flex items-stretch h-9 w-[124px] shrink-0 border border-slate-200 rounded-xl overflow-hidden bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/15 transition-all">
                         <button
                           type="button"
                           aria-label="Decrease quantity"
@@ -2559,15 +2644,16 @@ export function QuickOrderSheet({
                               quantity: Math.max(1, (Number(p.quantity) || 1) - 1),
                             }))
                           }
-                          className="min-w-[32px] px-2 py-1.5 bg-slate-100 text-slate-900 hover:bg-slate-200 active:bg-slate-300 disabled:opacity-35 disabled:hover:bg-slate-100 disabled:cursor-not-allowed border-r border-slate-300 cursor-pointer flex items-center justify-center transition-colors font-bold"
+                          className="w-9 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed border-r border-slate-200/80 cursor-pointer flex items-center justify-center transition-colors"
                         >
-                          <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
+                          <Minus className="w-3.5 h-3.5" />
                         </button>
                         <input
                           ref={(el) => {
                             qtyRefs.current[row.id] = el;
                           }}
                           type="number"
+                          inputMode="numeric"
                           min={1}
                           max={5000}
                           value={row.quantity}
@@ -2589,7 +2675,7 @@ export function QuickOrderSheet({
                               }
                             }
                           }}
-                          className="w-full min-w-[36px] px-1 py-1.5 text-sm font-mono font-bold text-slate-900 text-center tabular-nums bg-white focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          className="flex-1 min-w-0 px-1 text-sm font-mono font-semibold text-slate-900 text-center tabular-nums bg-white focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
                         <button
                           type="button"
@@ -2601,19 +2687,19 @@ export function QuickOrderSheet({
                               quantity: Math.min(5000, (Number(p.quantity) || 1) + 1),
                             }))
                           }
-                          className="min-w-[32px] px-2 py-1.5 bg-slate-100 text-slate-900 hover:bg-slate-200 active:bg-slate-300 disabled:opacity-35 disabled:hover:bg-slate-100 disabled:cursor-not-allowed border-l border-slate-300 cursor-pointer flex items-center justify-center transition-colors font-bold"
+                          className="w-9 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed border-l border-slate-200/80 cursor-pointer flex items-center justify-center transition-colors"
                         >
-                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
                       <span
                         title={`${c.safeWindowQty} × ${c.safeSplit} = ${c.totalPieces}`}
-                        className={`px-2.5 py-1.5 text-xs font-mono font-extrabold rounded-lg border-2 tabular-nums shrink-0 whitespace-nowrap shadow-sm ${
+                        className={`text-xs font-mono font-semibold tabular-nums whitespace-nowrap ${
                           c.belowMoq
-                            ? 'bg-red-100 text-red-900 border-red-400'
+                            ? 'text-rose-600'
                             : c.safeSplit > 1
-                              ? 'bg-blue-100 text-blue-900 border-blue-400'
-                              : 'bg-slate-100 text-slate-900 border-slate-300'
+                              ? 'text-blue-700'
+                              : 'text-slate-500'
                         }`}
                       >
                         {t.qoTotalPiecesShort(c.totalPieces)}
@@ -2630,7 +2716,7 @@ export function QuickOrderSheet({
                           );
                           updateRow(row.id, (p) => ({ ...p, quantity: neededWindowQty }));
                         }}
-                        className="w-full text-left px-2.5 py-1.5 text-xs font-mono font-bold bg-red-100 hover:bg-red-200 text-red-900 border border-red-300 rounded-lg cursor-pointer transition-colors"
+                        className="w-full text-left px-2.5 py-1.5 text-[11px] font-medium bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg cursor-pointer transition-colors"
                       >
                         Min {c.moqBreakdown.finalMoq} pcs (&lt;4 sq ft) · Tap to set{' '}
                         {Math.max(1, Math.ceil(c.moqBreakdown.finalMoq / c.safeSplit))}
@@ -2639,66 +2725,92 @@ export function QuickOrderSheet({
                   </div>
 
                   {/* Section 4: Dedicated Area & Price Summary Box */}
-                  <div className="min-w-0 rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-col gap-1.5">
+                  <div className="min-w-0 rounded-xl bg-slate-50/80 border border-slate-200/75 p-3 flex flex-col gap-1">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                      <span className="text-[11px] font-medium text-slate-500">
                         {discountPercent > 0 ? t.qoColSqFtNetPrice : t.qoColSqFtPrice}
                       </span>
                       {c.isMinApplied && (
-                        <span className="px-1.5 py-0.5 text-[10px] font-mono font-extrabold bg-amber-100 text-amber-950 border border-amber-300 rounded whitespace-nowrap">
+                        <span className="text-[10px] font-semibold text-amber-700 whitespace-nowrap">
                           {t.qoMin12Badge}
                         </span>
                       )}
                     </div>
 
-                    <div className="text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-800 whitespace-nowrap">
+                    <div className="text-xs font-mono font-semibold tabular-nums text-slate-700 whitespace-nowrap">
                       {c.chargeableSqFt > 0
                         ? `${c.chargeableSqFt.toFixed(2)} ${t.qoSqFtUnit}${
                             c.totalPieces > 1 ? ` × ${c.totalPieces}` : ''
+                          }${
+                            c.effectiveBlindRateNet > 0
+                              ? ` · @ ${formatCurrency(discountPercent > 0 ? c.effectiveBlindRateNet : c.effectiveBlindRateRrp)}/sf`
+                              : ''
                           }`
                         : `— ${t.qoSqFtUnit}`}
                     </div>
 
-                    <div className="pt-1.5 border-t border-slate-200 space-y-0.5">
+                    {c.row.selectedMatch && c.chargeableSqFt > 0 && (
+                      <div className="text-[10.5px] font-mono tabular-nums text-slate-600 leading-snug">
+                        {(() => {
+                          const fabRate = discountPercent > 0 ? c.fabricRateNet : c.fabricRateRrp;
+                          const pelRate = discountPercent > 0 ? c.pelmetRateNet : c.pelmetRateRrp;
+                          const pelAmt = discountPercent > 0 ? c.pelmetLineNet : Number((c.pelmetAddonRrpUnit * c.totalPieces).toFixed(2));
+                          if (c.row.selectedMatch.blindFamily === 'Roller') {
+                            return c.effectiveWithPelmet && pelRate > 0 ? (
+                              <span className="text-slate-700">
+                                Fabric {formatCurrency(fabRate)}/sf + Pelmet {formatCurrency(pelRate)}/sf ({formatCurrency(pelAmt)})
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">
+                                {t.qoPelmetWithout} · {formatCurrency(fabRate)}/sf
+                              </span>
+                            );
+                          }
+                          if (pelAmt > 0) {
+                            return (
+                              <span className="text-slate-700">
+                                Fabric {formatCurrency(fabRate)}/sf + Pelmet {formatCurrency(pelAmt)}
+                              </span>
+                            );
+                          }
+                          return null;
+                        })()}
+                      </div>
+                    )}
+
+                    <div className="pt-1.5 border-t border-slate-200/70 space-y-0.5">
                       {discountPercent > 0 && c.rrpLineTotal > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span className="text-[11px] font-mono font-semibold text-slate-500 line-through tabular-nums whitespace-nowrap">
+                        <div className="flex items-center justify-between gap-1.5 text-[11px] font-mono tabular-nums">
+                          <span className="text-slate-400 line-through whitespace-nowrap">
                             {formatCurrency(c.rrpLineTotal)}
                           </span>
-                          <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-px rounded whitespace-nowrap">
-                            -{discountPercent}% RRP
+                          <span className="font-semibold text-emerald-700 whitespace-nowrap">
+                            -{discountPercent}%
                           </span>
                         </div>
                       )}
 
-                      <div className="text-lg sm:text-xl font-mono font-extrabold text-slate-950 tabular-nums leading-tight whitespace-nowrap">
+                      <div className="text-lg font-mono font-bold text-slate-950 tabular-nums leading-tight whitespace-nowrap">
                         {c.lineTotal > 0 ? formatCurrency(c.lineTotal) : '—'}
                       </div>
 
                       {c.unitPrice > 0 && c.totalPieces > 1 && (
-                        <div className="text-[11px] font-mono font-semibold text-slate-600 tabular-nums">
+                        <div className="text-[11px] font-mono text-slate-500 tabular-nums">
                           {formatCurrency(c.unitPrice)} {t.qoPerBlindLabel}
                         </div>
                       )}
                     </div>
 
-                    {(c.isReady && (c.gstAmount > 0 || c.lineWeightKg > 0)) && (
-                      <div className="pt-1.5 border-t border-slate-200 space-y-0.5 text-[11px] font-mono tabular-nums">
-                        {c.gstAmount > 0 && (
-                          <div className="font-bold text-blue-800 break-words">
-                            +{formatCurrency(c.gstAmount)}{' '}
-                            ({c.blindGstRate === 9
-                              ? t.gstSlabBadge(9)
-                              : c.hasSplitMotorGst
-                                ? t.gstSplitMotorBadge(c.blindGstRate)
-                                : t.gstSlabBadge(c.row.driveType === 'Motorized' ? 18 : c.blindGstRate)})
-                          </div>
-                        )}
-                        {c.lineWeightKg > 0 && (
-                          <div className="font-semibold text-slate-600 whitespace-nowrap">
-                            {c.lineWeightKg.toFixed(2)} {t.wtUnitKg} · {t.wtGramsPerSqFtShort(c.gramsPerSqFt)}
-                          </div>
-                        )}
+                    {c.isReady && c.gstAmount > 0 && (
+                      <div className="pt-1.5 border-t border-slate-200/70 space-y-0.5 text-[11px] font-mono tabular-nums text-slate-500">
+                        <div className="font-medium text-blue-700 break-words">
+                          +{formatCurrency(c.gstAmount)}{' '}
+                          ({c.blindGstRate === 9
+                            ? t.gstSlabBadge(9)
+                            : c.hasSplitMotorGst
+                              ? t.gstSplitMotorBadge(c.blindGstRate)
+                              : t.gstSlabBadge(c.row.driveType === 'Motorized' ? 18 : c.blindGstRate)})
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2709,15 +2821,15 @@ export function QuickOrderSheet({
         </div>
 
         {/* Add More Blind Lines Bar */}
-        <div className="px-4 py-3.5 bg-slate-100 border-t-2 border-slate-300 rounded-b-xl flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="px-3.5 sm:px-5 py-3 bg-slate-50/80 border-t border-slate-200/80 rounded-b-2xl flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => handleAddRows(1)}
               disabled={rows.length >= MAX_QUICK_ROWS}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-bold text-blue-700 bg-white hover:bg-blue-50 border-2 border-blue-600 disabled:opacity-50 rounded-lg cursor-pointer transition-colors shadow-sm"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-700 bg-white hover:bg-blue-50 border border-blue-200 disabled:opacity-50 rounded-xl cursor-pointer transition-colors"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <Plus className="w-3.5 h-3.5" />
               <span>{t.qoAddOneLine}</span>
             </button>
 
@@ -2725,7 +2837,7 @@ export function QuickOrderSheet({
               type="button"
               onClick={() => handleAddRows(5)}
               disabled={rows.length >= MAX_QUICK_ROWS}
-              className="px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-900 bg-white hover:bg-slate-200 border-2 border-slate-300 disabled:opacity-50 rounded-lg cursor-pointer transition-colors shadow-sm"
+              className="px-3 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 disabled:opacity-50 rounded-xl cursor-pointer transition-colors"
             >
               {t.qoAddFiveLines}
             </button>
@@ -2734,35 +2846,29 @@ export function QuickOrderSheet({
               type="button"
               onClick={() => handleAddRows(10)}
               disabled={rows.length >= MAX_QUICK_ROWS}
-              className="px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-900 bg-white hover:bg-slate-200 border-2 border-slate-300 disabled:opacity-50 rounded-lg cursor-pointer transition-colors shadow-sm"
+              className="px-3 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 disabled:opacity-50 rounded-xl cursor-pointer transition-colors"
             >
               {t.qoAddTenLines}
             </button>
           </div>
 
-          <span className="text-xs sm:text-sm font-mono font-bold text-slate-800 tabular-nums">
+          <span className="text-[11px] font-mono text-slate-500 tabular-nums">
             {t.qoLinesLimitCount(rows.length, MAX_QUICK_ROWS)}
           </span>
         </div>
       </div>
 
-      {/* Sticky Bottom Order Summary & Submit Bar (always shows live total while scrolling) */}
-      <div className="sticky bottom-2.5 z-20 bg-white/95 backdrop-blur-md border-2 border-blue-200 rounded-2xl shadow-[0_12px_36px_rgba(15,23,42,0.24)] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3">
+      {/* Order Summary & Submit Bar (static on mobile so viewport stays open, sticky on desktop) */}
+      <div className="lg:sticky lg:bottom-2.5 z-20 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-[0_8px_28px_rgba(15,23,42,0.08)] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <p className="text-sm sm:text-base font-bold text-slate-800 tabular-nums">
             {t.qoReadyLinesSummary(summary.validCount, summary.totalUnits, summary.totalSqFt)}
-            {summary.totalWeightKg > 0 && (
+            {summary.validCount > 0 && (
               <>
-                {' · '}
-                {t.wtEstWeightLabel}:{' '}
-                <strong className="text-slate-950 font-extrabold">
-                  {summary.totalWeightKg.toFixed(2)} {t.wtUnitKg}
-                </strong>{' '}
-                ({t.wtBilledKgShort(summary.chargeableWeightKg)})
                 {summary.isAhmedabad
-                  ? ' · Courier Charge: At Actual (Ahmedabad — Porter)'
+                  ? ' · Freight / Courier: At Actual (Ahmedabad — Porter)'
                   : summary.transportCharge > 0
-                    ? ` · ${summary.rawTransport > 1000 ? 'Local Freight Charge' : `Courier Charge (${summary.deliveryRegion === 'outside_gujarat' ? 'Out of Gujarat' : 'Gujarat'})`}: ${formatCurrency(summary.transportCharge)}`
+                    ? ` · ${summary.rawTransport > 1000 ? 'Freight Charge' : `Freight / Courier (${summary.deliveryRegion === 'outside_gujarat' ? 'Out of Gujarat' : 'Gujarat'})`}: ${formatCurrency(summary.transportCharge)}`
                     : ''}
               </>
             )}

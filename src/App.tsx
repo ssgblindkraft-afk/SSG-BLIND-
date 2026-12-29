@@ -6,8 +6,10 @@ import {
   Bell,
   BellRing,
   CheckCircle2,
+  Globe,
   LogOut,
   RefreshCw,
+  Search,
   ShieldCheck,
   Store,
   Volume2,
@@ -40,6 +42,7 @@ import {
 import { apiRequest, resolveApiUrl, setStoredSessionEnvelope } from './api';
 import {
   COMPANY_LOGO_URL,
+  COMPANY_WEBSITE_URL,
   DEFAULT_TRANSPORT_SETTINGS,
   SHADE_CATALOG,
   applyTradeDiscount,
@@ -89,6 +92,15 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { AndroidAppDownloadCard } from './components/AndroidAppDownloadCard';
 import { InAppUpdatePrompt } from './components/InAppUpdatePrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import {
+  MobileSlidingTabBar,
+  buildAdminMobileTabs,
+  buildDealerMobileTabs,
+} from './components/MobileSlidingTabBar';
+import { AdminCommandPalette } from './components/AdminCommandPalette';
+import { TiltedOrbitLoader } from './components/MotionPrimitives';
+import { ThemeProvider } from './context/ThemeContext';
+import { ToastHost, showSsgToast } from './components/ToastBar';
 
 type DealerView = 'quick-order' | 'catalog' | 'configurator' | 'orders' | 'account';
 type WorkspaceRole = 'dealer' | 'admin';
@@ -189,6 +201,19 @@ function PlatformApp() {
   const [adminSyncBusy, setAdminSyncBusy] = useState(false);
   const [newOrderAlerts, setNewOrderAlerts] = useState<OrderRecord[]>([]);
   const [externalOrderToOpen, setExternalOrderToOpen] = useState<OrderRecord | null>(null);
+  const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    if (session?.role !== 'admin') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [session?.role]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getAdminSoundEnabled());
   const [browserNotifPermission, setBrowserNotifPermission] = useState<
     NotificationPermission | 'unsupported'
@@ -484,7 +509,7 @@ function PlatformApp() {
       try {
         if (auth.currentUser) {
           const [tSettings, customImages] = await Promise.all([
-            fetchTransportSettings(),
+            fetchTransportSettings(session.token),
             fetchCustomShadeImages().catch(() => ({})),
           ]);
           if (!cancelled && tSettings) {
@@ -1167,6 +1192,7 @@ function PlatformApp() {
       const merged = mergeDealersLists(firestoreDealersRef.current, serverDealersRef.current);
       setAdminDealers(merged);
       setAdminLastSyncedAt(new Date().toISOString());
+      showSsgToast({ message: 'Orders & partners synced', tone: 'success' });
     } finally {
       setAdminSyncBusy(false);
     }
@@ -1274,6 +1300,12 @@ function PlatformApp() {
 
   function handleAddLineItem(item: ConfiguredLineItem) {
     setDraftItems((prev) => [...prev, item]);
+    showSsgToast({
+      message: `${item.productName || item.materialName || item.shadeType} added to Draft PO`,
+      tone: 'success',
+      actionLabel: 'Open PO',
+      onAction: () => setDraftDrawerOpen(true),
+    });
   }
 
   function handleSendQuickRowsToDraftPo(items: ConfiguredLineItem[]) {
@@ -1411,9 +1443,9 @@ function PlatformApp() {
             Satisfies Your Taste
           </p>
 
-          {/* Sleek Indeterminate Progress Track */}
-          <div className="mt-7 h-[3px] w-44 sm:w-52 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#EC7211] via-[#F59E0B] to-[#EC7211] ssg-splash-bar" />
+          {/* 07 — Tilted Orbit loading indicator */}
+          <div className="mt-7">
+            <TiltedOrbitLoader size={66} tone="light" />
           </div>
 
           {/* Only shown if loading takes longer than 3 seconds */}
@@ -1481,7 +1513,7 @@ function PlatformApp() {
     : null;
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-clip flex flex-col bg-[#EDF1F6] text-[#0F172A]">
+    <div className="relative isolate min-h-screen w-full overflow-x-clip flex flex-col bg-[#EDF1F6] text-[#0F172A]">
       {/* Rich architectural interior backdrop with SSG branding (hidden during printing) */}
       {(() => {
         const bgPhoto =
@@ -1508,7 +1540,7 @@ function PlatformApp() {
         return (
           <div
             aria-hidden="true"
-            className="ambient-bg-layer no-print fixed inset-0 z-0 pointer-events-none overflow-hidden"
+            className="ambient-bg-layer no-print fixed inset-0 -z-10 pointer-events-none overflow-hidden"
           >
             <img
               key={bgPhoto}
@@ -1517,35 +1549,36 @@ function PlatformApp() {
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center scale-[1.01] brightness-[0.94] contrast-[1.04]"
             />
-            {/* Light architectural glass scrim keeps interior room vividly visible while framing cards */}
-            <div className="absolute inset-0 bg-gradient-to-br from-[#0F172A]/28 via-[#F8FAFC]/16 to-[#0F172A]/32" />
+            {/* Light / Dark architectural glass scrim */}
+            <div className="absolute inset-0 bg-gradient-to-br from-[#0F172A]/28 via-[#F8FAFC]/16 to-[#0F172A]/32 dark:from-[#040711]/86 dark:via-[#090E1A]/82 dark:to-[#040711]/90 transition-colors duration-300" />
           </div>
         );
       })()}
 
-      <header className="sticky top-0 z-30 bg-[#0F172A]/95 backdrop-blur-md text-white border-b border-slate-800 shadow-sm no-print pt-[env(safe-area-inset-top,0px)]">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-14 sm:min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-6">
+      <header className="sticky top-0 z-30 ssg-liquid-header text-white no-print pt-[env(safe-area-inset-top,0px)]">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 h-[52px] sm:h-16 flex items-center justify-between gap-2 sm:gap-5">
           <button
             type="button"
             onClick={() => {
               if (workspaceRole === 'admin') setAdminSection('orders');
               else setDealerView('quick-order');
             }}
-            className="inline-flex items-center gap-2 sm:gap-2.5 text-[13px] sm:text-base lg:text-lg font-bold tracking-tight text-white min-w-0 cursor-pointer"
+            className="inline-flex items-center gap-2 text-[14px] sm:text-[15px] lg:text-base font-bold tracking-tight text-white min-w-0 shrink cursor-pointer hover:opacity-95 transition-opacity"
           >
             <img
               src={COMPANY_LOGO_URL}
               alt="SSG Window Blinds Logo"
               referrerPolicy="no-referrer"
-              className="h-7 w-7 sm:h-9 sm:w-9 rounded-lg bg-white object-contain p-0.5 border border-white/20 shrink-0"
+              className="h-7 w-7 sm:h-9 sm:w-9 rounded-lg sm:rounded-xl bg-white object-contain p-0.5 ring-1 ring-white/30 shadow-sm shrink-0"
             />
-            <span className="truncate">{t.brandName}</span>
+            <span className="sm:hidden truncate whitespace-nowrap">SSG Blinds</span>
+            <span className="hidden sm:inline truncate whitespace-nowrap">{t.brandName}</span>
           </button>
 
           {workspaceRole === 'admin' && isAdmin ? (
             <nav
               aria-label="Admin sections"
-              className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-300"
+              className="hidden lg:flex items-center p-1 rounded-full bg-white/[0.06] border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] min-w-0 max-w-full overflow-x-auto ssg-no-scrollbar"
             >
               {(['orders', 'accounts', 'dispatches', 'products', 'catalogue', 'mobiles'] as const).map(
                 (section) => {
@@ -1557,15 +1590,15 @@ function PlatformApp() {
                       key={section}
                       type="button"
                       onClick={() => setAdminSection(section)}
-                      className={`inline-flex items-center gap-1.5 py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`relative inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-1.5 rounded-full text-[12px] xl:text-[13px] transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                         active
-                          ? 'text-white border-[#3B82F6] font-semibold'
-                          : 'text-slate-300 border-transparent hover:text-white hover:border-slate-500'
+                          ? 'text-white font-semibold ssg-liquid-glass-pill'
+                          : 'text-slate-300/85 font-medium hover:text-white border border-transparent'
                       }`}
                     >
                       <span>{adminNavLabels[section]}</span>
                       {showBadge && (
-                        <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-full bg-amber-500 text-slate-950 animate-pulse">
+                        <span className="min-w-[17px] h-[17px] px-1 inline-flex items-center justify-center text-[10px] font-mono font-bold tabular-nums rounded-full bg-amber-400 text-[#0F172A] leading-none">
                           {pendingCount}
                         </span>
                       )}
@@ -1577,19 +1610,20 @@ function PlatformApp() {
           ) : (
             <nav
               aria-label="Dealer sections"
-              className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-300"
+              className="hidden lg:flex items-center p-1 rounded-full bg-white/[0.06] border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
             >
               {(['quick-order', 'catalog', 'orders', 'account'] as const).map((view) => {
-                const active = dealerView === view;
+                const active =
+                  dealerView === view || (dealerView === 'configurator' && view === 'catalog');
                 return (
                   <button
                     key={view}
                     type="button"
                     onClick={() => setDealerView(view)}
-                    className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-4 py-1.5 rounded-full text-[13px] transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                       active
-                        ? 'text-white border-[#3B82F6] font-semibold'
-                        : 'text-slate-300 border-transparent hover:text-white hover:border-slate-500'
+                        ? 'text-white font-semibold ssg-liquid-glass-pill-blue'
+                        : 'text-slate-300/85 font-medium hover:text-white border border-transparent'
                     }`}
                   >
                     {dealerNavLabels[view]}
@@ -1599,7 +1633,7 @@ function PlatformApp() {
             </nav>
           )}
 
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 ml-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <div className="hidden sm:inline-flex">
               <PWAInstallButton />
             </div>
@@ -1608,15 +1642,16 @@ function PlatformApp() {
               <button
                 type="button"
                 onClick={() => setDraftDrawerOpen(true)}
-                className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer font-mono tabular-nums"
+                className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-full shadow-[0_4px_16px_rgba(37,99,235,0.38)] ring-1 ring-white/20 transition-all active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer font-mono tabular-nums"
               >
-                {t.draftPoBtn(draftItems.length, totalDraftUnits)}
+                <span className="sm:hidden">PO ({draftItems.length})</span>
+                <span className="hidden sm:inline">{t.draftPoBtn(draftItems.length, totalDraftUnits)}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleLogout}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white/95 bg-white/[0.08] hover:bg-white/[0.16] border border-white/18 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.signOut}</span>
@@ -1626,17 +1661,18 @@ function PlatformApp() {
         </div>
       </header>
 
-      <div className="relative z-20 bg-white/88 backdrop-blur-md border-b border-[#E2E6ED]/90 shadow-[0_1px_12px_rgba(15,23,42,0.04)] no-print">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[#475569]">
-              <span className="font-semibold text-[#0F172A]">
+      <div className="relative z-20 bg-white/86 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.05)] no-print transition-colors">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 py-1.5 sm:py-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            {/* Desktop / tablet metadata line — hidden on compact mobile so top chrome stays 2 sleek lines total */}
+            <div className="hidden sm:flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[#475569] dark:text-slate-300 min-w-0">
+              <span className="font-semibold text-[#0F172A] dark:text-white truncate">
                 {workspaceRole === 'admin'
                   ? t.plantOperationsAdmin
                   : activeDealer?.companyName || t.dealerPortal}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono text-[#334155]">
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="font-mono text-[11px] text-[#334155] dark:text-slate-300 tabular-nums">
                 {workspaceRole === 'admin'
                   ? session.phone
                     ? `+91 ${session.phone}`
@@ -1647,26 +1683,26 @@ function PlatformApp() {
               </span>
               {activeDealer && workspaceRole === 'dealer' && (
                 <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono capitalize text-[#15803D] font-medium">
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span className="font-mono text-[11px] capitalize text-[#15803D] dark:text-emerald-400 font-semibold">
                     {activeDealer.accountStatus}
                   </span>
                   {activeDiscountPercent > 0 && (
                     <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono font-semibold text-[#1D4ED8]">
+                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                      <span className="font-mono text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 tabular-nums">
                         {t.discountBadgeShort(activeDiscountPercent)}
                       </span>
                     </>
                   )}
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono font-semibold text-[#0F172A] bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span className="font-mono text-[11px] font-medium text-[#334155] dark:text-slate-300 tabular-nums">
                     {getGstSlabLabel(activeDealer.gstSlab)}
                   </span>
                   {Array.isArray(activeDealer.allowedCatalogs) && !isAdmin && (
                     <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono font-semibold text-[#1D4ED8] bg-blue-50 border border-blue-200 px-2 py-0.5 rounded whitespace-nowrap">
+                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                      <span className="font-mono text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 whitespace-nowrap">
                         Catalogs:{' '}
                         {formatAllowedCatalogsSummary(activeDealer.allowedCatalogs, customProducts)}
                       </span>
@@ -1676,54 +1712,75 @@ function PlatformApp() {
               )}
               {isAdmin && lastSyncLabel && (
                 <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#15803D]">
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#15803D] dark:text-emerald-400 tabular-nums">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
-                    <span>Real-Time Firestore Sync ({lastSyncLabel})</span>
+                    <span>Synced {lastSyncLabel}</span>
                   </span>
                 </>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Single-line action toolbar (never wraps to 3–5 rows on phone!) */}
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto ssg-no-scrollbar w-full sm:w-auto sm:justify-end">
               {isAdmin && (
                 <>
                   <button
                     type="button"
-                    onClick={handleToggleSound}
-                    title={soundEnabled ? 'Mute new-order ringtone' : 'Enable new-order ringtone'}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm ${
-                      soundEnabled
-                        ? 'bg-blue-100 text-blue-900 border-blue-400 hover:bg-blue-200'
-                        : 'bg-slate-100 text-slate-900 border-slate-300 hover:bg-slate-200'
-                    }`}
+                    onClick={() => setCmdPaletteOpen(true)}
+                    title="Quick search orders, dealers, or jump anywhere (Ctrl+K)"
+                    aria-label="Quick search"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-2 sm:px-3 rounded-full text-xs font-semibold bg-white/95 dark:bg-slate-800/95 text-[#0F172A] dark:text-slate-100 border border-slate-200/90 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-white dark:hover:bg-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    {soundEnabled ? (
-                      <Volume2 className="w-4 h-4 shrink-0 stroke-[2.5]" />
-                    ) : (
-                      <VolumeX className="w-4 h-4 shrink-0 stroke-[2.5]" />
-                    )}
-                    <span>{soundEnabled ? 'Ring: ON' : 'Ring: Muted'}</span>
+                    <Search className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0" />
+                    <span className="hidden sm:inline">Quick Find</span>
+                    <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 rounded">
+                      ⌘K
+                    </kbd>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleTestRing}
-                    title="Test order alert sound on this device"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
-                  >
-                    <BellRing className="w-4 h-4 text-amber-600 shrink-0 stroke-[2.5]" />
-                    <span>Test Ring</span>
-                  </button>
+                  <div className="inline-flex items-center h-8 rounded-full bg-white/95 dark:bg-slate-800/95 border border-slate-200/90 dark:border-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleToggleSound}
+                      title={soundEnabled ? 'Mute new-order ringtone' : 'Enable new-order ringtone'}
+                      aria-label={soundEnabled ? 'Mute ringtone' : 'Enable ringtone'}
+                      className={`inline-flex items-center gap-1.5 h-full px-2 sm:px-2.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        soundEnabled
+                          ? 'bg-[#EFF6FF] dark:bg-blue-950/60 text-[#1D4ED8] dark:text-blue-300 hover:bg-[#DBEAFE] dark:hover:bg-blue-900/60'
+                          : 'text-[#475569] dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-[#0F172A] dark:hover:text-white'
+                      }`}
+                    >
+                      {soundEnabled ? (
+                        <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="hidden sm:inline">{soundEnabled ? 'Ring ON' : 'Muted'}</span>
+                    </button>
+                    <span aria-hidden="true" className="w-px h-4 bg-slate-200 dark:bg-slate-700" />
+                    <button
+                      type="button"
+                      onClick={handleTestRing}
+                      title="Test order alert sound on this device"
+                      aria-label="Test alert sound"
+                      className="inline-flex items-center gap-1 h-full px-2 sm:px-2.5 text-xs font-semibold text-[#334155] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-[#0F172A] dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <BellRing className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span className="hidden md:inline">Test</span>
+                    </button>
+                  </div>
 
                   {browserNotifPermission === 'default' && (
                     <button
                       type="button"
                       onClick={handleEnableBrowserPopups}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-100 text-amber-950 border-2 border-amber-300 hover:bg-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
+                      title="Enable browser alerts"
+                      aria-label="Enable alerts"
+                      className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Bell className="w-4 h-4 shrink-0 stroke-[2.5]" />
-                      <span>Enable Alerts</span>
+                      <Bell className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Alerts</span>
                     </button>
                   )}
 
@@ -1732,112 +1789,75 @@ function PlatformApp() {
                     disabled={adminSyncBusy}
                     onClick={() => void handleManualRefreshAll()}
                     title="Sync latest orders now"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-100 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
+                    aria-label="Refresh"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-2 sm:px-2.5 rounded-full text-xs font-semibold bg-white/95 dark:bg-slate-800/95 text-[#334155] dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 hover:border-slate-300 hover:bg-white dark:hover:bg-slate-700 hover:text-[#0F172A] dark:hover:text-white disabled:opacity-60 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <RefreshCw className={`w-4 h-4 shrink-0 stroke-[2.5] ${adminSyncBusy ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${adminSyncBusy ? 'animate-spin text-[#2563EB] dark:text-blue-400' : ''}`} />
                     <span className="hidden sm:inline">{t.ordRefresh}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-700 hover:text-red-800 bg-red-50 hover:bg-red-100 border-2 border-red-200 cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
-                  >
-                    <LogOut className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
-                    <span>{t.signOut}</span>
-                  </button>
-
-                  <div className="inline-flex items-center gap-1 p-1 bg-slate-200 border-2 border-slate-300 rounded-lg shrink-0">
+                  <div className="inline-flex items-center h-8 p-0.5 bg-slate-200/80 dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-full shrink-0 ml-auto sm:ml-0">
                     <button
                       type="button"
                       onClick={() => setWorkspaceRole('admin')}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1 h-full px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap ${
                         workspaceRole === 'admin'
-                          ? 'bg-slate-900 text-white shadow'
-                          : 'text-slate-800 hover:text-slate-950 hover:bg-slate-100'
+                          ? 'bg-[#0F172A] dark:bg-white text-white dark:text-slate-950 shadow-sm'
+                          : 'text-[#475569] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
                       }`}
                     >
-                      <ShieldCheck className="w-4 h-4 shrink-0 stroke-[2.5]" />
-                      <span>{t.adminPanel}</span>
+                      <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span className="sm:hidden">Admin</span>
+                      <span className="hidden sm:inline">{t.adminPanel}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setWorkspaceRole('dealer')}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1 h-full px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap ${
                         workspaceRole === 'dealer'
-                          ? 'bg-blue-600 text-white shadow'
-                          : 'text-slate-800 hover:text-slate-950 hover:bg-slate-100'
+                          ? 'bg-[#2563EB] text-white shadow-sm'
+                          : 'text-[#475569] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
                       }`}
                     >
-                      <Store className="w-4 h-4 shrink-0 stroke-[2.5]" />
-                      <span>{t.dealerPortal}</span>
+                      <Store className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span className="sm:hidden">Partner</span>
+                      <span className="hidden sm:inline">{t.dealerPortal}</span>
                     </button>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    title={t.signOut}
+                    aria-label={t.signOut}
+                    className="sm:hidden inline-flex items-center justify-center h-8 w-8 rounded-full text-red-600 dark:text-red-400 bg-red-50/90 dark:bg-red-950/50 hover:bg-red-100 border border-red-200/80 dark:border-red-900/60 cursor-pointer shrink-0 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  </button>
                 </>
               )}
 
-              {workspaceRole === 'dealer' && (
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-900 hover:text-red-700 bg-white hover:bg-red-50 border-2 border-slate-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
-                >
-                  <LogOut className="w-4 h-4 shrink-0 stroke-[2.5]" />
-                  <span>{t.signOut}</span>
-                </button>
+              {!isAdmin && workspaceRole === 'dealer' && (
+                <>
+                  <span className="sm:hidden text-[11px] font-mono font-semibold text-[#0F172A] dark:text-slate-100 truncate mr-auto">
+                    {activeDealer?.dealerCode}
+                    {activeDiscountPercent > 0 ? ` · ${activeDiscountPercent}% Off` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-full text-xs font-semibold text-[#334155] dark:text-slate-200 hover:text-red-700 dark:hover:text-red-400 bg-white/95 dark:bg-slate-800/95 hover:bg-red-50 dark:hover:bg-red-950/40 border border-slate-200/90 dark:border-slate-700 hover:border-red-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.signOut}</span>
+                  </button>
+                </>
               )}
 
-              <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
+              <div className="hidden sm:inline-flex shrink-0">
+                <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
+              </div>
             </div>
-          </div>
-
-          <div className="lg:hidden pt-1 border-t border-[#F1F5F9]">
-            {workspaceRole === 'admin' && isAdmin ? (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                {(['orders', 'accounts', 'dispatches', 'products', 'catalogue', 'mobiles'] as const).map(
-                  (s) => {
-                    const pendingCount = adminDealers.filter((d) => d.accountStatus === 'review').length;
-                    const showBadge = pendingCount > 0 && (s === 'mobiles' || s === 'accounts');
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => setAdminSection(s)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                          adminSection === s
-                            ? 'bg-[#0F172A] text-white shadow-sm'
-                            : 'bg-[#F8FAFC] text-[#475569] hover:text-[#0F172A] border border-[#E2E8F0]'
-                        }`}
-                      >
-                        <span>{adminNavLabels[s]}</span>
-                        {showBadge && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-full bg-amber-400 text-slate-950">
-                            {pendingCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                {(['quick-order', 'catalog', 'orders', 'account'] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setDealerView(v)}
-                    className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      dealerView === v
-                        ? 'bg-[#2563EB] text-white shadow-sm'
-                        : 'bg-[#F8FAFC] text-[#475569] hover:text-[#0F172A] border border-[#E2E8F0]'
-                    }`}
-                  >
-                    {dealerNavLabels[v]}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -1846,7 +1866,7 @@ function PlatformApp() {
         <div
           role="alert"
           aria-live="assertive"
-          className="fixed bottom-4 right-3 left-3 sm:left-auto sm:right-5 sm:top-20 sm:bottom-auto z-50 sm:w-[400px] space-y-2.5 no-print"
+          className="fixed bottom-24 right-3 left-3 sm:left-auto sm:right-5 sm:top-20 sm:bottom-auto z-50 sm:w-[400px] space-y-2.5 no-print"
         >
           {newOrderAlerts.slice(0, 3).map((alertOrder) => (
             <div
@@ -1925,7 +1945,7 @@ function PlatformApp() {
         </div>
       )}
 
-      <main className="relative z-10 flex-1 w-full overflow-x-hidden">
+      <main className="relative flex-1 w-full overflow-x-hidden">
         {submittedOrderBanner && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 no-print">
             <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-xl p-4 flex items-center justify-between gap-4 text-sm text-[#166534]">
@@ -1949,7 +1969,7 @@ function PlatformApp() {
         )}
 
         {workspaceRole === 'admin' && isAdmin ? (
-          <div key={`admin-${adminSection}`} className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-7 ssg-page-enter">
+          <div key={`admin-${adminSection}`} className="max-w-7xl mx-auto px-2.5 sm:px-5 py-3 sm:py-4 ssg-page-enter">
             <AdminPanel
               token={session.token}
               activeSection={adminSection}
@@ -1973,7 +1993,7 @@ function PlatformApp() {
             />
           </div>
         ) : activeDealer ? (
-          <div key={`dealer-${dealerView}`} className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-7 ssg-page-enter">
+          <div key={`dealer-${dealerView}`} className="max-w-7xl mx-auto px-2.5 sm:px-5 py-3 sm:py-4 ssg-page-enter">
             {dealerView === 'quick-order' && (
               <QuickOrderSheet
                 dealerUid={activeDealer.uid}
@@ -2033,20 +2053,29 @@ function PlatformApp() {
         ) : null}
       </main>
 
-      <footer className="relative z-10 bg-white/90 backdrop-blur-md border-t border-[#E2E5E9]/90 mt-16 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#475569]">
+      <footer className="relative bg-white/90 dark:bg-slate-900/95 backdrop-blur-md border-t border-[#E2E5E9]/90 dark:border-slate-800 mt-16 pb-24 lg:pb-0 no-print transition-colors">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#475569] dark:text-slate-300">
           <div className="flex items-center gap-2.5">
             <img
               src={COMPANY_LOGO_URL}
               alt="SSG Window Blinds"
               referrerPolicy="no-referrer"
-              className="h-6 w-6 rounded bg-white object-contain p-0.5 border border-slate-200 shrink-0"
+              className="h-6 w-6 rounded bg-white object-contain p-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
             />
-            <span className="font-semibold text-[#0F172A]">{t.footerLeft}</span>
+            <span className="font-semibold text-[#0F172A] dark:text-slate-100">{t.footerLeft}</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
-            <span className="font-mono text-[#334155]">SSG Window Blinds · {t.footerRight}</span>
+            <a
+              href={COMPANY_WEBSITE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-[#1D4ED8] dark:text-blue-400 hover:text-[#1E40AF] underline whitespace-nowrap"
+            >
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              <span>ssgblindkraft.com</span>
+            </a>
+            <span className="font-mono text-[#334155] dark:text-slate-400">SSG Window Blinds · {t.footerRight}</span>
           </div>
         </div>
       </footer>
@@ -2080,6 +2109,48 @@ function PlatformApp() {
           onDealerUpdated={handleDealerUpdated}
         />
       )}
+
+      {isAdmin && (
+        <AdminCommandPalette
+          open={cmdPaletteOpen}
+          onClose={() => setCmdPaletteOpen(false)}
+          orders={adminOrders}
+          dealers={adminDealers}
+          sectionLabels={adminNavLabels}
+          onNavigateSection={(section) => {
+            setWorkspaceRole('admin');
+            setAdminSection(section);
+          }}
+          onOpenOrder={(order) => {
+            setWorkspaceRole('admin');
+            setAdminSection('orders');
+            setExternalOrderToOpen(order);
+          }}
+          onSwitchToDealer={() => setWorkspaceRole('dealer')}
+          onRefreshAll={() => void handleManualRefreshAll()}
+        />
+      )}
+
+      {workspaceRole === 'admin' && isAdmin ? (
+        <MobileSlidingTabBar
+          ariaLabel="Admin sections"
+          accent="slate"
+          items={buildAdminMobileTabs(
+            adminNavLabels,
+            adminDealers.filter((d) => d.accountStatus === 'review').length
+          )}
+          activeId={adminSection}
+          onSelect={(section) => setAdminSection(section)}
+        />
+      ) : (
+        <MobileSlidingTabBar
+          ariaLabel="Dealer sections"
+          accent="blue"
+          items={buildDealerMobileTabs(dealerNavLabels)}
+          activeId={dealerView === 'configurator' ? 'catalog' : dealerView}
+          onSelect={(view) => setDealerView(view)}
+        />
+      )}
     </div>
   );
 }
@@ -2087,11 +2158,14 @@ function PlatformApp() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <I18nProvider>
-        <PlatformApp />
-        <InAppUpdatePrompt />
-        <OfflineIndicator />
-      </I18nProvider>
+      <ThemeProvider>
+        <I18nProvider>
+          <PlatformApp />
+          <ToastHost />
+          <InAppUpdatePrompt />
+          <OfflineIndicator />
+        </I18nProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

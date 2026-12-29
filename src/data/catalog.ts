@@ -19,6 +19,7 @@ export const COMPANY_ADDRESS =
 export const COMPANY_DISPATCH_LOCATION = 'Koteshwar Gam, Motera, Gandhinagar';
 export const COMPANY_PHONE = '91-9724040908';
 export const COMPANY_EMAIL = 'ssgblindkraft@gmail.com';
+export const COMPANY_WEBSITE_URL = 'https://ssgblindkraft.com';
 export const COMPANY_LOCATION_CARD_URL =
   '/assets/aistudio/Picsart_26-08-18_20-02-15-161_d3b47143.png';
 

@@ -67,9 +67,10 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'uid', 'dealerCode', 'companyName', 'contactName', 'email', 'phone',
         'authorizedPhones', 'authorizedEmails', 'tradeLicenseId', 'shippingAddress',
+        'savedAddresses',
         'accountStatus', 'paymentTerms', 'creditLimit', 'committedBalance', 'tier',
         'discountPercent', 'approvedAt', 'approvedBy', 'createdAt', 'updatedAt',
-        'gstSlab', 'allowedCatalogs'
+        'gstSlab', 'defaultCourierCharge', 'allowedCatalogs'
       ])
       && isValidId(data.uid)
       && isValidStr(data.dealerCode, 2, 40)
@@ -85,6 +86,19 @@ service cloud.firestore {
       && (data.authorizedEmails.size() == 0 || data.authorizedEmails[0] is map)
       && isValidStr(data.tradeLicenseId, 0, 60)
       && isValidStr(data.shippingAddress, 0, 300)
+      && (!('savedAddresses' in data) || (
+        data.savedAddresses is list &&
+        data.savedAddresses.size() <= 15 &&
+        (data.savedAddresses.size() == 0 || (
+          data.savedAddresses[0] is map &&
+          data.savedAddresses[0].keys().hasAll(['id', 'label', 'address', 'addedAt']) &&
+          data.savedAddresses[0].keys().hasOnly(['id', 'label', 'address', 'addedAt']) &&
+          isValidStr(data.savedAddresses[0].id, 1, 60) &&
+          isValidStr(data.savedAddresses[0].label, 1, 60) &&
+          isValidStr(data.savedAddresses[0].address, 3, 300) &&
+          isValidStr(data.savedAddresses[0].addedAt, 0, 60)
+        ))
+      ))
       && data.accountStatus in ['approved', 'review', 'suspended']
       && data.paymentTerms in ['Prepaid', 'Net-60']
       && data.creditLimit is number && data.creditLimit >= 0 && data.creditLimit <= 10000000
@@ -92,6 +106,7 @@ service cloud.firestore {
       && data.tier in ['Trade Standard', 'Trade Preferred', 'Commercial Partner']
       && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
       && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
+      && (!('defaultCourierCharge' in data) || (data.defaultCourierCharge is number && data.defaultCourierCharge >= 0 && data.defaultCourierCharge <= 100000))
       && (!('allowedCatalogs' in data) || (
         data.allowedCatalogs is list &&
         data.allowedCatalogs.size() <= 100 &&
@@ -114,7 +129,7 @@ service cloud.firestore {
         'dealerCode', 'companyName', 'contactName', 'email', 'phone',
         'tradeLicenseId', 'shippingAddress', 'accountStatus',
         'paymentTerms', 'tier', 'discountPercent', 'createdAt', 'updatedAt',
-        'gstSlab', 'allowedCatalogs'
+        'gstSlab', 'defaultCourierCharge', 'allowedCatalogs'
       ])
       && isValidStr(data.dealerCode, 2, 40)
       && isValidStr(data.companyName, 2, 120)
@@ -128,6 +143,7 @@ service cloud.firestore {
       && data.tier in ['Trade Standard', 'Trade Preferred', 'Commercial Partner']
       && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90
       && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
+      && (!('defaultCourierCharge' in data) || (data.defaultCourierCharge is number && data.defaultCourierCharge >= 0 && data.defaultCourierCharge <= 100000))
       && (!('allowedCatalogs' in data) || (
         data.allowedCatalogs is list &&
         data.allowedCatalogs.size() <= 100 &&
@@ -174,7 +190,8 @@ service cloud.firestore {
         'gstSlab', 'requestedAdditionalDiscountPercent', 'requestedAdditionalDiscountNote',
         'additionalDiscountPercent', 'additionalDiscountAmount', 'gst9Taxable', 'gst9Amount',
         'quoteStatus', 'quoteAdditionalDiscountPercent', 'quoteMessage', 'quoteSentAt', 'quoteRespondedAt',
-        'hasAttachmentPhoto', 'attachmentStatus', 'attachmentAdminNote'
+        'hasAttachmentPhoto', 'attachmentStatus', 'attachmentAdminNote', 'hasDispatchPhoto',
+        'revisionNumber', 'revisedAt', 'manualCourierCharge'
       ])
       && isValidStr(data.orderNumber, 3, 40)
       && isValidId(data.dealerId)
@@ -201,21 +218,25 @@ service cloud.firestore {
       && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
       && (!('requestedAdditionalDiscountPercent' in data) || (data.requestedAdditionalDiscountPercent is number && data.requestedAdditionalDiscountPercent >= 0 && data.requestedAdditionalDiscountPercent <= 50))
       && (!('requestedAdditionalDiscountNote' in data) || isValidStr(data.requestedAdditionalDiscountNote, 0, 300))
-      && (!('additionalDiscountPercent' in data) || (data.additionalDiscountPercent is number && data.additionalDiscountPercent >= 0 && data.additionalDiscountPercent <= 50))
+      && (!('additionalDiscountPercent' in data) || (data.additionalDiscountPercent is number && data.additionalDiscountPercent >= 0 && data.additionalDiscountPercent <= 90))
       && (!('additionalDiscountAmount' in data) || (data.additionalDiscountAmount is number && data.additionalDiscountAmount >= 0 && data.additionalDiscountAmount <= 100000000))
       && (!('quoteStatus' in data) || data.quoteStatus in ['none', 'pending_customer', 'accepted', 'rejected'])
-      && (!('quoteAdditionalDiscountPercent' in data) || (data.quoteAdditionalDiscountPercent is number && data.quoteAdditionalDiscountPercent >= 0 && data.quoteAdditionalDiscountPercent <= 50))
+      && (!('quoteAdditionalDiscountPercent' in data) || (data.quoteAdditionalDiscountPercent is number && data.quoteAdditionalDiscountPercent >= 0 && data.quoteAdditionalDiscountPercent <= 90))
       && (!('quoteMessage' in data) || isValidStr(data.quoteMessage, 0, 300))
       && (!('quoteSentAt' in data) || isValidStr(data.quoteSentAt, 0, 60))
       && (!('quoteRespondedAt' in data) || isValidStr(data.quoteRespondedAt, 0, 60))
       && (!('hasAttachmentPhoto' in data) || data.hasAttachmentPhoto is bool)
+      && (!('hasDispatchPhoto' in data) || data.hasDispatchPhoto is bool)
       && (!('attachmentStatus' in data) || data.attachmentStatus in ['none', 'pending', 'confirmed', 'unclear'])
       && (!('attachmentAdminNote' in data) || isValidStr(data.attachmentAdminNote, 0, 300))
+      && (!('revisionNumber' in data) || (data.revisionNumber is number && data.revisionNumber >= 0 && data.revisionNumber <= 100))
+      && (!('revisedAt' in data) || isValidStr(data.revisedAt, 0, 60))
       && data.gstTotal is number && data.gstTotal >= 0 && data.gstTotal <= 100000000
       && data.grandTotal is number && data.grandTotal >= 0 && data.grandTotal <= 100000000
       && data.totalWeightKg is number && data.totalWeightKg >= 0 && data.totalWeightKg <= 1000000
       && data.chargeableWeightKg is number && data.chargeableWeightKg >= 0 && data.chargeableWeightKg <= 1000000
       && data.transportCharge is number && data.transportCharge >= 0 && data.transportCharge <= 1000000
+      && (!('manualCourierCharge' in data) || (data.manualCourierCharge is number && data.manualCourierCharge >= 0 && data.manualCourierCharge <= 100000))
       && isValidStr(data.summaryPreview, 1, 240)
       && isValidStr(data.shippingAddress, 1, 300)
       && isValidStr(data.notes, 0, 500)
@@ -224,6 +245,38 @@ service cloud.firestore {
       && isValidStr(data.estimatedDispatchDate, 0, 30)
       && data.crateCount is number && data.crateCount >= 0 && data.crateCount <= 1000
       && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Strict field validator for Tier-1 Admin order updates (discount, GST, courier, dispatch, quote, attachment)
+    function isValidAdminOrderFields(data) {
+      return (!('status' in data) || data.status in ['submitted', 'in_production', 'quality_check', 'dispatched', 'delivered', 'cancelled'])
+      && (!('dispatchCarrier' in data) || isValidStr(data.dispatchCarrier, 0, 80))
+      && (!('trackingNumber' in data) || isValidStr(data.trackingNumber, 0, 80))
+      && (!('estimatedDispatchDate' in data) || isValidStr(data.estimatedDispatchDate, 0, 30))
+      && (!('crateCount' in data) || (data.crateCount is number && data.crateCount >= 0 && data.crateCount <= 1000))
+      && (!('notes' in data) || isValidStr(data.notes, 0, 500))
+      && (!('gstSlab' in data) || data.gstSlab in ['auto', '5', '9', '18'])
+      && (!('additionalDiscountPercent' in data) || (data.additionalDiscountPercent is number && data.additionalDiscountPercent >= 0 && data.additionalDiscountPercent <= 90))
+      && (!('additionalDiscountAmount' in data) || (data.additionalDiscountAmount is number && data.additionalDiscountAmount >= 0 && data.additionalDiscountAmount <= 100000000))
+      && (!('gst5Taxable' in data) || (data.gst5Taxable is number && data.gst5Taxable >= 0 && data.gst5Taxable <= 100000000))
+      && (!('gst5Amount' in data) || (data.gst5Amount is number && data.gst5Amount >= 0 && data.gst5Amount <= 100000000))
+      && (!('gst9Taxable' in data) || (data.gst9Taxable is number && data.gst9Taxable >= 0 && data.gst9Taxable <= 100000000))
+      && (!('gst9Amount' in data) || (data.gst9Amount is number && data.gst9Amount >= 0 && data.gst9Amount <= 100000000))
+      && (!('gst18Taxable' in data) || (data.gst18Taxable is number && data.gst18Taxable >= 0 && data.gst18Taxable <= 100000000))
+      && (!('gst18Amount' in data) || (data.gst18Amount is number && data.gst18Amount >= 0 && data.gst18Amount <= 100000000))
+      && (!('gstTotal' in data) || (data.gstTotal is number && data.gstTotal >= 0 && data.gstTotal <= 100000000))
+      && (!('grandTotal' in data) || (data.grandTotal is number && data.grandTotal >= 0 && data.grandTotal <= 100000000))
+      && (!('quoteStatus' in data) || data.quoteStatus in ['none', 'pending_customer', 'accepted', 'rejected'])
+      && (!('quoteAdditionalDiscountPercent' in data) || (data.quoteAdditionalDiscountPercent is number && data.quoteAdditionalDiscountPercent >= 0 && data.quoteAdditionalDiscountPercent <= 90))
+      && (!('quoteMessage' in data) || isValidStr(data.quoteMessage, 0, 300))
+      && (!('quoteSentAt' in data) || isValidStr(data.quoteSentAt, 0, 60))
+      && (!('quoteRespondedAt' in data) || isValidStr(data.quoteRespondedAt, 0, 60))
+      && (!('hasAttachmentPhoto' in data) || data.hasAttachmentPhoto is bool)
+      && (!('hasDispatchPhoto' in data) || data.hasDispatchPhoto is bool)
+      && (!('attachmentStatus' in data) || data.attachmentStatus in ['none', 'pending', 'confirmed', 'unclear'])
+      && (!('attachmentAdminNote' in data) || isValidStr(data.attachmentAdminNote, 0, 300))
+      && (!('manualCourierCharge' in data) || (data.manualCourierCharge is number && data.manualCourierCharge >= 0 && data.manualCourierCharge <= 100000))
       && data.updatedAt is timestamp;
     }
 
@@ -368,6 +421,19 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: DispatchPhoto (Ultra-compact dispatch proof photo, max ~90KB)
+    function isValidDispatchPhoto(data) {
+      return data.keys().hasAll(['orderId', 'dealerId', 'imageDataUrl', 'fileName', 'updatedAt'])
+      && data.keys().hasOnly(['orderId', 'dealerId', 'imageDataUrl', 'fileName', 'note', 'updatedAt'])
+      && isValidId(data.orderId)
+      && isValidId(data.dealerId)
+      && isValidStr(data.imageDataUrl, 1, 90000)
+      && data.imageDataUrl.matches('^data:image/(webp|jpeg|jpg|png);base64,.+$')
+      && isValidStr(data.fileName, 0, 120)
+      && (!('note' in data) || isValidStr(data.note, 0, 240))
+      && data.updatedAt is timestamp;
+    }
+
     // Validation Blueprint: CustomProduct
     function isValidCustomProduct(data) {
       return data.keys().hasAll([
@@ -401,6 +467,42 @@ service cloud.firestore {
       && data.moq is number && data.moq >= 1 && data.moq <= 100
       && data.active is bool
       && data.fields is list && data.fields.size() <= 25
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AndroidAppConfig (Non-PII public APK distribution link)
+    function isValidAndroidAppConfig(data) {
+      return data.keys().hasAll(['apkUrl', 'versionLabel', 'notes', 'updatedAt'])
+      && data.keys().hasOnly(['apkUrl', 'versionLabel', 'notes', 'updatedAt'])
+      && isValidStr(data.apkUrl, 0, 1500)
+      && (data.apkUrl == '' || data.apkUrl.matches('^https://.*') || data.apkUrl == '/api/public/android-app/download')
+      && isValidStr(data.versionLabel, 0, 40)
+      && isValidStr(data.notes, 0, 240)
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CustomerLead (PII-isolated early login contact record)
+    function isValidCustomerLead(data) {
+      return data.keys().hasAll([
+        'id', 'email', 'phone', 'contactName', 'companyName', 'dealerCode',
+        'source', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'email', 'phone', 'contactName', 'companyName', 'dealerCode',
+        'source', 'status', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]*$')))
+      && isValidStr(data.email, 3, 150)
+      && isValidStr(data.phone, 0, 20)
+      && data.phone.matches('^$|^[0-9]{10,15}$')
+      && isValidStr(data.contactName, 0, 100)
+      && isValidStr(data.companyName, 0, 120)
+      && isValidStr(data.dealerCode, 0, 40)
+      && data.source in ['otp', 'google', 'firm_setup']
+      && data.status in ['new', 'contacted', 'registered']
+      && (!('notes' in data) || isValidStr(data.notes, 0, 300))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -510,6 +612,8 @@ service cloud.firestore {
                 && incoming().tier == 'Trade Standard'
                 && incoming().discountPercent == 0
                 && (!('gstSlab' in incoming()) || incoming().gstSlab == 'auto')
+                && !('defaultCourierCharge' in incoming())
+                && !('allowedCatalogs' in incoming())
               ) ||
               (
                 request.auth.token.email is string
@@ -521,6 +625,14 @@ service cloud.firestore {
                 && incoming().discountPercent == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.discountPercent
                 && incoming().tier == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.tier
                 && incoming().paymentTerms == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.paymentTerms
+                && (!('defaultCourierCharge' in incoming()) || (
+                  'defaultCourierCharge' in get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data &&
+                  incoming().defaultCourierCharge == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.defaultCourierCharge
+                ))
+                && (!('allowedCatalogs' in incoming()) || (
+                  'allowedCatalogs' in get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data &&
+                  incoming().allowedCatalogs == get(/databases/$(database)/documents/dealerInvites/$(emailKey(request.auth.token.email))).data.allowedCatalogs
+                ))
               )
             )
           )
@@ -538,7 +650,7 @@ service cloud.firestore {
             isAuthorizedDealer(existing()) && (
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'companyName', 'contactName', 'phone', 'tradeLicenseId',
-                'shippingAddress', 'authorizedPhones', 'authorizedEmails', 'updatedAt'
+                'shippingAddress', 'savedAddresses', 'authorizedPhones', 'authorizedEmails', 'updatedAt'
               ]) ||
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['committedBalance', 'updatedAt'])
@@ -557,24 +669,25 @@ service cloud.firestore {
 
     // Orders collection
     match /orders/{orderId} {
-      allow get: if isVerifiedUser() && isValidId(orderId) && (existing().dealerId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.dealerId == request.auth.uid || isAdmin());
+      allow get: if isVerifiedUser() && isValidId(orderId) && (isAdmin() || existing().dealerId == request.auth.uid);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.dealerId == request.auth.uid);
 
       allow create: if isVerifiedUser()
         && isValidId(orderId)
         && isValidOrder(incoming())
-        && incoming().dealerId == request.auth.uid
-        && incoming().status == 'submitted'
-        && incoming().paymentDeferred == true
-        && incoming().dispatchCarrier == ''
-        && incoming().trackingNumber == ''
-        && incoming().crateCount == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
           (
-            (!('additionalDiscountPercent' in incoming()) || incoming().additionalDiscountPercent == 0)
+            incoming().dealerId == request.auth.uid
+            && incoming().status == 'submitted'
+            && incoming().paymentDeferred == true
+            && incoming().dispatchCarrier == ''
+            && incoming().trackingNumber == ''
+            && incoming().crateCount == 0
+            && (!('additionalDiscountPercent' in incoming()) || incoming().additionalDiscountPercent == 0)
+            && !('manualCourierCharge' in incoming())
             && exists(/databases/$(database)/documents/dealers/$(request.auth.uid))
             && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus == 'approved'
             && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.createdAt)
@@ -583,31 +696,54 @@ service cloud.firestore {
 
       allow update: if isVerifiedUser()
         && isValidId(orderId)
-        && isValidOrder(incoming())
         && incoming().dealerId == existing().dealerId
-        && incoming().createdAt == existing().createdAt
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'dispatchCarrier', 'trackingNumber', 'estimatedDispatchDate', 'crateCount', 'notes', 'updatedAt',
-            'additionalDiscountPercent', 'additionalDiscountAmount', 'gstSlab',
-            'gst5Taxable', 'gst5Amount', 'gst9Taxable', 'gst9Amount', 'gst18Taxable', 'gst18Amount', 'gstTotal', 'grandTotal',
-            'quoteStatus', 'quoteAdditionalDiscountPercent', 'quoteMessage', 'quoteSentAt', 'quoteRespondedAt',
-            'hasAttachmentPhoto', 'attachmentStatus', 'attachmentAdminNote'
-          ])) ||
-          (existing().dealerId == request.auth.uid
-            && existing().quoteStatus == 'pending_customer'
-            && incoming().quoteStatus in ['accepted', 'rejected']
-            && ((incoming().quoteStatus == 'accepted' && incoming().status == 'in_production') || (incoming().quoteStatus == 'rejected' && incoming().status == existing().status))
-            && incoming().diff(existing()).affectedKeys().hasOnly(['quoteStatus', 'quoteRespondedAt', 'status', 'updatedAt'])) ||
-          (existing().dealerId == request.auth.uid
-            && incoming().hasAttachmentPhoto == true
-            && incoming().attachmentStatus == 'pending'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['hasAttachmentPhoto', 'attachmentStatus', 'updatedAt'])) ||
-          (existing().dealerId == request.auth.uid
-            && existing().status == 'submitted'
-            && incoming().status == 'cancelled'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          (isAdmin()
+            && isValidAdminOrderFields(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'dispatchCarrier', 'trackingNumber', 'estimatedDispatchDate', 'crateCount', 'notes', 'updatedAt',
+              'additionalDiscountPercent', 'additionalDiscountAmount', 'gstSlab',
+              'gst5Taxable', 'gst5Amount', 'gst9Taxable', 'gst9Amount', 'gst18Taxable', 'gst18Amount', 'gstTotal', 'grandTotal',
+              'quoteStatus', 'quoteAdditionalDiscountPercent', 'quoteMessage', 'quoteSentAt', 'quoteRespondedAt',
+              'hasAttachmentPhoto', 'attachmentStatus', 'attachmentAdminNote', 'hasDispatchPhoto', 'manualCourierCharge'
+            ])) ||
+          (isValidOrder(incoming())
+            && incoming().createdAt == existing().createdAt
+            && (
+              (existing().dealerId == request.auth.uid
+                && existing().quoteStatus == 'pending_customer'
+                && incoming().quoteStatus in ['accepted', 'rejected']
+                && ((incoming().quoteStatus == 'accepted' && incoming().status == 'in_production') || (incoming().quoteStatus == 'rejected' && incoming().status == existing().status))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['quoteStatus', 'quoteRespondedAt', 'status', 'updatedAt'])) ||
+              (existing().dealerId == request.auth.uid
+                && incoming().hasAttachmentPhoto == true
+                && incoming().attachmentStatus == 'pending'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['hasAttachmentPhoto', 'attachmentStatus', 'updatedAt'])) ||
+              (existing().dealerId == request.auth.uid
+                && existing().status == 'submitted'
+                && incoming().status == 'cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+              (existing().dealerId == request.auth.uid
+                && existing().status == 'submitted'
+                && incoming().status == 'submitted'
+                && incoming().orderNumber == existing().orderNumber
+                && incoming().dealerCode == existing().dealerCode
+                && incoming().dealerCompany == existing().dealerCompany
+                && incoming().dealerEmail == existing().dealerEmail
+                && incoming().paymentTerms == existing().paymentTerms
+                && incoming().paymentDeferred == existing().paymentDeferred
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'poNumber', 'projectRef', 'shippingAddress', 'notes',
+                  'itemCount', 'totalUnits', 'totalSqFt', 'shadeSummary', 'summaryPreview',
+                  'wholesaleTotal', 'gst5Taxable', 'gst5Amount', 'gst9Taxable', 'gst9Amount',
+                  'gst18Taxable', 'gst18Amount', 'gstTotal', 'grandTotal',
+                  'totalWeightKg', 'chargeableWeightKg', 'transportCharge',
+                  'requestedAdditionalDiscountPercent', 'requestedAdditionalDiscountNote',
+                  'revisionNumber', 'revisedAt', 'updatedAt'
+                ]))
+            ))
         );
 
       allow delete: if false;
@@ -625,19 +761,42 @@ service cloud.firestore {
           && isValidId(orderId)
           && isValidId(itemId)
           && isValidOrderItem(incoming())
-          && incoming().dealerId == request.auth.uid
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/orders/$(orderId))
-          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid;
+          && (
+            isAdmin() ||
+            (
+              incoming().dealerId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status == 'submitted'
+            )
+          );
 
-        allow update, delete: if false;
+        allow update: if isVerifiedUser()
+          && isValidId(orderId)
+          && isValidId(itemId)
+          && isValidOrderItem(incoming())
+          && incoming().dealerId == existing().dealerId
+          && incoming().dealerId == request.auth.uid
+          && incoming().createdAt == existing().createdAt
+          && exists(/databases/$(database)/documents/orders/$(orderId))
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.status == 'submitted'
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status == 'submitted';
+
+        allow delete: if isVerifiedUser()
+          && isValidId(orderId)
+          && isValidId(itemId)
+          && exists(/databases/$(database)/documents/orders/$(orderId))
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.status == 'submitted';
       }
     }
 
     // Notifications collection
     match /notifications/{notificationId} {
-      allow get: if isVerifiedUser() && isValidId(notificationId) && (existing().dealerId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.dealerId == request.auth.uid || isAdmin());
+      allow get: if isVerifiedUser() && isValidId(notificationId) && (isAdmin() || existing().dealerId == request.auth.uid);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.dealerId == request.auth.uid);
 
       allow create: if isAdmin()
         && isValidId(notificationId)
@@ -739,7 +898,7 @@ service cloud.firestore {
         (resource != null && existing().dealerId == request.auth.uid) ||
         (exists(/databases/$(database)/documents/orders/$(orderId)) && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid)
       );
-      allow list: if isVerifiedUser() && (resource.data.dealerId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.dealerId == request.auth.uid);
 
       allow create, update: if isVerifiedUser()
         && isValidId(orderId)
@@ -755,6 +914,24 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid
           )
         );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Ultra-compact dispatch proof photos uploaded by Admin for dispatched orders
+    match /dispatchPhotos/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) && (
+        isAdmin() ||
+        (resource != null && existing().dealerId == request.auth.uid) ||
+        (exists(/databases/$(database)/documents/orders/$(orderId)) && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.dealerId == request.auth.uid);
+
+      allow create, update: if isAdmin()
+        && isValidId(orderId)
+        && isValidDispatchPhoto(incoming())
+        && incoming().orderId == orderId
+        && incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(orderId);
     }
@@ -778,6 +955,67 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Non-PII public configuration (e.g. Android APK download link visible before sign-in)
+    match /publicConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'androidApp';
+      allow list: if isAdmin();
+
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'androidApp'
+        && isValidAndroidAppConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // Early customer login contact leads (PII strictly restricted to Admin or owning verified user)
+    match /customerLeads/{leadId} {
+      allow get: if isVerifiedUser() && isValidId(leadId) && (isAdmin() || isOwner(leadId));
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(leadId)
+        && isValidCustomerLead(incoming())
+        && incoming().id == leadId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(leadId)
+            && ('uid' in incoming()) && incoming().uid == request.auth.uid
+            && request.auth.token.email is string
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && incoming().status in ['new', 'registered']
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(leadId)
+        && isValidCustomerLead(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'notes', 'contactName', 'companyName', 'dealerCode', 'phone', 'updatedAt'
+          ])) ||
+          (
+            isOwner(leadId)
+            && ('uid' in existing()) && existing().uid == request.auth.uid
+            && incoming().uid == existing().uid
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'phone', 'contactName', 'companyName', 'dealerCode', 'source', 'status', 'updatedAt'
+            ])
+            && incoming().status in ['new', 'registered']
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(leadId);
     }
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CheckMorph, CometSpinner } from './MotionPrimitives';
 import {
   ArrowLeft,
   Check,
@@ -82,6 +83,7 @@ export function DraftPoDrawer({
   const [reqDiscountPct, setReqDiscountPct] = useState('');
   const [reqDiscountNote, setReqDiscountNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [orderPlacedMorph, setOrderPlacedMorph] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [buyerDraft, setBuyerDraft] = useState<EditableBuyerDetails | null>(null);
   const [saveSiteMode, setSaveSiteMode] = useState(false);
@@ -376,10 +378,14 @@ export function DraftPoDrawer({
       setNotes('');
       setReqDiscountPct('');
       setReqDiscountNote('');
+      setOrderPlacedMorph(true);
+      await new Promise((resolve) => setTimeout(resolve, 680));
+      setOrderPlacedMorph(false);
       onClearItems();
       setStep('form');
       onOrderSubmitted(orderNumber, updatedDealer);
     } catch (err) {
+      setOrderPlacedMorph(false);
       setSubmitError(err instanceof Error ? err.message : t.poSubmitGenericError);
     } finally {
       setSubmitting(false);
@@ -473,63 +479,59 @@ export function DraftPoDrawer({
   }));
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#11161D]/45 backdrop-blur-[1px]">
+    <div className="fixed inset-0 z-[60] flex justify-end bg-[#11161D]/45 backdrop-blur-[1px]">
       <div className="w-full max-w-3xl bg-white h-full flex flex-col border-l border-[#E2E5E9] shadow-2xl">
-        <div className="px-6 py-5 border-b border-[#E2E5E9] flex items-center justify-between">
-          <div>
-            <p className="text-xs font-mono font-bold text-slate-800">
+        <div className="px-3 sm:px-6 py-2 sm:py-4 border-b border-[#E2E5E9] flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <p className="text-[11px] font-mono font-bold text-slate-700 truncate">
               {dealer.dealerCode} · {dealer.companyName}
               {dealerDiscount > 0 ? ` · ${t.discountBadgeShort(dealerDiscount)}` : ''}
-              {` · ${getGstSlabLabel(dealer.gstSlab)}`}
             </p>
-            <h2 className="text-lg font-extrabold text-[#0F172A]">
-              {step === 'confirm_proforma' ? 'Pre-Order Proforma Invoice Confirmation' : t.poScheduleTitle}
+            <h2 className="text-sm sm:text-lg font-extrabold text-[#0F172A] truncate">
+              {step === 'confirm_proforma' ? 'Proforma Invoice Confirmation' : t.poScheduleTitle}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close purchase order drawer"
-            className="p-2 text-slate-700 hover:text-slate-950 rounded-lg hover:bg-slate-200 border border-slate-300 cursor-pointer shadow-sm"
+            className="p-1.5 sm:p-2 text-slate-700 hover:text-slate-950 rounded-lg hover:bg-slate-200 border border-slate-300 cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5 stroke-[2.5]" />
+            <X className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-2 sm:p-6 space-y-3 sm:space-y-5">
           {step === 'confirm_proforma' ? (
-            <div className="space-y-6">
-              <div className="bg-[#FFFBEB] border-2 border-[#FDE68A] rounded-xl p-4 text-[#92400E] space-y-2">
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <CheckCircle2 className="w-5 h-5 shrink-0 text-[#D97706]" />
-                  <span>Final Pre-Order Proforma Review</span>
-                </div>
-                <p className="text-xs leading-relaxed">
-                  Please review all shade details, dimensions, pricing, and GST breakdown below before final submission. Once you click Confirm &amp; Place Order, your order will be sent to production. <strong className="font-bold underline">Note: Once Admin takes the order into production, customer cancellation is strictly locked.</strong>
+            <div className="space-y-2.5 sm:space-y-4">
+              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-2.5 py-2 text-[#92400E] flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#D97706] mt-0.5" />
+                <p className="text-[11px] sm:text-xs leading-snug">
+                  <strong>Review PI before placing order:</strong> Once Admin starts production, cancellation is locked.
                 </p>
               </div>
 
               {isEligibleForAdditionalDiscount && Number(reqDiscountPct) > 0 && (
-                <div className="bg-[#EFF6FF] border-2 border-[#93C5FD] rounded-xl p-3.5 text-xs text-[#1E3A8A] flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <strong className="font-bold">Additional Discount Requested:</strong>{' '}
+                <div className="bg-[#EFF6FF] border border-[#93C5FD] rounded-lg px-2.5 py-2 text-[11px] sm:text-xs text-[#1E3A8A] flex items-center justify-between gap-2">
+                  <div className="truncate">
+                    <strong className="font-bold">Extra Discount Requested:</strong>{' '}
                     <span className="font-mono font-extrabold">+{Number(reqDiscountPct)}%</span>
                     {reqDiscountNote.trim() ? ` — "${reqDiscountNote.trim()}"` : ''}
                   </div>
-                  <span className="font-mono font-bold text-[#1D4ED8] bg-white px-2 py-0.5 rounded border border-[#BFDBFE]">
+                  <span className="font-mono font-bold text-[#1D4ED8] bg-white px-2 py-0.5 rounded border border-[#BFDBFE] shrink-0">
                     {totalSqFt.toFixed(2)} sq.ft
                   </span>
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-3 no-print">
+              <div className="flex items-center justify-between gap-2 no-print">
                 <button
                   type="button"
                   onClick={() => setStep('form')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-white hover:bg-[#F1F5F9] border-2 border-[#CBD5E1] rounded-xl cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-[#0F172A] bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] rounded-lg cursor-pointer whitespace-nowrap"
                 >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>← Back &amp; Edit Details</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Edit Details</span>
                 </button>
                 <button
                   type="button"
@@ -545,14 +547,15 @@ export function DraftPoDrawer({
                       lang,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border-2 border-[#BFDBFE] rounded-xl cursor-pointer shadow-sm"
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 text-[11px] sm:text-xs font-bold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-lg cursor-pointer whitespace-nowrap"
                 >
-                  <Download className="w-4 h-4" />
-                  <span>Download Proforma Invoice (HTML/PDF)</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span className="sm:hidden">HTML / PDF</span>
+                  <span className="hidden sm:inline">Download Proforma Invoice (HTML/PDF)</span>
                 </button>
               </div>
 
-              <div className="bg-white border-2 border-[#CBD5E1] rounded-xl p-4 overflow-x-auto shadow-inner">
+              <div className="bg-white border border-[#CBD5E1] rounded-xl p-1 sm:p-4 overflow-x-hidden shadow-inner">
                 <ProformaInvoiceSheet
                   order={previewOrder}
                   items={previewItems}
@@ -995,7 +998,7 @@ export function DraftPoDrawer({
         </div>
 
         {items.length > 0 && (
-          <div className="px-6 py-4 border-t-2 border-[#CBD5E1] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-3 sm:py-4 pb-[calc(0.85rem+env(safe-area-inset-bottom,0px))] border-t-2 border-[#CBD5E1] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
               <span className="text-xs font-bold text-[#334155] block">
                 {t.gstGrandTotalInclLabel} ({items.length} / {totalUnits} {t.cfgUnitsWord(totalUnits)})
@@ -1025,11 +1028,27 @@ export function DraftPoDrawer({
             {step === 'confirm_proforma' ? (
               <button
                 type="button"
-                disabled={submitting || !isApproved}
+                disabled={submitting || orderPlacedMorph || !isApproved}
                 onClick={handleConfirmAndPlaceOrder}
-                className="px-6 py-3 text-sm font-bold text-white bg-[#15803D] hover:bg-[#166534] disabled:bg-[#94A3B8] disabled:cursor-not-allowed rounded-xl transition-all cursor-pointer whitespace-nowrap shadow-lg"
+                className={`inline-flex items-center justify-center gap-2 min-w-[205px] px-6 py-3 text-sm font-bold text-white rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap shadow-lg active:scale-[0.98] disabled:cursor-not-allowed ${
+                  orderPlacedMorph
+                    ? 'bg-[#16A34A] ring-4 ring-[#16A34A]/25 scale-[1.02]'
+                    : 'bg-[#15803D] hover:bg-[#166534] disabled:bg-[#94A3B8]'
+                }`}
               >
-                {submitting ? 'Placing Order...' : '✓ Confirm & Place Order'}
+                {orderPlacedMorph ? (
+                  <>
+                    <CheckMorph size={18} />
+                    <span>Order Placed!</span>
+                  </>
+                ) : submitting ? (
+                  <>
+                    <CometSpinner size={16} />
+                    <span>Placing Order...</span>
+                  </>
+                ) : (
+                  <span>Confirm &amp; Place Order</span>
+                )}
               </button>
             ) : (
               <button

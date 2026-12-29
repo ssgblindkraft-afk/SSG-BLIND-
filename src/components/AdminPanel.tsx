@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ElasticDots, SkeletonSweepRows, TiltedOrbitLoader } from './MotionPrimitives';
 import {
   ArrowLeft,
   BellRing,
@@ -18,7 +19,9 @@ import {
   Link2,
   Mail,
   MessageCircle,
+  Moon,
   PackageCheck,
+  Phone,
   Plus,
   Printer,
   RefreshCw,
@@ -26,6 +29,7 @@ import {
   Search,
   Send,
   Smartphone,
+  Sun,
   Tag,
   Trash2,
   Truck,
@@ -58,6 +62,10 @@ import {
   fetchCustomShadeImages,
   fetchPublicAndroidAppConfig,
   saveAdminAndroidAppConfig,
+  subscribeCustomerLeads,
+  fetchCustomerLeads,
+  updateCustomerLeadAdmin,
+  deleteCustomerLeadAdmin,
 } from '../services/firestoreData';
 import {
   DEFAULT_ANDROID_APK_URL,
@@ -82,6 +90,8 @@ import type {
   CustomProductDefinition,
   DealerAccount,
   DealerTier,
+  CustomerLead,
+  CustomerLeadStatus,
   DispatchPhotoRecord,
   GstSlab,
   OrderAttachmentRecord,
@@ -129,10 +139,13 @@ import {
   getAllCatalogOptions,
   sanitizeAllowedCatalogs,
 } from '../utils/catalogAccess';
+import { AdminAnalyticsStrip } from './AdminAnalyticsStrip';
 import { AdminProductBuilder } from './AdminProductBuilder';
 import { type EditableBuyerDetails, getInitialBuyerDetails, ProformaInvoiceSheet } from './ProformaInvoiceSheet';
 import { SizeStickersModal } from './SizeStickersModal';
 import { AccountStatusText, OrderStatusText } from './StatusIndicator';
+import { showSsgToast } from './ToastBar';
+import { useTheme } from '../context/ThemeContext';
 
 function CatalogAccessSelector({
   useAllCatalogs,
@@ -354,6 +367,7 @@ export function AdminPanel({
   onExternalOrderOpened,
 }: AdminPanelProps) {
   const { lang, t } = useI18n();
+  const { resolvedTheme, preference, setPreference, isAppEnvironment } = useTheme();
   const [internalOrders, setInternalOrders] = useState<OrderRecord[]>([]);
   const [internalDealers, setInternalDealers] = useState<DealerAccount[]>([]);
   const [internalLoadingOrders, setInternalLoadingOrders] = useState(true);
@@ -450,8 +464,18 @@ export function AdminPanel({
   const [newAdminEmailLabel, setNewAdminEmailLabel] = useState('');
   const [adminEmailError, setAdminEmailError] = useState('');
   const [addingAdminEmail, setAddingAdminEmail] = useState(false);
-  const [adminAccessTab, setAdminAccessTab] = useState<'requests' | 'admins' | 'androidApp'>('requests');
+  const [adminAccessTab, setAdminAccessTab] = useState<'leads' | 'requests' | 'admins' | 'androidApp'>('leads');
   const [emailAlertsConfigured, setEmailAlertsConfigured] = useState<boolean | null>(null);
+
+  // Sales Leads (early login contact capture: Email + Mobile from OTP & Google logins)
+  const [firestoreLeads, setFirestoreLeads] = useState<CustomerLead[]>([]);
+  const [serverLeads, setServerLeads] = useState<CustomerLead[]>([]);
+  const [leadStatusFilter, setLeadStatusFilter] = useState<'all' | CustomerLeadStatus>('all');
+  const [leadViewMode, setLeadViewMode] = useState<'board' | 'list'>('board');
+  const [leadSearch, setLeadSearch] = useState('');
+  const [leadNoteDrafts, setLeadNoteDrafts] = useState<Record<string, string>>({});
+  const [busyLeadId, setBusyLeadId] = useState('');
+  const [copiedLeadId, setCopiedLeadId] = useState('');
 
   // Android App (.apk) Customer Distribution state
   const [apkUrlDraft, setApkUrlDraft] = useState(DEFAULT_ANDROID_APK_URL);
@@ -592,6 +616,18 @@ export function AdminPanel({
       setApkNotesDraft((fsApk?.notes || srvApk?.notes || '').trim());
       setHasUploadedApk(Boolean(srvApk?.hasUploadedApk));
       setUploadedApkBytes(Number(srvApk?.uploadedFileSizeBytes || 0));
+
+      // Load Sales Leads from Express & Firestore (merged cleanly so zero leads are missed)
+      const [srvLeadsRes, fsLeadsRes] = await Promise.all([
+        apiRequest<{ leads: CustomerLead[] }>('/api/admin/leads', token).catch(() => null),
+        hasFirebaseAuth ? fetchCustomerLeads().catch(() => []) : Promise.resolve([]),
+      ]);
+      if (srvLeadsRes?.leads && Array.isArray(srvLeadsRes.leads)) {
+        setServerLeads(srvLeadsRes.leads);
+      }
+      if (Array.isArray(fsLeadsRes)) {
+        setFirestoreLeads(fsLeadsRes);
+      }
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
         setLoadError(err instanceof Error ? err.message : 'Unable to load Admin data.');
@@ -602,6 +638,168 @@ export function AdminPanel({
       setLoadingAdminEmails(false);
     }
   }, [onShadeImagesChange, hasExternalSync, onManualRefreshAll, token]);
+
+  // Live Firestore subscription for Sales Leads
+  useEffect(() => {
+    if (!auth.currentUser) return;
+    const unsub = subscribeCustomerLeads((list) => {
+      setFirestoreLeads(list);
+    });
+    return () => unsub();
+  }, []);
+
+  // Merge Firestore + Express leads deduplicating by uid/email so salesperson sees every contact once
+  const mergedLeads = useMemo<Array<CustomerLead & { _sources: { fsId?: string; srvId?: string } }>>(() => {
+    const map = new Map<string, CustomerLead & { _sources: { fsId?: string; srvId?: string } }>();
+    const addOrMerge = (lead: CustomerLead, origin: 'fs' | 'srv') => {
+      const emailKey = (lead.email || '').trim().toLowerCase();
+      const key = lead.uid ? `uid:${lead.uid}` : emailKey ? `email:${emailKey}` : `id:${lead.id}`;
+      let existingKey = map.has(key) ? key : '';
+      if (!existingKey && emailKey) {
+        for (const [k, v] of map.entries()) {
+          if ((v.email || '').trim().toLowerCase() === emailKey) {
+            existingKey = k;
+            break;
+          }
+        }
+      }
+      if (!existingKey) {
+        map.set(key, {
+          ...lead,
+          _sources: origin === 'fs' ? { fsId: lead.id } : { srvId: lead.id },
+        });
+        return;
+      }
+      const ex = map.get(existingKey)!;
+      const newer = (lead.updatedAt || '') > (ex.updatedAt || '');
+      const statusRank: Record<CustomerLeadStatus, number> = {
+        new: 1,
+        contacted: 2,
+        registered: 3,
+      };
+      map.set(existingKey, {
+        ...ex,
+        phone: (newer ? lead.phone || ex.phone : ex.phone || lead.phone) || '',
+        contactName: (newer ? lead.contactName || ex.contactName : ex.contactName || lead.contactName) || '',
+        companyName: (newer ? lead.companyName || ex.companyName : ex.companyName || lead.companyName) || '',
+        dealerCode: (newer ? lead.dealerCode || ex.dealerCode : ex.dealerCode || lead.dealerCode) || '',
+        notes: (newer ? lead.notes || ex.notes : ex.notes || lead.notes) || '',
+        status: statusRank[lead.status] >= statusRank[ex.status] ? lead.status : ex.status,
+        source: ex.source === 'firm_setup' || lead.source === 'firm_setup' ? 'firm_setup' : newer ? lead.source : ex.source,
+        updatedAt: (lead.updatedAt || '') > (ex.updatedAt || '') ? lead.updatedAt : ex.updatedAt,
+        createdAt: ex.createdAt && lead.createdAt ? (lead.createdAt < ex.createdAt ? lead.createdAt : ex.createdAt) : ex.createdAt || lead.createdAt,
+        _sources: {
+          fsId: origin === 'fs' ? lead.id : ex._sources.fsId,
+          srvId: origin === 'srv' ? lead.id : ex._sources.srvId,
+        },
+      });
+    };
+
+    for (const l of firestoreLeads) addOrMerge(l, 'fs');
+    for (const l of serverLeads) addOrMerge(l, 'srv');
+    return Array.from(map.values()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }, [firestoreLeads, serverLeads]);
+
+  const newLeadsCount = useMemo(
+    () => mergedLeads.filter((l) => l.status === 'new').length,
+    [mergedLeads]
+  );
+
+  const filteredLeads = useMemo(() => {
+    const q = leadSearch.trim().toLowerCase();
+    return mergedLeads.filter((l) => {
+      if (leadStatusFilter !== 'all' && l.status !== leadStatusFilter) return false;
+      if (!q) return true;
+      return (
+        (l.email || '').toLowerCase().includes(q) ||
+        (l.phone || '').toLowerCase().includes(q) ||
+        (l.contactName || '').toLowerCase().includes(q) ||
+        (l.companyName || '').toLowerCase().includes(q) ||
+        (l.dealerCode || '').toLowerCase().includes(q) ||
+        (l.notes || '').toLowerCase().includes(q)
+      );
+    });
+  }, [mergedLeads, leadStatusFilter, leadSearch]);
+
+  const handleUpdateLead = async (
+    lead: CustomerLead & { _sources: { fsId?: string; srvId?: string } },
+    patch: Partial<Pick<CustomerLead, 'status' | 'notes'>>
+  ) => {
+    setBusyLeadId(lead.id);
+    try {
+      await Promise.allSettled([
+        lead._sources.fsId ? updateCustomerLeadAdmin(lead._sources.fsId, patch) : Promise.resolve(),
+        lead._sources.srvId
+          ? apiRequest(`/api/admin/leads/${encodeURIComponent(lead._sources.srvId)}`, token, {
+              method: 'PATCH',
+              body: JSON.stringify(patch),
+            })
+          : Promise.resolve(),
+      ]);
+      setFirestoreLeads((prev) =>
+        prev.map((l) =>
+          l.id === lead._sources.fsId ? { ...l, ...patch, updatedAt: new Date().toISOString() } : l
+        )
+      );
+      setServerLeads((prev) =>
+        prev.map((l) =>
+          l.id === lead._sources.srvId ? { ...l, ...patch, updatedAt: new Date().toISOString() } : l
+        )
+      );
+    } finally {
+      setBusyLeadId('');
+    }
+  };
+
+  const handleDeleteLead = async (
+    lead: CustomerLead & { _sources: { fsId?: string; srvId?: string } }
+  ) => {
+    setBusyLeadId(lead.id);
+    try {
+      await Promise.allSettled([
+        lead._sources.fsId ? deleteCustomerLeadAdmin(lead._sources.fsId) : Promise.resolve(),
+        lead._sources.srvId
+          ? apiRequest(`/api/admin/leads/${encodeURIComponent(lead._sources.srvId)}`, token, {
+              method: 'DELETE',
+            })
+          : Promise.resolve(),
+      ]);
+      setFirestoreLeads((prev) => prev.filter((l) => l.id !== lead._sources.fsId));
+      setServerLeads((prev) => prev.filter((l) => l.id !== lead._sources.srvId));
+    } finally {
+      setBusyLeadId('');
+    }
+  };
+
+  const handleExportLeadsCsv = () => {
+    const headers = ['Date', 'Status', 'Source', 'Name', 'Mobile', 'Email', 'Firm', 'Code', 'Notes'];
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [headers.map(esc).join(',')];
+    for (const l of filteredLeads) {
+      rows.push(
+        [
+          formatTimestamp(l.updatedAt || l.createdAt),
+          l.status,
+          l.source,
+          l.contactName || '',
+          l.phone ? `+91 ${l.phone}` : '',
+          l.email || '',
+          l.companyName || '',
+          l.dealerCode || '',
+          l.notes || '',
+        ]
+          .map(esc)
+          .join(',')
+      );
+    }
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ssg-sales-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     void refreshAdminData();
@@ -736,6 +934,7 @@ export function AdminPanel({
       setSelectedOrder(updated);
       setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
       setQuoteSentFlash(true);
+      showSsgToast({ message: `Quotation offer sent (${updated.orderNumber})`, tone: 'success' });
       setTimeout(() => setQuoteSentFlash(false), 3200);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to send quotation offer.');
@@ -894,6 +1093,7 @@ export function AdminPanel({
       setOrders((prev) => prev.map((o) => (o.id === merged.id ? merged : o)));
       setDiscountApplyStatus('applied');
       setQuoteSentFlash(true);
+      showSsgToast({ message: `Applied +${discPct}% discount to PI`, tone: 'success' });
       setTimeout(() => {
         setQuoteSentFlash(false);
         setDiscountApplyStatus((cur) => (cur === 'applied' ? 'idle' : cur));
@@ -1055,6 +1255,10 @@ export function AdminPanel({
       setOrders((prev) => prev.map((o) => (o.id === updated!.id ? updated! : o)));
       setNextStatus('in_production');
       setOrderSavedFlash(true);
+      showSsgToast({
+        message: `${updated.orderNumber} accepted into production`,
+        tone: 'success',
+      });
       setTimeout(() => setOrderSavedFlash(false), 2600);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to accept order.');
@@ -1131,6 +1335,10 @@ export function AdminPanel({
       setSelectedOrder(updated);
       setOrders((prev) => prev.map((o) => (o.id === updated!.id ? updated! : o)));
       setOrderSavedFlash(true);
+      showSsgToast({
+        message: `${updated.orderNumber} updated (${statusLabel})`,
+        tone: 'success',
+      });
       setTimeout(() => setOrderSavedFlash(false), 2600);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
@@ -1223,6 +1431,10 @@ export function AdminPanel({
         updated = res.order;
       }
       setOrders((prev) => prev.map((o) => (o.id === updated!.id ? updated! : o)));
+      showSsgToast({
+        message: `${updated.orderNumber} marked ${statusLabel}`,
+        tone: 'success',
+      });
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
         setLoadError(err instanceof Error ? err.message : 'Unable to update dispatch status.');
@@ -1549,6 +1761,7 @@ export function AdminPanel({
       setFreightDraft(finalCfg);
       onTransportSettingsChange?.(finalCfg);
       setFreightSavedFlash(true);
+      showSsgToast({ message: 'Freight & weight rules saved', tone: 'success' });
       setTimeout(() => setFreightSavedFlash(false), 2600);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
@@ -1877,8 +2090,8 @@ export function AdminPanel({
   const uploadedPhotoCount = Object.keys(shadeImages).length;
 
   return (
-    <div className="space-y-8">
-      <div className={selectedOrder ? 'space-y-8 no-print' : 'space-y-8'}>
+    <div className="space-y-3.5 sm:space-y-4">
+      <div className={selectedOrder ? 'space-y-3.5 sm:space-y-4 no-print' : 'space-y-3.5 sm:space-y-4'}>
       {loadError && (
         <div className="p-3.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-between gap-3 text-xs font-medium text-[#B91C1C]">
           <span>{loadError}</span>
@@ -1891,40 +2104,60 @@ export function AdminPanel({
           </button>
         </div>
       )}
-      {/* Decorative SSG Plant Operations Hero Banner */}
-      <div className="relative rounded-2xl overflow-hidden border border-white/70 shadow-lg bg-[#0F172A]">
+      {/* Compact Operations Header */}
+      <div className="relative rounded-xl overflow-hidden border border-white/50 shadow-md bg-[#0F172A]">
         <img
           src="/src/assets/images/portal_hero_livingroom_1797917725023.jpg"
           alt="SSG Window Blinds Plant Operations"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-45"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/95 via-[#0F172A]/80 to-[#0F172A]/50"
+          className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/95 via-[#0F172A]/84 to-[#0F172A]/55"
         />
-        <div className="relative z-10 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <img
-              src={COMPANY_LOGO_URL}
-              alt="SSG Window Blinds Logo"
-              referrerPolicy="no-referrer"
-              className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl bg-white object-contain p-1 border border-white/40 shadow-md shrink-0"
-            />
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold tracking-wider text-blue-200">
-                SSG Window Blinds · Plant Administration
-              </p>
-              <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
-                SSG Operations Console
-              </h1>
-              <p className="text-xs text-slate-300 mt-0.5 tabular-nums">
-                {orders.length} Orders · {dealers.length} Registered Dealers · Satisfies Your Taste
-              </p>
-            </div>
+        <div className="relative z-10 px-3.5 py-2.5 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-xl font-bold text-white tracking-tight truncate">
+              SSG Operations Console
+            </h1>
+            <p className="text-[11px] sm:text-xs text-slate-300 tabular-nums mt-0.5">
+              {orders.length} Orders · {dealers.length} Dealers
+            </p>
           </div>
-
-          <div className="hidden md:flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {isAppEnvironment && (
+              <button
+                type="button"
+                onClick={() =>
+                  setPreference(
+                    preference === 'auto'
+                      ? resolvedTheme === 'dark'
+                        ? 'light'
+                        : 'dark'
+                      : preference === 'dark'
+                        ? 'light'
+                        : 'auto'
+                  )
+                }
+                aria-label="Toggle app theme"
+                title={
+                  preference === 'auto'
+                    ? 'App Theme: Auto (Day/Night)'
+                    : preference === 'dark'
+                      ? 'App Theme: Dark'
+                      : 'App Theme: Light'
+                }
+                className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white cursor-pointer active:scale-95 transition-all"
+              >
+                {resolvedTheme === 'dark' ? (
+                  <Moon className="w-4 h-4 text-blue-300" />
+                ) : (
+                  <Sun className="w-4 h-4 text-amber-300" />
+                )}
+              </button>
+            )}
+            <div className="hidden lg:flex items-center gap-1.5 shrink-0">
             {[
               { label: 'Roller', src: '/src/assets/images/shade_roller_solar_1796669424852.jpg' },
               { label: 'Zebra', src: '/src/assets/images/shade_zebra_dual_1796669424548.jpg' },
@@ -1932,7 +2165,7 @@ export function AdminPanel({
             ].map((thumb) => (
               <div
                 key={thumb.label}
-                className="relative w-20 h-14 rounded-lg overflow-hidden border border-white/30 bg-slate-900 shadow-md"
+                className="relative w-16 h-10 rounded-md overflow-hidden border border-white/25 bg-slate-900"
               >
                 <img
                   src={thumb.src}
@@ -1940,105 +2173,116 @@ export function AdminPanel({
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
-                <span className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/80 to-transparent text-[9px] font-semibold text-white">
+                <span className="absolute inset-x-0 bottom-0 px-1 py-0.5 bg-gradient-to-t from-black/85 to-transparent text-[8px] font-semibold text-white">
                   {thumb.label}
                 </span>
               </div>
             ))}
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-[#475569] leading-snug">
+      {/* Compact 4-up KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        <div className="bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-sm flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <span className="text-[10px] sm:text-[11px] font-medium text-[#475569] dark:text-slate-400 block truncate">
               {t.admKpiSubmitted}
             </span>
-            <span className="p-2 rounded-lg bg-[#EFF6FF] text-[#2563EB] shrink-0">
-              <BellRing className="w-4 h-4" />
-            </span>
-          </div>
-          <div>
-            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight">
+            <span className="text-lg sm:text-2xl font-mono font-bold text-[#0F172A] dark:text-white tabular-nums block leading-tight mt-0.5">
               {kpis.submitted}
             </span>
-            <span className="text-[11px] text-[#64748B] block mt-1">
-              Awaiting review
-            </span>
           </div>
+          <span className="p-1.5 sm:p-2 rounded-lg bg-[#EFF6FF] dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 shrink-0">
+            <BellRing className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </span>
         </div>
 
-        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-[#475569] leading-snug">
+        <div className="bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-sm flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <span className="text-[10px] sm:text-[11px] font-medium text-[#475569] dark:text-slate-400 block truncate">
               {t.admKpiManufacturing}
             </span>
-            <span className="p-2 rounded-lg bg-[#FFFBEB] text-[#D97706] shrink-0">
-              <Layers className="w-4 h-4" />
-            </span>
-          </div>
-          <div>
-            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight">
+            <span className="text-lg sm:text-2xl font-mono font-bold text-[#0F172A] dark:text-white tabular-nums block leading-tight mt-0.5">
               {kpis.inProd}
             </span>
-            <span className="text-[11px] text-[#64748B] block mt-1">
-              In production &amp; QC
-            </span>
           </div>
+          <span className="p-1.5 sm:p-2 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/50 text-[#D97706] dark:text-amber-400 shrink-0">
+            <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </span>
         </div>
 
-        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-[#475569] leading-snug">
+        <div className="bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-sm flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <span className="text-[10px] sm:text-[11px] font-medium text-[#475569] dark:text-slate-400 block truncate">
               {t.admKpiDispatches}
             </span>
-            <span className="p-2 rounded-lg bg-[#ECFDF5] text-[#15803D] shrink-0">
-              <PackageCheck className="w-4 h-4" />
-            </span>
-          </div>
-          <div>
-            <span className="text-2xl sm:text-3xl font-mono font-bold text-[#0F172A] tabular-nums block leading-tight">
+            <span className="text-lg sm:text-2xl font-mono font-bold text-[#0F172A] dark:text-white tabular-nums block leading-tight mt-0.5">
               {kpis.dispatched}
             </span>
-            <span className="text-[11px] text-[#64748B] block mt-1">
-              In transit to dealers
-            </span>
           </div>
+          <span className="p-1.5 sm:p-2 rounded-lg bg-[#ECFDF5] dark:bg-emerald-950/50 text-[#15803D] dark:text-emerald-400 shrink-0">
+            <PackageCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </span>
         </div>
 
-        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-2 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-[#475569] leading-snug">
+        <div className="bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-sm flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <span className="text-[10px] sm:text-[11px] font-medium text-[#475569] dark:text-slate-400 block truncate">
               {t.admKpiPipeline}
             </span>
-            <span className="p-2 rounded-lg bg-[#F1F5F9] text-[#0F172A] shrink-0">
-              <IndianRupee className="w-4 h-4" />
-            </span>
-          </div>
-          <div className="min-w-0">
             <span
               className={`${
-                formatCurrency(kpis.pipeline).length > 11
-                  ? 'text-sm sm:text-lg lg:text-2xl'
-                  : 'text-[15px] min-[400px]:text-base sm:text-xl lg:text-2xl'
-              } font-mono font-bold text-[#0F172A] tabular-nums block leading-tight break-words`}
+                formatCurrency(kpis.pipeline).length > 10
+                  ? 'text-[13px] sm:text-lg lg:text-xl'
+                  : 'text-[15px] sm:text-xl'
+              } font-mono font-bold text-[#0F172A] dark:text-white tabular-nums block leading-tight mt-0.5 truncate`}
             >
               {formatCurrency(kpis.pipeline)}
             </span>
-            <span className="text-[11px] text-[#64748B] block mt-1">
-              Active order value
-            </span>
           </div>
+          <span className="p-1.5 sm:p-2 rounded-lg bg-[#F1F5F9] dark:bg-slate-800 text-[#0F172A] dark:text-slate-200 shrink-0">
+            <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </span>
         </div>
       </div>
 
-      {pendingDealers.length > 0 && activeSection !== 'accounts' && activeSection !== 'mobiles' && (
-        <div className="p-4 rounded-xl bg-[#FFFBEB] border-2 border-[#F59E0B] flex flex-wrap items-center justify-between gap-3 shadow-sm">
-          <div className="flex items-center gap-2.5 text-xs font-semibold text-[#92400E]">
-            <Clock className="w-4 h-4 shrink-0 animate-pulse" />
+      {activeSection === 'orders' && (
+        <AdminAnalyticsStrip
+          orders={orders}
+          activeStatusFilter={statusFilter}
+          onSelectStatusFilter={(st) => setStatusFilter(st)}
+        />
+      )}
+
+      {newLeadsCount > 0 && activeSection !== 'mobiles' && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] flex flex-wrap items-center justify-between gap-2 shadow-sm">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#1E3A8A]">
+            <Phone className="w-3.5 h-3.5 shrink-0 text-[#2563EB]" />
             <span>
-              <strong>{pendingDealers.length}</strong> new customer signup request{pendingDealers.length === 1 ? '' : 's'} waiting for Admin authorization (GST &amp; Address submitted).
+              <strong className="font-bold">{newLeadsCount}</strong> new login lead{newLeadsCount === 1 ? '' : 's'} waiting for follow-up.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminAccessTab('leads');
+              onSectionChange('mobiles');
+            }}
+            className="px-3 py-1 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-full cursor-pointer whitespace-nowrap"
+          >
+            View Leads ({newLeadsCount})
+          </button>
+        </div>
+      )}
+
+      {pendingDealers.length > 0 && activeSection !== 'accounts' && activeSection !== 'mobiles' && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] flex flex-wrap items-center justify-between gap-2 shadow-sm">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#92400E]">
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              <strong className="font-bold">{pendingDealers.length}</strong> dealer signup request{pendingDealers.length === 1 ? '' : 's'} awaiting approval.
             </span>
           </div>
           <button
@@ -2047,9 +2291,9 @@ export function AdminPanel({
               setAdminAccessTab('requests');
               onSectionChange('mobiles');
             }}
-            className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#B45309] hover:bg-[#92400E] rounded-lg cursor-pointer whitespace-nowrap shadow-sm"
+            className="px-3 py-1 text-xs font-semibold text-white bg-[#B45309] hover:bg-[#92400E] rounded-full cursor-pointer whitespace-nowrap"
           >
-            Open Requests ({pendingDealers.length})
+            Review ({pendingDealers.length})
           </button>
         </div>
       )}
@@ -2059,10 +2303,10 @@ export function AdminPanel({
         <div className="space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl font-bold text-[#0F172A] tracking-tight">
+              <h1 className="text-xl font-bold text-[#0F172A] dark:text-white tracking-tight">
                 {t.admOrdersTitle}
               </h1>
-              <p className="text-xs text-[#475569] mt-0.5">
+              <p className="text-xs text-[#475569] dark:text-slate-400 mt-0.5">
                 {t.admOrdersDesc}
                 {lastSyncedAt
                   ? ` · Live synced ${new Date(lastSyncedAt).toLocaleTimeString('en-IN', {
@@ -2076,19 +2320,19 @@ export function AdminPanel({
 
             <div className="flex items-center gap-2.5">
               <div className="relative w-full lg:w-72">
-                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#64748B] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={orderSearch}
                   onChange={(e) => setOrderSearch(e.target.value)}
                   placeholder={t.admOrdersSearchPlaceholder}
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#2563EB]"
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 border border-[#CBD5E1] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#2563EB]"
                 />
               </div>
               <button
                 type="button"
                 onClick={refreshAdminData}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0F172A] bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0F172A] dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 border border-[#CBD5E1] dark:border-slate-700 rounded-lg cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.98]"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{t.ordRefresh}</span>
@@ -2097,15 +2341,15 @@ export function AdminPanel({
                 <button
                   type="button"
                   onClick={() => setBackupMenuOpen((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0F172A] bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0F172A] dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 border border-[#CBD5E1] dark:border-slate-700 rounded-lg cursor-pointer whitespace-nowrap active:scale-[0.98]"
                   title={lang === 'gu' ? 'ડેટા બેકઅપ ડાઉનલોડ કરો' : 'Download data backup'}
                 >
-                  <Download className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <Download className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
                   <span>{lang === 'gu' ? 'બેકઅપ' : 'Backup'}</span>
                 </button>
                 {backupMenuOpen && (
                   <div
-                    className="absolute right-0 mt-1.5 w-48 bg-white border border-[#CBD5E1] rounded-xl shadow-lg py-1.5 z-30"
+                    className="absolute right-0 mt-1.5 w-48 bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-30"
                     onMouseLeave={() => setBackupMenuOpen(false)}
                   >
                     <button
@@ -2119,7 +2363,7 @@ export function AdminPanel({
                         });
                         setBackupMenuOpen(false);
                       }}
-                      className="w-full text-left px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F1F5F9] cursor-pointer"
+                      className="w-full text-left px-3.5 py-2 text-xs font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-[#F1F5F9] dark:hover:bg-slate-800 cursor-pointer"
                     >
                       {lang === 'gu' ? 'ફુલ બેકઅપ (JSON)' : 'Full Backup (JSON)'}
                     </button>
@@ -2129,7 +2373,7 @@ export function AdminPanel({
                         exportOrdersCsv(orders);
                         setBackupMenuOpen(false);
                       }}
-                      className="w-full text-left px-3.5 py-2 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9] cursor-pointer"
+                      className="w-full text-left px-3.5 py-2 text-xs font-medium text-[#334155] dark:text-slate-300 hover:bg-[#F1F5F9] dark:hover:bg-slate-800 cursor-pointer"
                     >
                       {lang === 'gu' ? 'ઓર્ડર્સ (CSV)' : 'Orders Sheet (CSV)'}
                     </button>
@@ -2139,7 +2383,7 @@ export function AdminPanel({
                         exportDealersCsv(dealers);
                         setBackupMenuOpen(false);
                       }}
-                      className="w-full text-left px-3.5 py-2 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9] cursor-pointer"
+                      className="w-full text-left px-3.5 py-2 text-xs font-medium text-[#334155] dark:text-slate-300 hover:bg-[#F1F5F9] dark:hover:bg-slate-800 cursor-pointer"
                     >
                       {lang === 'gu' ? 'કસ્ટમર્સ (CSV)' : 'Customers Sheet (CSV)'}
                     </button>
@@ -2149,7 +2393,7 @@ export function AdminPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-[#E2E8F0]/70 rounded-xl overflow-x-auto max-w-full scrollbar-none">
+          <div className="flex items-center gap-1 p-1 bg-[#E2E8F0]/70 dark:bg-slate-900/90 dark:border dark:border-slate-800 rounded-xl overflow-x-auto max-w-full scrollbar-none">
             {(['all', 'submitted', 'in_production', 'quality_check', 'dispatched', 'delivered', 'cancelled'] as const).map(
               (st) => (
                 <button
@@ -2158,8 +2402,8 @@ export function AdminPanel({
                   onClick={() => setStatusFilter(st)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     statusFilter === st
-                      ? 'bg-white text-[#0F172A] shadow-sm font-semibold'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-white dark:bg-slate-800 text-[#0F172A] dark:text-white shadow-sm font-semibold'
+                      : 'text-[#475569] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-200'
                   }`}
                 >
                   {st === 'all'
@@ -2173,14 +2417,11 @@ export function AdminPanel({
           </div>
 
           {loadingOrders ? (
-            <div className="bg-white border border-[#E2E6ED] rounded-xl p-6 space-y-3">
-              <div className="h-9 bg-[#F1F5F9] rounded animate-pulse" />
-              <div className="h-9 bg-[#F1F5F9] rounded animate-pulse" />
-            </div>
+            <SkeletonSweepRows variant="orders" rows={4} />
           ) : filteredOrders.length === 0 ? (
-            <div className="bg-white border border-[#E2E6ED] rounded-xl p-10 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-              <p className="text-sm font-semibold text-[#0F172A] mb-1">{t.admNoOrdersMatch}</p>
-              <p className="text-xs text-[#64748B]">
+            <div className="bg-white dark:bg-slate-900 border border-[#E2E6ED] dark:border-slate-800 rounded-xl p-10 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <p className="text-sm font-semibold text-[#0F172A] dark:text-white mb-1">{t.admNoOrdersMatch}</p>
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
                 {t.admNoOrdersDesc}
               </p>
             </div>
@@ -2191,14 +2432,14 @@ export function AdminPanel({
                 {visibleFilteredOrders.map((order) => (
                   <div
                     key={order.id}
-                    className="bg-white border border-[#E2E6ED] rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3"
+                    className="bg-white dark:bg-slate-900 border border-[#E2E6ED] dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="font-mono text-xs font-bold text-[#0F172A]">
+                        <div className="font-mono text-xs font-bold text-[#0F172A] dark:text-white">
                           {order.orderNumber}
                         </div>
-                        <div className="font-mono text-[11px] text-[#64748B]">
+                        <div className="font-mono text-[11px] text-[#64748B] dark:text-slate-400">
                           PO: {order.poNumber}
                         </div>
                       </div>
@@ -2207,24 +2448,24 @@ export function AdminPanel({
 
                     <div className="space-y-1 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[#0F172A] truncate">
+                        <span className="font-semibold text-[#0F172A] dark:text-slate-100 truncate">
                           {order.dealerCompany}
                         </span>
-                        <span className="font-mono font-semibold text-[#1D4ED8] shrink-0">
+                        <span className="font-mono font-semibold text-[#1D4ED8] dark:text-blue-400 shrink-0">
                           {order.dealerCode || '—'}
                         </span>
                       </div>
-                      <div className="text-[#475569] line-clamp-2">
+                      <div className="text-[#475569] dark:text-slate-400 line-clamp-2">
                         {order.shadeSummary || order.summaryPreview}
                       </div>
                     </div>
 
-                    <div className="pt-2.5 border-t border-[#E2E6ED] flex items-center justify-between gap-2 text-xs">
+                    <div className="pt-2.5 border-t border-[#E2E6ED] dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
                       <div className="font-mono tabular-nums">
-                        <span className="font-semibold text-[#0F172A]">
+                        <span className="font-semibold text-[#0F172A] dark:text-white">
                           {formatWholeCurrency(order.grandTotal ?? order.wholesaleTotal)}
                         </span>
-                        <span className="text-[#64748B] ml-2">
+                        <span className="text-[#64748B] dark:text-slate-400 ml-2">
                           {order.totalUnits} pcs
                           {typeof order.totalSqFt === 'number' && order.totalSqFt > 0
                             ? ` · ${order.totalSqFt.toFixed(2)} sq ft`
@@ -2234,7 +2475,7 @@ export function AdminPanel({
                       <button
                         type="button"
                         onClick={() => openOrderInspector(order)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F172A] hover:bg-[#1E293B] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F172A] hover:bg-[#1E293B] dark:bg-blue-600 dark:hover:bg-blue-500 rounded-lg cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.98]"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>{t.admUpdateBtn}</span>
@@ -2245,11 +2486,11 @@ export function AdminPanel({
               </div>
 
               {/* Desktop High-Density Orders Table */}
-              <div className="hidden md:block bg-white border border-[#E2E6ED] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="hidden md:block bg-white dark:bg-slate-900 border border-[#E2E6ED] dark:border-slate-800 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[#E2E6ED] bg-[#F8FAFC] text-xs font-semibold text-[#475569]">
+                      <tr className="border-b border-[#E2E6ED] dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-800/70 text-xs font-semibold text-[#475569] dark:text-slate-300">
                         <th className="py-3 px-4">{t.ordColOrderPo}</th>
                         <th className="py-3 px-4">{t.admColDealerAccount}</th>
                         <th className="py-3 px-4">{t.admColSpecSummary}</th>
@@ -2260,33 +2501,33 @@ export function AdminPanel({
                         <th className="py-3 px-4 text-right">{t.admColManage}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E2E6ED] text-sm">
+                    <tbody className="divide-y divide-[#E2E6ED] dark:divide-slate-800 text-sm">
                       {visibleFilteredOrders.map((order) => (
-                        <tr key={order.id} className="hover:bg-[#F8FAFC] transition-colors">
+                        <tr key={order.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/50 transition-colors">
                           <td className="py-3 px-4">
-                            <div className="font-mono text-xs font-bold text-[#0F172A]">
+                            <div className="font-mono text-xs font-bold text-[#0F172A] dark:text-white">
                               {order.orderNumber}
                             </div>
-                            <div className="font-mono text-[11px] text-[#64748B]">
+                            <div className="font-mono text-[11px] text-[#64748B] dark:text-slate-400">
                               PO: {order.poNumber}
                             </div>
                           </td>
                           <td className="py-3 px-4">
-                            <div className="text-xs font-semibold text-[#0F172A]">
+                            <div className="text-xs font-semibold text-[#0F172A] dark:text-slate-100">
                               {order.dealerCompany}
                             </div>
-                            <div className="text-xs font-mono font-medium text-[#1D4ED8]">
+                            <div className="text-xs font-mono font-medium text-[#1D4ED8] dark:text-blue-400">
                               {order.dealerCode || '—'}
                             </div>
                           </td>
                           <td className="py-3 px-4 max-w-xs">
                             <div
-                              className="text-xs font-medium text-[#0F172A] truncate"
+                              className="text-xs font-medium text-[#0F172A] dark:text-slate-100 truncate"
                               title={order.shadeSummary || order.summaryPreview}
                             >
                               {order.shadeSummary || order.summaryPreview}
                             </div>
-                            <div className="text-[11px] text-[#64748B] truncate">
+                            <div className="text-[11px] text-[#64748B] dark:text-slate-400 truncate">
                               {order.summaryPreview}
                               {order.projectRef ? ` · ${order.projectRef}` : ''}
                             </div>
@@ -2329,29 +2570,29 @@ export function AdminPanel({
                             )}
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums text-xs">
-                            <div className="font-semibold text-[#0F172A]">{order.totalUnits} pcs</div>
+                            <div className="font-semibold text-[#0F172A] dark:text-slate-100">{order.totalUnits} pcs</div>
                             {typeof order.totalSqFt === 'number' && order.totalSqFt > 0 && (
-                              <div className="text-[11px] text-[#475569]">
+                              <div className="text-[11px] text-[#475569] dark:text-slate-400">
                                 {order.totalSqFt.toFixed(2)} sq ft
                               </div>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums text-xs text-[#0F172A]">
+                          <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums text-xs text-[#0F172A] dark:text-white">
                             <div>{formatWholeCurrency(order.grandTotal ?? order.wholesaleTotal)}</div>
                             {order.gstTotal && order.gstTotal > 0 ? (
-                              <div className="text-[10px] font-normal text-[#64748B]">
+                              <div className="text-[10px] font-normal text-[#64748B] dark:text-slate-400">
                                 +{formatCurrency(order.gstTotal)} {t.gstTaxLabel}
                               </div>
                             ) : null}
                           </td>
-                          <td className="py-3 px-4 text-right text-xs text-[#64748B] whitespace-nowrap">
+                          <td className="py-3 px-4 text-right text-xs text-[#64748B] dark:text-slate-400 whitespace-nowrap">
                             {formatTimestamp(order.createdAt, lang)}
                           </td>
                           <td className="py-3 px-4 text-right">
                             <button
                               type="button"
                               onClick={() => openOrderInspector(order)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#0F172A] hover:bg-[#1E293B] rounded-lg cursor-pointer whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#0F172A] hover:bg-[#1E293B] dark:bg-blue-600 dark:hover:bg-blue-500 rounded-lg cursor-pointer whitespace-nowrap active:scale-[0.98]"
                             >
                               <Eye className="w-3.5 h-3.5" />
                               <span>{t.admUpdateBtn}</span>
@@ -2445,6 +2686,42 @@ export function AdminPanel({
                           Address: <span className="text-[#11161D]">{d.shippingAddress || '—'}</span>
                         </div>
                       </div>
+
+                      {(d.phone || d.email) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {d.phone && (
+                            <a
+                              href={`tel:+91${d.phone.replace(/\D/g, '').slice(-10)}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md"
+                            >
+                              <Phone className="w-3 h-3" />
+                              <span>Call</span>
+                            </a>
+                          )}
+                          {d.phone && (
+                            <a
+                              href={`https://api.whatsapp.com/send?phone=91${d.phone.replace(/\D/g, '').slice(-10)}&text=${encodeURIComponent(
+                                `Hello ${d.contactName || d.companyName}, thank you for registering with SSG Window Blinds. How can we assist you with wholesale rates & account activation?`
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-md"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+                          {d.email && (
+                            <a
+                              href={`mailto:${d.email}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-md"
+                            >
+                              <Mail className="w-3 h-3" />
+                              <span>Email</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
 
                       <div className="pt-2 border-t border-[#E2E5E9] flex flex-wrap items-center justify-between gap-2">
                         <label className="text-xs font-semibold text-[#11161D]">
@@ -2553,10 +2830,10 @@ export function AdminPanel({
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl font-semibold text-[#11161D]">
+              <h1 className="text-xl font-semibold text-[#11161D] dark:text-white">
                 {t.admAccountsTitle}
               </h1>
-              <p className="text-xs text-[#525C68]">
+              <p className="text-xs text-[#525C68] dark:text-slate-400">
                 {t.admAccountsDesc}
               </p>
             </div>
@@ -2564,7 +2841,7 @@ export function AdminPanel({
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap active:scale-[0.98]"
             >
               <Plus className="w-4 h-4" />
               <span>{t.admCreateCustomerCode}</span>
@@ -2572,20 +2849,18 @@ export function AdminPanel({
           </div>
 
           {loadingDealers ? (
-            <div className="bg-white border border-[#E2E5E9] rounded-xl p-6 space-y-3">
-              <div className="h-9 bg-[#F1F3F5] rounded animate-pulse" />
-            </div>
+            <SkeletonSweepRows variant="table" rows={5} />
           ) : dealers.length === 0 ? (
-            <div className="bg-white border border-[#E2E5E9] rounded-xl p-10 text-center">
+            <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-10 text-center">
               <Users className="w-7 h-7 text-[#94A3B8] mx-auto mb-2" />
-              <p className="text-sm font-medium text-[#11161D]">{t.admNoDealers}</p>
+              <p className="text-sm font-medium text-[#11161D] dark:text-white">{t.admNoDealers}</p>
             </div>
           ) : (
-            <div className="bg-white border border-[#E2E5E9] rounded-xl overflow-hidden">
+            <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-[#E2E5E9] bg-[#F6F7F8] text-xs font-medium text-[#525C68]">
+                    <tr className="border-b border-[#E2E5E9] dark:border-slate-800 bg-[#F6F7F8] dark:bg-slate-800/70 text-xs font-medium text-[#525C68] dark:text-slate-300">
                       <th className="py-3 px-4">{t.admColUniqueCode}</th>
                       <th className="py-3 px-4">{t.admColCompanyContact}</th>
                       <th className="py-3 px-4">GST &amp; Address</th>
@@ -2595,20 +2870,20 @@ export function AdminPanel({
                       <th className="py-3 px-4 text-right">{t.admColActions}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E2E5E9] text-sm">
+                  <tbody className="divide-y divide-[#E2E5E9] dark:divide-slate-800 text-sm">
                     {dealers.map((d) => {
                       const activeDiscount =
                         typeof d.discountPercent === 'number'
                           ? d.discountPercent
                           : getDefaultDiscountForDealerCode(d.dealerCode);
                       return (
-                        <tr key={d.uid} className="hover:bg-[#F9FAFB]">
-                          <td className="py-3 px-4 font-mono text-xs font-semibold text-[#1D4ED8]">
+                        <tr key={d.uid} className="hover:bg-[#F9FAFB] dark:hover:bg-slate-800/50">
+                          <td className="py-3 px-4 font-mono text-xs font-semibold text-[#1D4ED8] dark:text-blue-400">
                             {d.dealerCode}
                           </td>
                           <td className="py-3 px-4">
-                            <div className="text-xs font-semibold text-[#11161D]">{d.companyName}</div>
-                            <div className="text-xs text-[#525C68]">
+                            <div className="text-xs font-semibold text-[#11161D] dark:text-white">{d.companyName}</div>
+                            <div className="text-xs text-[#525C68] dark:text-slate-400">
                               {d.contactName} ·{' '}
                               {(d.authorizedPhones || []).length > 0
                                 ? `+91 ${d.authorizedPhones[0].phone}${
@@ -2620,10 +2895,10 @@ export function AdminPanel({
                             </div>
                           </td>
                           <td className="py-3 px-4 max-w-[220px]">
-                            <div className="font-mono text-[11px] font-semibold text-[#11161D]">
+                            <div className="font-mono text-[11px] font-semibold text-[#11161D] dark:text-slate-200">
                               {d.tradeLicenseId || '—'}
                             </div>
-                            <div className="text-[11px] text-[#525C68] truncate" title={d.shippingAddress}>
+                            <div className="text-[11px] text-[#525C68] dark:text-slate-400 truncate" title={d.shippingAddress}>
                               {d.shippingAddress || '—'}
                             </div>
                           </td>
@@ -2631,21 +2906,21 @@ export function AdminPanel({
                             <AccountStatusText status={d.accountStatus} />
                           </td>
                           <td className="py-3 px-4 text-xs">
-                            <span className="text-[#11161D] font-medium">{d.tier}</span>
+                            <span className="text-[#11161D] dark:text-slate-200 font-medium">{d.tier}</span>
                           </td>
-                          <td className="py-3 px-4 text-right font-mono text-xs font-semibold text-[#15803D] tabular-nums">
+                          <td className="py-3 px-4 text-right font-mono text-xs font-semibold text-[#15803D] dark:text-emerald-400 tabular-nums">
                             <div>{activeDiscount}% off RRP</div>
-                            <div className="text-[10px] font-sans font-semibold text-[#475569]">
+                            <div className="text-[10px] font-sans font-semibold text-[#475569] dark:text-slate-400">
                               {getGstSlabLabel(d.gstSlab)}
                             </div>
                             {typeof d.defaultCourierCharge === 'number' && (
-                              <div className="text-[10px] font-sans font-semibold text-[#1D4ED8]">
+                              <div className="text-[10px] font-sans font-semibold text-[#1D4ED8] dark:text-blue-400">
                                 Courier: {d.defaultCourierCharge > 0 ? formatCurrency(d.defaultCourierCharge) : 'Free'}
                               </div>
                             )}
                             <div
                               className={`text-[10px] font-sans font-semibold ${
-                                Array.isArray(d.allowedCatalogs) ? 'text-[#B45309]' : 'text-[#64748B]'
+                                Array.isArray(d.allowedCatalogs) ? 'text-[#B45309] dark:text-amber-400' : 'text-[#64748B] dark:text-slate-400'
                               }`}
                             >
                               {formatAllowedCatalogsSummary(d.allowedCatalogs, customProducts)}
@@ -2655,7 +2930,7 @@ export function AdminPanel({
                             <button
                               type="button"
                               onClick={() => openDealerEditor(d)}
-                              className="px-3 py-1.5 text-xs font-medium text-[#11161D] bg-[#F6F7F8] hover:bg-[#ECEEF1] border border-[#E2E5E9] rounded-md cursor-pointer whitespace-nowrap"
+                              className="px-3 py-1.5 text-xs font-medium text-[#11161D] dark:text-slate-100 bg-[#F6F7F8] dark:bg-slate-800 hover:bg-[#ECEEF1] dark:hover:bg-slate-700 border border-[#E2E5E9] dark:border-slate-700 rounded-md cursor-pointer whitespace-nowrap"
                             >
                               {t.admManageTermsPwd}
                             </button>
@@ -2675,10 +2950,10 @@ export function AdminPanel({
       {activeSection === 'dispatches' && (
         <div className="space-y-6">
           <div>
-            <h1 className="text-xl font-semibold text-[#11161D]">
+            <h1 className="text-xl font-semibold text-[#11161D] dark:text-white">
               {t.admDispatchesTitle}
             </h1>
-            <p className="text-xs text-[#525C68]">
+            <p className="text-xs text-[#525C68] dark:text-slate-400">
               {t.admDispatchesDesc}
             </p>
           </div>
@@ -2686,17 +2961,17 @@ export function AdminPanel({
           {/* Blind Weight & Transport Charge Rules Card */}
           <form
             onSubmit={handleSaveFreightRules}
-            className="bg-white border border-[#E2E5E9] rounded-xl p-6 space-y-4"
+            className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-6 space-y-4"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 mb-1">
-                  <Scale className="w-4 h-4 text-[#1D4ED8]" />
-                  <h2 className="text-base font-semibold text-[#11161D]">
+                  <Scale className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
+                  <h2 className="text-base font-semibold text-[#11161D] dark:text-white">
                     {t.admFreightRulesTitle}
                   </h2>
                 </div>
-                <p className="text-xs text-[#525C68]">{t.admFreightRulesDesc}</p>
+                <p className="text-xs text-[#525C68] dark:text-slate-400">{t.admFreightRulesDesc}</p>
               </div>
               {freightSavedFlash && (
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#15803D]">
@@ -2708,7 +2983,7 @@ export function AdminPanel({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1">
+                <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                   {t.admWtWoodenLabel}
                 </label>
                 <input
@@ -2722,11 +2997,11 @@ export function AdminPanel({
                       woodenGramsPerSqFt: Number(e.target.value) || 0,
                     }))
                   }
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1">
+                <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                   {t.admWtRomanLabel}
                 </label>
                 <input
@@ -2740,11 +3015,11 @@ export function AdminPanel({
                       romanGramsPerSqFt: Number(e.target.value) || 0,
                     }))
                   }
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1">
+                <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                   {t.admWtRollerLabel}
                 </label>
                 <input
@@ -2758,11 +3033,11 @@ export function AdminPanel({
                       rollerGramsPerSqFt: Number(e.target.value) || 0,
                     }))
                   }
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1">
+                <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                   {t.admWtZebraLabel}
                 </label>
                 <input
@@ -2776,11 +3051,11 @@ export function AdminPanel({
                       zebraGramsPerSqFt: Number(e.target.value) || 0,
                     }))
                   }
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1">
+                <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                   All Gujarat Rate (₹/kg)
                 </label>
                 <input
@@ -2795,11 +3070,11 @@ export function AdminPanel({
                       ratePerKg: parseFloat(e.target.value) || 0,
                     }))
                   }
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1">
+                <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                   Out of Gujarat (₹/kg)
                 </label>
                 <input
@@ -2814,11 +3089,11 @@ export function AdminPanel({
                       outOfGujaratRatePerKg: parseFloat(e.target.value) || 0,
                     }))
                   }
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1">
+                <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                   {t.admTransportMinChargeLabel}
                 </label>
                 <input
@@ -2833,42 +3108,42 @@ export function AdminPanel({
                       minimumCharge: parseFloat(e.target.value) || 0,
                     }))
                   }
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-[#E2E5E9]">
+            <div className="flex justify-end pt-2 border-t border-[#E2E5E9] dark:border-slate-800">
               <button
                 type="submit"
                 disabled={savingFreight}
-                className="px-4 py-2 text-xs font-medium text-white bg-[#11161D] hover:bg-[#1E2631] rounded-lg cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-white bg-[#11161D] dark:bg-blue-600 hover:bg-[#1E2631] dark:hover:bg-blue-500 rounded-lg cursor-pointer active:scale-[0.98]"
               >
                 {savingFreight ? t.admSaving : t.admSaveFreightRulesBtn}
               </button>
             </div>
           </form>
 
-          <div className="bg-white border border-[#E2E5E9] rounded-xl p-5 space-y-2">
-            <h2 className="text-sm font-semibold text-[#11161D]">{t.admGstRulesTitle}</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs text-[#525C68]">
-              <div className="px-3 py-2 bg-[#F6F7F8] border border-[#E2E5E9] rounded-lg font-medium text-[#11161D]">
+          <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-5 space-y-2">
+            <h2 className="text-sm font-semibold text-[#11161D] dark:text-white">{t.admGstRulesTitle}</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs text-[#525C68] dark:text-slate-400">
+              <div className="px-3 py-2 bg-[#F6F7F8] dark:bg-slate-800 border border-[#E2E5E9] dark:border-slate-700 rounded-lg font-medium text-[#11161D] dark:text-slate-200">
                 {t.admGstRuleWooden}
               </div>
-              <div className="px-3 py-2 bg-[#F6F7F8] border border-[#E2E5E9] rounded-lg font-medium text-[#11161D]">
+              <div className="px-3 py-2 bg-[#F6F7F8] dark:bg-slate-800 border border-[#E2E5E9] dark:border-slate-700 rounded-lg font-medium text-[#11161D] dark:text-slate-200">
                 {t.admGstRuleStandard}
               </div>
-              <div className="px-3 py-2 bg-[#F6F7F8] border border-[#E2E5E9] rounded-lg font-medium text-[#11161D]">
+              <div className="px-3 py-2 bg-[#F6F7F8] dark:bg-slate-800 border border-[#E2E5E9] dark:border-slate-700 rounded-lg font-medium text-[#11161D] dark:text-slate-200">
                 {t.admGstRuleMotor}
               </div>
             </div>
           </div>
 
           {dispatchOrders.length === 0 ? (
-            <div className="bg-white border border-[#E2E5E9] rounded-xl p-10 text-center">
+            <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-10 text-center">
               <Truck className="w-7 h-7 text-[#94A3B8] mx-auto mb-2" />
-              <p className="text-sm font-medium text-[#11161D] mb-1">{t.admNoDispatchesTitle}</p>
-              <p className="text-xs text-[#525C68]">
+              <p className="text-sm font-medium text-[#11161D] dark:text-white mb-1">{t.admNoDispatchesTitle}</p>
+              <p className="text-xs text-[#525C68] dark:text-slate-400">
                 {t.admNoDispatchesDesc}
               </p>
             </div>
@@ -2877,11 +3152,11 @@ export function AdminPanel({
               {dispatchOrders.map((order) => (
                 <div
                   key={order.id}
-                  className="bg-white border border-[#E2E5E9] rounded-xl p-5 flex flex-col justify-between gap-4"
+                  className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="font-mono text-xs font-semibold text-[#11161D]">
+                      <span className="font-mono text-xs font-semibold text-[#11161D] dark:text-white">
                         {order.orderNumber} · PO {order.poNumber}
                       </span>
                       <div className="flex items-center gap-2">
@@ -2894,27 +3169,27 @@ export function AdminPanel({
                         <OrderStatusText status={order.status} />
                       </div>
                     </div>
-                    <h3 className="text-sm font-semibold text-[#11161D] mb-1">
+                    <h3 className="text-sm font-semibold text-[#11161D] dark:text-slate-100 mb-1">
                       {order.dealerCompany} ({order.dealerCode})
                     </h3>
-                    <p className="text-xs text-[#525C68] mb-3">{order.shippingAddress}</p>
+                    <p className="text-xs text-[#525C68] dark:text-slate-400 mb-3">{order.shippingAddress}</p>
 
-                    <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#E2E5E9] text-xs">
+                    <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#E2E5E9] dark:border-slate-800 text-xs">
                       <div>
-                        <span className="text-[#525C68] block">{t.admCarrier}</span>
-                        <span className="font-medium text-[#11161D]">
+                        <span className="text-[#525C68] dark:text-slate-400 block">{t.admCarrier}</span>
+                        <span className="font-medium text-[#11161D] dark:text-slate-200">
                           {order.dispatchCarrier || t.admUnassigned}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#525C68] block">{t.admTrackingNo}</span>
-                        <span className="font-mono text-[#11161D]">
+                        <span className="text-[#525C68] dark:text-slate-400 block">{t.admTrackingNo}</span>
+                        <span className="font-mono text-[#11161D] dark:text-slate-200">
                           {order.trackingNumber || t.admPending}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#525C68] block">{t.admCratesUnits}</span>
-                        <span className="font-mono tabular-nums text-[#11161D]">
+                        <span className="text-[#525C68] dark:text-slate-400 block">{t.admCratesUnits}</span>
+                        <span className="font-mono tabular-nums text-[#11161D] dark:text-slate-200">
                           {order.crateCount || 0} / {order.totalUnits}
                           {order.totalWeightKg && order.totalWeightKg > 0
                             ? ` · ${order.totalWeightKg.toFixed(2)} ${t.wtUnitKg} (${t.wtBilledKgShort(
@@ -2932,11 +3207,11 @@ export function AdminPanel({
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-[#E2E5E9] flex items-center justify-between gap-2">
+                  <div className="pt-3 border-t border-[#E2E5E9] dark:border-slate-800 flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => openOrderInspector(order)}
-                      className="px-3 py-1.5 text-xs font-medium text-[#11161D] bg-[#F6F7F8] hover:bg-[#ECEEF1] border border-[#E2E5E9] rounded-md cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-medium text-[#11161D] dark:text-slate-100 bg-[#F6F7F8] dark:bg-slate-800 hover:bg-[#ECEEF1] dark:hover:bg-slate-700 border border-[#E2E5E9] dark:border-slate-700 rounded-md cursor-pointer"
                     >
                       {t.admEditTracking}
                     </button>
@@ -2974,22 +3249,22 @@ export function AdminPanel({
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl font-bold text-[#11161D]">
+              <h1 className="text-xl font-bold text-[#11161D] dark:text-white">
                 Admin Access &amp; Customer Requests
               </h1>
-              <p className="text-xs text-[#525C68] mt-0.5">
+              <p className="text-xs text-[#525C68] dark:text-slate-400 mt-0.5">
                 All new customer signup requests appear live here for every Admin to authorize, alongside Admin login permissions.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono font-semibold text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono font-semibold text-[#15803D] dark:text-emerald-300 bg-[#F0FDF4] dark:bg-emerald-950/50 border border-[#BBF7D0] dark:border-emerald-800 rounded-lg">
                 <span className="w-2 h-2 rounded-full bg-[#16A34A] animate-pulse" />
                 <span>Live Sync (&lt;0.5s)</span>
               </span>
               <button
                 type="button"
                 onClick={refreshAdminData}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#11161D] bg-white hover:bg-[#F6F7F8] border border-[#E2E5E9] rounded-lg cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#11161D] dark:text-slate-100 bg-white dark:bg-slate-800 hover:bg-[#F6F7F8] dark:hover:bg-slate-700 border border-[#E2E5E9] dark:border-slate-700 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{t.ordRefresh}</span>
@@ -2997,15 +3272,38 @@ export function AdminPanel({
             </div>
           </div>
 
-          {/* Sub-navigation: Requests vs Authorized Admins */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-[#E2E5E9] pb-3">
+          {/* Sub-navigation: Sales Leads vs Requests vs Authorized Admins */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-[#E2E5E9] dark:border-slate-800 pb-3">
+            <button
+              type="button"
+              onClick={() => setAdminAccessTab('leads')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${
+                adminAccessTab === 'leads'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-[#334155] dark:text-slate-200 border-[#CBD5E1] dark:border-slate-700 hover:bg-[#F8FAFC] dark:hover:bg-slate-800'
+              }`}
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>Sales Leads</span>
+              <span
+                className={`px-1.5 py-0.5 text-[11px] font-mono rounded-full ${
+                  newLeadsCount > 0
+                    ? 'bg-amber-400 text-slate-950 font-extrabold'
+                    : adminAccessTab === 'leads'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {mergedLeads.length}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setAdminAccessTab('requests')}
               className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${
                 adminAccessTab === 'requests'
-                  ? 'bg-[#0F172A] text-white border-[#0F172A] shadow-sm'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                  ? 'bg-[#0F172A] dark:bg-blue-600 text-white border-[#0F172A] dark:border-blue-600 shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-[#334155] dark:text-slate-200 border-[#CBD5E1] dark:border-slate-700 hover:bg-[#F8FAFC] dark:hover:bg-slate-800'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -3016,7 +3314,7 @@ export function AdminPanel({
                     ? 'bg-amber-400 text-slate-950 font-extrabold'
                     : adminAccessTab === 'requests'
                       ? 'bg-white/20 text-white'
-                      : 'bg-slate-200 text-slate-700'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                 }`}
               >
                 {pendingDealers.length}
@@ -3027,8 +3325,8 @@ export function AdminPanel({
               onClick={() => setAdminAccessTab('admins')}
               className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${
                 adminAccessTab === 'admins'
-                  ? 'bg-[#0F172A] text-white border-[#0F172A] shadow-sm'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                  ? 'bg-[#0F172A] dark:bg-blue-600 text-white border-[#0F172A] dark:border-blue-600 shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-[#334155] dark:text-slate-200 border-[#CBD5E1] dark:border-slate-700 hover:bg-[#F8FAFC] dark:hover:bg-slate-800'
               }`}
             >
               <Mail className="w-3.5 h-3.5" />
@@ -3039,8 +3337,8 @@ export function AdminPanel({
               onClick={() => setAdminAccessTab('androidApp')}
               className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${
                 adminAccessTab === 'androidApp'
-                  ? 'bg-[#0F172A] text-white border-[#0F172A] shadow-sm'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                  ? 'bg-[#0F172A] dark:bg-blue-600 text-white border-[#0F172A] dark:border-blue-600 shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-[#334155] dark:text-slate-200 border-[#CBD5E1] dark:border-slate-700 hover:bg-[#F8FAFC] dark:hover:bg-slate-800'
               }`}
             >
               <Smartphone className="w-3.5 h-3.5" />
@@ -3053,19 +3351,430 @@ export function AdminPanel({
             </button>
           </div>
 
-          {adminAccessTab === 'requests' ? (
+          {adminAccessTab === 'leads' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-4">
+                <div className="space-y-0.5">
+                  <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                    Customer Login Leads ({filteredLeads.length})
+                  </h2>
+                  <p className="text-xs text-[#525C68] dark:text-slate-400">
+                    Every new customer who starts Google or OTP login is auto-captured here — even if they leave before completing firm setup.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportLeadsCsv}
+                    disabled={filteredLeads.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0F172A] dark:text-slate-100 bg-[#F1F5F9] dark:bg-slate-800 hover:bg-[#E2E8F0] dark:hover:bg-slate-700 disabled:opacity-50 border border-[#CBD5E1] dark:border-slate-700 rounded-lg cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export CSV / Excel</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setLeadViewMode('board')}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-all ${
+                        leadViewMode === 'board'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      Board
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLeadViewMode('list')}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-all ${
+                        leadViewMode === 'list'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      List
+                    </button>
+                  </div>
+                  {leadViewMode === 'list' && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(['all', 'new', 'contacted', 'registered'] as const).map((st) => {
+                        const count =
+                          st === 'all'
+                            ? mergedLeads.length
+                            : mergedLeads.filter((l) => l.status === st).length;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setLeadStatusFilter(st)}
+                            className={`px-2.5 py-1 text-xs font-medium rounded-lg border cursor-pointer capitalize transition-colors ${
+                              leadStatusFilter === st
+                                ? 'bg-[#0F172A] dark:bg-blue-600 text-white border-[#0F172A] dark:border-blue-600'
+                                : 'bg-white dark:bg-slate-900 text-[#475569] dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {st} · {count}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={leadSearch}
+                    onChange={(e) => setLeadSearch(e.target.value)}
+                    placeholder="Search email, mobile, name..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs font-medium bg-white dark:bg-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#2563EB]"
+                  />
+                </div>
+              </div>
+
+              {filteredLeads.length === 0 && leadViewMode === 'list' ? (
+                <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-10 text-center space-y-2">
+                  <Phone className="w-8 h-8 text-slate-400 mx-auto" />
+                  <h3 className="text-sm font-bold text-[#0F172A] dark:text-white">No Login Leads Found</h3>
+                  <p className="text-xs text-[#525C68] dark:text-slate-400 max-w-md mx-auto">
+                    As soon as any new customer enters their Email and Mobile Number on the login page (or signs in with Google), their contact card will appear here live for instant sales follow-up.
+                  </p>
+                </div>
+              ) : leadViewMode === 'board' ? (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">
+                  {([
+                    { status: 'new' as const, title: 'New', textClass: 'text-blue-700 dark:text-blue-400', empty: 'No new leads waiting.' },
+                    { status: 'contacted' as const, title: 'Contacted', textClass: 'text-amber-700 dark:text-amber-400', empty: 'No leads in follow-up.' },
+                    { status: 'registered' as const, title: 'Registered', textClass: 'text-emerald-700 dark:text-emerald-400', empty: 'No converted leads yet.' },
+                  ]).map((col) => {
+                    const q = leadSearch.trim().toLowerCase();
+                    const colLeads = mergedLeads.filter((l) => {
+                      if (l.status !== col.status) return false;
+                      if (!q) return true;
+                      return (
+                        (l.email || '').toLowerCase().includes(q) ||
+                        (l.phone || '').toLowerCase().includes(q) ||
+                        (l.contactName || '').toLowerCase().includes(q) ||
+                        (l.companyName || '').toLowerCase().includes(q) ||
+                        (l.dealerCode || '').toLowerCase().includes(q)
+                      );
+                    });
+                    return (
+                      <div key={col.status} className="bg-slate-50/85 dark:bg-slate-900/70 border border-slate-200/85 dark:border-slate-800 rounded-xl p-2.5 space-y-2.5 min-h-[120px]">
+                        <div className="flex items-center justify-between px-1">
+                          <span className={`text-xs font-semibold ${col.textClass}`}>
+                            {col.title}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                            {colLeads.length}
+                          </span>
+                        </div>
+                        {colLeads.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 bg-white/60 dark:bg-slate-950/40 px-3 py-5 text-center text-[11px] text-slate-400">
+                            {col.empty}
+                          </div>
+                        ) : (
+                          colLeads.map((lead) => {
+                            const isBusy = busyLeadId === lead.id;
+                            const digits = (lead.phone || '').replace(/\D/g, '').slice(-10);
+                            const noteVal = leadNoteDrafts[lead.id] ?? lead.notes ?? '';
+                            const waText = `Hello ${lead.contactName || "Sir/Ma'am"}, this is SSG Window Blinds sales team. We saw you started logging in to our B2B portal — how can we assist you with wholesale blind rates, catalogues, or account activation?`;
+                            return (
+                              <div key={lead.id} className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 rounded-xl p-3 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <h4 className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                      {lead.companyName || lead.contactName || lead.email}
+                                    </h4>
+                                    <p className="text-[10.5px] text-slate-500 truncate">
+                                      {lead.source === 'firm_setup' ? 'Full signup' : lead.source === 'otp' ? 'OTP login' : 'Google login'}
+                                      {' · '}
+                                      {formatTimestamp(lead.updatedAt || lead.createdAt)}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleDeleteLead(lead)}
+                                    title="Delete lead"
+                                    className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer shrink-0"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <div className="text-[11px] space-y-0.5 text-slate-600 dark:text-slate-300">
+                                  <p className="font-mono font-medium text-slate-900 dark:text-white">
+                                    {digits ? `+91 ${digits}` : 'No mobile'}
+                                  </p>
+                                  <p className="truncate">{lead.email || '—'}</p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {digits && (
+                                    <a
+                                      href={`tel:+91${digits}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold text-white bg-[#0F172A] dark:bg-blue-600 rounded-md"
+                                    >
+                                      <Phone className="w-3 h-3" />
+                                      <span>Call</span>
+                                    </a>
+                                  )}
+                                  {digits && (
+                                    <a
+                                      href={`https://api.whatsapp.com/send?phone=91${digits}&text=${encodeURIComponent(waText)}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold text-white bg-emerald-700 rounded-md"
+                                    >
+                                      <MessageCircle className="w-3 h-3" />
+                                      <span>WA</span>
+                                    </a>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const text = `${lead.contactName || lead.companyName || 'Lead'} | ${digits ? `+91 ${digits}` : 'No mobile'} | ${lead.email}`;
+                                      navigator.clipboard?.writeText(text).catch(() => {});
+                                      setCopiedLeadId(lead.id);
+                                      setTimeout(() => setCopiedLeadId(''), 1500);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium text-slate-600 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md cursor-pointer"
+                                  >
+                                    {copiedLeadId === lead.id ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                    <span>{copiedLeadId === lead.id ? 'Copied' : 'Copy'}</span>
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    maxLength={300}
+                                    value={noteVal}
+                                    onChange={(e) =>
+                                      setLeadNoteDrafts((prev) => ({ ...prev, [lead.id]: e.target.value }))
+                                    }
+                                    placeholder="Quick note..."
+                                    className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-slate-50 dark:bg-slate-950 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-md focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:border-blue-500"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleUpdateLead(lead, { notes: noteVal })}
+                                    className="px-2 py-1 text-[10.5px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 rounded-md cursor-pointer disabled:opacity-60"
+                                  >
+                                    Save
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-1 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                                  {(['new', 'contacted', 'registered'] as const).map((st) => (
+                                    <button
+                                      key={st}
+                                      type="button"
+                                      disabled={isBusy || lead.status === st}
+                                      onClick={() => void handleUpdateLead(lead, { status: st })}
+                                      className={`flex-1 py-1 text-[10px] font-semibold rounded-md capitalize cursor-pointer disabled:cursor-default transition-colors ${
+                                        lead.status === st
+                                          ? 'bg-[#0F172A] dark:bg-blue-600 text-white'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                      }`}
+                                    >
+                                      {st}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredLeads.map((lead) => {
+                    const isBusy = busyLeadId === lead.id;
+                    const digits = (lead.phone || '').replace(/\D/g, '').slice(-10);
+                    const noteVal = leadNoteDrafts[lead.id] ?? lead.notes ?? '';
+                    const waText = `Hello ${lead.contactName || 'Sir/Ma\'am'}, this is SSG Window Blinds sales team. We saw you started logging in to our B2B portal — how can we assist you with wholesale blind rates, catalogues, or account activation?`;
+                    return (
+                      <div
+                        key={lead.id}
+                        className="bg-white dark:bg-slate-900 rounded-xl p-4 space-y-3 border border-slate-200 dark:border-slate-800 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded ${
+                                  lead.status === 'new'
+                                    ? 'bg-[#DBEAFE] text-[#1E40AF]'
+                                    : lead.status === 'contacted'
+                                      ? 'bg-[#FEF3C7] text-[#92400E]'
+                                      : 'bg-[#DCFCE7] text-[#166534]'
+                                }`}
+                              >
+                                {lead.status}
+                              </span>
+                              <span className="px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                {lead.source === 'firm_setup'
+                                  ? 'Full Signup'
+                                  : lead.source === 'otp'
+                                    ? 'OTP Login'
+                                    : 'Google Login'}
+                              </span>
+                            </div>
+                            <h3 className="text-sm font-bold text-[#0F172A] dark:text-white mt-1.5 truncate">
+                              {lead.companyName || lead.contactName || lead.email}
+                            </h3>
+                            <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                              {formatTimestamp(lead.updatedAt || lead.createdAt)}
+                              {lead.dealerCode ? ` · Code: ${lead.dealerCode}` : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDeleteLead(lead)}
+                            title="Delete lead"
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="bg-[#F8FAFC] dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B] dark:text-slate-400 font-semibold">Mobile:</span>
+                            <span className="font-mono font-extrabold text-[#0F172A] dark:text-white">
+                              {digits ? `+91 ${digits}` : 'Not entered yet'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B] dark:text-slate-400 font-semibold">Email:</span>
+                            <span className="font-semibold text-[#0F172A] dark:text-slate-200 break-all text-right">
+                              {lead.email || '—'}
+                            </span>
+                          </div>
+                          {lead.contactName && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[#64748B] dark:text-slate-400 font-semibold">Name:</span>
+                              <span className="font-semibold text-[#0F172A] dark:text-slate-200">{lead.contactName}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {digits && (
+                            <a
+                              href={`tel:+91${digits}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#0F172A] dark:bg-blue-600 hover:bg-black rounded-lg"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                              <span>Call</span>
+                            </a>
+                          )}
+                          {digits && (
+                            <a
+                              href={`https://api.whatsapp.com/send?phone=91${digits}&text=${encodeURIComponent(waText)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+                          {lead.email && (
+                            <a
+                              href={`mailto:${lead.email}?subject=${encodeURIComponent('SSG Window Blinds — Wholesale Portal Assistance')}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#1D4ED8] dark:text-blue-300 bg-[#EFF6FF] dark:bg-blue-950/60 hover:bg-[#DBEAFE] border border-[#BFDBFE] dark:border-blue-800 rounded-lg"
+                            >
+                              <Mail className="w-3.5 h-3.5" />
+                              <span>Email</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const text = `${lead.contactName || lead.companyName || 'Lead'} | ${digits ? `+91 ${digits}` : 'No mobile'} | ${lead.email}`;
+                              navigator.clipboard?.writeText(text).catch(() => {});
+                              setCopiedLeadId(lead.id);
+                              setTimeout(() => setCopiedLeadId(''), 1500);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-[#334155] dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg cursor-pointer"
+                          >
+                            {copiedLeadId === lead.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>{copiedLeadId === lead.id ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-1">
+                          <input
+                            type="text"
+                            maxLength={300}
+                            value={noteVal}
+                            onChange={(e) =>
+                              setLeadNoteDrafts((prev) => ({ ...prev, [lead.id]: e.target.value }))
+                            }
+                            placeholder="Follow-up note (e.g. Call tomorrow, asked Zebra rate)..."
+                            className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#CBD5E1] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#2563EB]"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleUpdateLead(lead, { notes: noteVal })}
+                            className="px-2.5 py-1.5 text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 rounded-lg cursor-pointer"
+                          >
+                            Save
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E5E9] dark:border-slate-800">
+                          <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">Mark Status:</span>
+                          <div className="flex items-center gap-1">
+                            {(['new', 'contacted', 'registered'] as const).map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                disabled={isBusy || lead.status === st}
+                                onClick={() => void handleUpdateLead(lead, { status: st })}
+                                className={`px-2 py-1 text-[10px] font-bold uppercase rounded border cursor-pointer disabled:cursor-default ${
+                                  lead.status === st
+                                    ? 'bg-[#0F172A] dark:bg-blue-600 text-white border-[#0F172A] dark:border-blue-600'
+                                    : 'bg-white dark:bg-slate-800 text-[#475569] dark:text-slate-300 border-[#CBD5E1] dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                }`}
+                              >
+                                {st}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {adminAccessTab === 'requests' && (
             <div className="space-y-4">
               {emailAlertsConfigured === false && (
-                <div className="p-3.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] leading-relaxed">
+                <div className="p-3.5 rounded-xl bg-[#EFF6FF] dark:bg-blue-950/50 border border-[#BFDBFE] dark:border-blue-900 text-xs text-[#1E3A8A] dark:text-blue-200 leading-relaxed">
                   <strong>In-App Approval Mode Active:</strong> Every signup request appears live right here for all Admins immediately. (Note: Inbox email alerts are currently off because SMTP/Resend keys are not configured in Environment Secrets, so approving directly here is instant and reliable for your entire Admin team.)
                 </div>
               )}
 
               {pendingDealers.length === 0 ? (
-                <div className="bg-white border border-[#E2E5E9] rounded-xl p-10 text-center space-y-2">
+                <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-10 text-center space-y-2">
                   <CheckCircle2 className="w-8 h-8 text-[#16A34A] mx-auto" />
-                  <h3 className="text-sm font-bold text-[#0F172A]">No Pending Signup Requests</h3>
-                  <p className="text-xs text-[#525C68] max-w-md mx-auto">
+                  <h3 className="text-sm font-bold text-[#0F172A] dark:text-white">No Pending Signup Requests</h3>
+                  <p className="text-xs text-[#525C68] dark:text-slate-400 max-w-md mx-auto">
                     Whenever any customer completes first-time OTP or Google signup with their GST and business details, their request will appear here automatically within 0.5 seconds for any Admin to authorize.
                   </p>
                 </div>
@@ -3081,46 +3790,82 @@ export function AdminPanel({
                     return (
                       <div
                         key={d.uid}
-                        className="bg-white border-2 border-[#F59E0B] rounded-xl p-4 sm:p-5 space-y-3 shadow-sm"
+                        className="bg-white dark:bg-slate-900 border border-amber-300/80 dark:border-amber-700/60 rounded-xl p-4 sm:p-5 space-y-3 shadow-sm"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <span className="font-mono text-xs font-extrabold text-[#1D4ED8] bg-[#EFF6FF] px-2 py-0.5 rounded border border-[#BFDBFE]">
+                            <span className="font-mono text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300 bg-[#EFF6FF] dark:bg-blue-950/60 px-2 py-0.5 rounded border border-[#BFDBFE] dark:border-blue-800">
                               {d.dealerCode}
                             </span>
-                            <h3 className="text-base font-bold text-[#0F172A] mt-1.5">
+                            <h3 className="text-base font-bold text-[#0F172A] dark:text-white mt-1.5">
                               {d.companyName}
                             </h3>
-                            <p className="text-xs text-[#475569]">Contact: {d.contactName}</p>
+                            <p className="text-xs text-[#475569] dark:text-slate-400">Contact: {d.contactName}</p>
                           </div>
                           <span className="px-2.5 py-1 text-[11px] font-bold bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A] rounded-full">
                             Awaiting Authorization
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#475569] bg-[#F8FAFC] p-3 rounded-lg border border-[#E2E8F0]">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#475569] dark:text-slate-400 bg-[#F8FAFC] dark:bg-slate-950 p-3 rounded-lg border border-[#E2E8F0] dark:border-slate-800">
                           <div>
-                            Email: <strong className="text-[#0F172A] break-all">{d.email || '—'}</strong>
+                            Email: <strong className="text-[#0F172A] dark:text-slate-200 break-all">{d.email || '—'}</strong>
                           </div>
                           <div>
                             Mobile:{' '}
-                            <strong className="font-mono text-[#0F172A]">
+                            <strong className="font-mono text-[#0F172A] dark:text-slate-200">
                               {d.phone ? `+91 ${d.phone}` : '—'}
                             </strong>
                           </div>
                           <div className="sm:col-span-2">
                             GST Details:{' '}
-                            <strong className="font-mono text-[#0F172A]">
+                            <strong className="font-mono text-[#0F172A] dark:text-slate-200">
                               {d.tradeLicenseId || '—'}
                             </strong>
                           </div>
                           <div className="sm:col-span-2">
-                            Address: <span className="text-[#0F172A] font-medium">{d.shippingAddress || '—'}</span>
+                            Address: <span className="text-[#0F172A] dark:text-slate-200 font-medium">{d.shippingAddress || '—'}</span>
                           </div>
                         </div>
 
-                        <div className="pt-2 border-t border-[#E2E5E9] flex flex-wrap items-center justify-between gap-2">
-                          <label className="text-xs font-bold text-[#0F172A]">
+                        {(d.phone || d.email) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {d.phone && (
+                              <a
+                                href={`tel:+91${d.phone.replace(/\D/g, '').slice(-10)}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-md"
+                              >
+                                <Phone className="w-3 h-3" />
+                                <span>Call</span>
+                              </a>
+                            )}
+                            {d.phone && (
+                              <a
+                                href={`https://api.whatsapp.com/send?phone=91${d.phone.replace(/\D/g, '').slice(-10)}&text=${encodeURIComponent(
+                                  `Hello ${d.contactName || d.companyName}, thank you for registering with SSG Window Blinds. How can we assist you with wholesale rates & account activation?`
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-md"
+                              >
+                                <MessageCircle className="w-3 h-3" />
+                                <span>WhatsApp</span>
+                              </a>
+                            )}
+                            {d.email && (
+                              <a
+                                href={`mailto:${d.email}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] dark:text-blue-300 bg-[#EFF6FF] dark:bg-blue-950/60 hover:bg-[#DBEAFE] border border-[#BFDBFE] dark:border-blue-800 rounded-md"
+                              >
+                                <Mail className="w-3 h-3" />
+                                <span>Email</span>
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="pt-2 border-t border-[#E2E5E9] dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
                             Discount % (off RRP)
                           </label>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -3134,7 +3879,7 @@ export function AdminPanel({
                                 className={`px-2.5 py-1 text-xs font-mono font-bold rounded border cursor-pointer ${
                                   draftDiscount === pct
                                     ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                                    : 'bg-[#F6F7F8] text-[#11161D] border-[#D4D8DF]'
+                                    : 'bg-[#F6F7F8] dark:bg-slate-800 text-[#11161D] dark:text-slate-200 border-[#D4D8DF] dark:border-slate-700'
                                 }`}
                               >
                                 {pct}%
@@ -3152,13 +3897,13 @@ export function AdminPanel({
                                   [d.uid]: Math.max(0, Math.min(90, parseFloat(e.target.value) || 0)),
                                 }))
                               }
-                              className="w-16 px-2 py-1 text-xs font-mono font-bold text-right bg-white border border-[#D4D8DF] rounded"
+                              className="w-16 px-2 py-1 text-xs font-mono font-bold text-right bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded"
                             />
                           </div>
                         </div>
 
-                        <div className="pt-2 border-t border-[#E2E5E9] flex flex-wrap items-center justify-between gap-2">
-                          <label className="text-xs font-bold text-[#0F172A]">
+                        <div className="pt-2 border-t border-[#E2E5E9] dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
                             GST Slab (Cash / Billing)
                           </label>
                           <select
@@ -3169,7 +3914,7 @@ export function AdminPanel({
                                 [d.uid]: e.target.value as GstSlab,
                               }))
                             }
-                            className="px-2.5 py-1.5 text-xs font-bold bg-white border border-[#CBD5E1] rounded-lg"
+                            className="px-2.5 py-1.5 text-xs font-bold bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#CBD5E1] dark:border-slate-700 rounded-lg"
                           >
                             <option value="9">9% Cash Billing</option>
                             <option value="18">18% GST Billing</option>
@@ -3197,12 +3942,12 @@ export function AdminPanel({
                           }
                         />
 
-                        <div className="pt-2 border-t border-[#E2E5E9] flex flex-wrap items-center justify-end gap-2">
+                        <div className="pt-2 border-t border-[#E2E5E9] dark:border-slate-800 flex flex-wrap items-center justify-end gap-2">
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => handleQuickReviewDealer(d, 'suspended')}
-                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-[#B91C1C] bg-white hover:bg-[#FEF2F2] border border-[#FECACA] disabled:opacity-50 rounded-lg cursor-pointer"
+                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-[#B91C1C] bg-white dark:bg-slate-800 hover:bg-[#FEF2F2] dark:hover:bg-rose-950/40 border border-[#FECACA] dark:border-rose-900 disabled:opacity-50 rounded-lg cursor-pointer"
                           >
                             <XCircle className="w-3.5 h-3.5" />
                             <span>Decline</span>
@@ -3223,15 +3968,17 @@ export function AdminPanel({
                 </div>
               )}
             </div>
-          ) : (
+          )}
+
+          {adminAccessTab === 'admins' && (
             <div className="space-y-5">
               <form
                 onSubmit={handleAddAllowedAdminEmail}
-                className="bg-white border border-[#E2E5E9] rounded-xl p-6 space-y-4"
+                className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-6 space-y-4"
               >
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
                   <div className="md:col-span-5">
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       {t.admEmailFieldLabel}
                     </label>
                     <input
@@ -3241,11 +3988,11 @@ export function AdminPanel({
                       value={newAdminEmail}
                       onChange={(e) => setNewAdminEmail(e.target.value)}
                       placeholder={t.authEmailPlaceholder}
-                      className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                   <div className="md:col-span-4">
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       {t.admMobileLabelField}
                     </label>
                     <input
@@ -3254,14 +4001,14 @@ export function AdminPanel({
                       value={newAdminEmailLabel}
                       onChange={(e) => setNewAdminEmailLabel(e.target.value)}
                       placeholder="Director / Accountant"
-                      className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                   <div className="md:col-span-3">
                     <button
                       type="submit"
                       disabled={addingAdminEmail}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#11161D] hover:bg-[#1E2631] disabled:opacity-60 rounded-lg cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#11161D] dark:bg-blue-600 hover:bg-[#1E2631] dark:hover:bg-blue-500 disabled:opacity-60 rounded-lg cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>{t.admAddAllowedEmailBtn}</span>
@@ -3277,27 +4024,27 @@ export function AdminPanel({
               </form>
 
               {loadingAdminEmails ? (
-                <div className="bg-white border border-[#E2E5E9] rounded-xl p-6">
-                  <div className="h-9 bg-[#F1F3F5] rounded animate-pulse" />
+                <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-6">
+                  <div className="h-9 bg-[#F1F3F5] dark:bg-slate-800 rounded animate-pulse" />
                 </div>
               ) : adminEmails.length === 0 ? (
-                <div className="bg-white border border-[#E2E5E9] rounded-xl p-10 text-center">
+                <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-10 text-center">
                   <Mail className="w-7 h-7 text-[#94A3B8] mx-auto mb-2" />
-                  <p className="text-sm text-[#525C68]">{t.admNoAllowedEmails}</p>
+                  <p className="text-sm text-[#525C68] dark:text-slate-400">{t.admNoAllowedEmails}</p>
                 </div>
               ) : (
-                <div className="bg-white border border-[#E2E5E9] rounded-xl divide-y divide-[#E2E5E9]">
+                <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl divide-y divide-[#E2E5E9] dark:divide-slate-800">
                   {adminEmails.map((entry) => (
                     <div
                       key={entry.email}
                       className="px-5 py-4 flex flex-wrap items-center justify-between gap-4"
                     >
                       <div className="flex flex-wrap items-center gap-3">
-                        <Mail className="w-4 h-4 text-[#1D4ED8]" />
-                        <span className="font-mono text-sm font-semibold text-[#11161D]">
+                        <Mail className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
+                        <span className="font-mono text-sm font-semibold text-[#11161D] dark:text-white">
                           {entry.email}
                         </span>
-                        <span className="text-xs text-[#525C68]">{entry.label}</span>
+                        <span className="text-xs text-[#525C68] dark:text-slate-400">{entry.label}</span>
                         <span
                           className={`px-2 py-0.5 rounded text-[11px] font-medium ${
                             entry.source === 'bootstrap'
@@ -3333,16 +4080,16 @@ export function AdminPanel({
           )}
 
           {adminAccessTab === 'androidApp' && (
-            <div className="bg-white border border-[#E2E5E9] rounded-xl p-5 sm:p-6 space-y-5 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E5E9] pb-4">
+            <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E5E9] dark:border-slate-800 pb-4">
                 <div>
                   <div className="flex items-center gap-2">
                     <Smartphone className="w-5 h-5 text-emerald-600" />
-                    <h2 className="text-base font-bold text-[#0F172A]">
+                    <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
                       Customer Android App (.apk) Distribution
                     </h2>
                   </div>
-                  <p className="text-xs text-[#525C68] mt-1 max-w-2xl">
+                  <p className="text-xs text-[#525C68] dark:text-slate-400 mt-1 max-w-2xl">
                     यहाँ अपनी Android APK फ़ाइल अपलोड करें या Google Drive / डायरेक्ट डाउनलोड लिंक सेव करें। जब भी कोई कस्टमर Android फ़ोन से वेबसाइट का लिंक खोलेगा, उसे ऊपर ही <strong>Download App (APK)</strong> बटन दिख जाएगा।
                   </p>
                 </div>
@@ -3374,8 +4121,8 @@ export function AdminPanel({
               )}
 
               {/* Shareable Customer Website Link */}
-              <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5">
-                <p className="text-xs font-bold text-[#0F172A]">
+              <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 space-y-2.5">
+                <p className="text-xs font-bold text-[#0F172A] dark:text-white">
                   1. कस्टमर को भेजने वाला वेबसाइट लिंक (Android यूज़र्स को यहाँ अपने आप App Download ऑप्शन दिखेगा)
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
@@ -3383,7 +4130,7 @@ export function AdminPanel({
                     type="text"
                     readOnly
                     value={getCustomerPortalShareUrl()}
-                    className="flex-1 min-w-[220px] px-3 py-2 text-xs font-mono bg-white border border-[#CBD5E1] rounded-lg text-[#0F172A]"
+                    className="flex-1 min-w-[220px] px-3 py-2 text-xs font-mono bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 rounded-lg text-[#0F172A] dark:text-slate-100"
                   />
                   <button
                     type="button"
@@ -3393,7 +4140,7 @@ export function AdminPanel({
                       setCopiedCustomerLink(true);
                       setTimeout(() => setCopiedCustomerLink(false), 2200);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0F172A] hover:bg-[#1E293B] rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0F172A] dark:bg-blue-600 hover:bg-[#1E293B] rounded-lg cursor-pointer"
                   >
                     {copiedCustomerLink ? (
                       <>
@@ -3483,22 +4230,22 @@ export function AdminPanel({
                       setSavingApkConfig(false);
                     }
                   }}
-                  className="p-4 rounded-xl border border-[#E2E5E9] space-y-3 bg-[#FCFCFD]"
+                  className="p-4 rounded-xl border border-[#E2E5E9] dark:border-slate-800 space-y-3 bg-[#FCFCFD] dark:bg-slate-950"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-[#0F172A]">
+                    <span className="text-xs font-extrabold text-[#0F172A] dark:text-white">
                       तरीका 1 (Recommended): Google Drive / डायरेक्ट APK लिंक जोड़ें
                     </span>
                     <span className="px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded">
                       हमेशा सेव रहेगा
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#525C68] leading-relaxed">
+                  <p className="text-[11px] text-[#525C68] dark:text-slate-400 leading-relaxed">
                     अपनी बनी हुई <strong>.apk</strong> फ़ाइल Google Drive में अपलोड करें → Access को{' '}
                     <strong>Anyone with the link</strong> करें → लिंक कॉपी करके यहाँ पेस्ट करें (यह ऑटोमैटिक डायरेक्ट डाउनलोड में बदल जाएगा)।
                   </p>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                    <label className="block text-[11px] font-bold text-[#334155] dark:text-slate-300 mb-1">
                       APK Download Link (Google Drive / Direct URL)
                     </label>
                     <input
@@ -3506,12 +4253,12 @@ export function AdminPanel({
                       value={apkUrlDraft}
                       onChange={(e) => setApkUrlDraft(e.target.value)}
                       placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
-                      className="w-full px-3 py-2 text-xs font-mono bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#CBD5E1] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                      <label className="block text-[11px] font-bold text-[#334155] dark:text-slate-300 mb-1">
                         App Version
                       </label>
                       <input
@@ -3520,11 +4267,11 @@ export function AdminPanel({
                         onChange={(e) => setApkVersionDraft(e.target.value)}
                         placeholder="v1.0"
                         maxLength={40}
-                        className="w-full px-3 py-2 text-xs font-mono bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                        className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#CBD5E1] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-[#334155] mb-1">
+                      <label className="block text-[11px] font-bold text-[#334155] dark:text-slate-300 mb-1">
                         Short Note (Optional)
                       </label>
                       <input
@@ -3533,7 +4280,7 @@ export function AdminPanel({
                         onChange={(e) => setApkNotesDraft(e.target.value)}
                         placeholder="Official SSG Blinds App"
                         maxLength={240}
-                        className="w-full px-3 py-2 text-xs bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                        className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#CBD5E1] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                       />
                     </div>
                   </div>
@@ -3548,9 +4295,9 @@ export function AdminPanel({
                 </form>
 
                 {/* Option B: Direct .apk File Upload */}
-                <div className="p-4 rounded-xl border border-[#E2E5E9] space-y-3 bg-[#FCFCFD]">
+                <div className="p-4 rounded-xl border border-[#E2E5E9] dark:border-slate-800 space-y-3 bg-[#FCFCFD] dark:bg-slate-950">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-[#0F172A]">
+                    <span className="text-xs font-extrabold text-[#0F172A] dark:text-white">
                       तरीका 2: सीधे .apk फ़ाइल अपलोड करें
                     </span>
                     {hasUploadedApk && (
@@ -3559,16 +4306,16 @@ export function AdminPanel({
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-[#525C68] leading-relaxed">
+                  <p className="text-[11px] text-[#525C68] dark:text-slate-400 leading-relaxed">
                     अपने कंप्यूटर या फ़ोन से बनी हुई <strong>app-release.apk</strong> या{' '}
                     <strong>app-debug.apk</strong> चुनें। वेबसाइट सीधे फ़ाइल डाउनलोड करा देगी। (नोट: ऐप दोबारा पब्लिश करने पर Google Drive लिंक ज़्यादा स्थायी रहता है।)
                   </p>
-                  <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-[#CBD5E1] hover:border-[#1D4ED8] rounded-xl p-5 bg-white cursor-pointer transition-colors">
+                  <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-[#CBD5E1] dark:border-slate-700 hover:border-[#1D4ED8] rounded-xl p-5 bg-white dark:bg-slate-900 cursor-pointer transition-colors">
                     <Upload className="w-6 h-6 text-[#1D4ED8]" />
-                    <span className="text-xs font-bold text-[#0F172A]">
+                    <span className="text-xs font-bold text-[#0F172A] dark:text-white">
                       {uploadingApkFile ? 'APK अपलोड हो रही है…' : 'यहाँ क्लिक करके .apk फ़ाइल चुनें'}
                     </span>
-                    <span className="text-[11px] text-[#64748B]">Max 30 MB direct · बड़ी फ़ाइल के लिए तरीका 1 (Google Drive)</span>
+                    <span className="text-[11px] text-[#64748B] dark:text-slate-400">Max 30 MB direct · बड़ी फ़ाइल के लिए तरीका 1 (Google Drive)</span>
                     <input
                       type="file"
                       accept=".apk,application/vnd.android.package-archive,application/octet-stream"
@@ -3682,14 +4429,14 @@ export function AdminPanel({
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl font-semibold text-[#11161D]">
+              <h1 className="text-xl font-semibold text-[#11161D] dark:text-white">
                 Shade Catalogue Photos
               </h1>
-              <p className="text-xs text-[#525C68]">
+              <p className="text-xs text-[#525C68] dark:text-slate-400">
                 Upload real fabric &amp; shade photos (e.g. TM5001.jpg, DM501.png, 2052.jpg) so customers see the exact shade image while selecting shades.
               </p>
             </div>
-            <div className="text-xs font-mono font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-3 py-1.5 rounded-lg">
+            <div className="text-xs font-mono font-semibold text-[#1D4ED8] dark:text-blue-300 bg-[#EFF6FF] dark:bg-blue-950/60 border border-[#BFDBFE] dark:border-blue-800 px-3 py-1.5 rounded-lg">
               {uploadedPhotoCount} Photos Uploaded
             </div>
           </div>
@@ -3714,14 +4461,14 @@ export function AdminPanel({
           )}
 
           {/* Bulk Multi-File Photo & PDF Catalogue Uploader */}
-          <div className="bg-white border border-[#E2E5E9] rounded-xl p-5 space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold text-[#11161D] flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-[#11161D] dark:text-white flex items-center gap-2">
                   <Upload className="w-4 h-4 text-[#1D4ED8]" />
                   <span>Upload Shade Photos or Catalogue PDF (50+ Shades Supported)</span>
                 </h2>
-                <p className="text-xs text-[#525C68] mt-0.5">
+                <p className="text-xs text-[#525C68] dark:text-slate-400 mt-0.5">
                   Upload a <strong>Catalogue PDF</strong> (auto-extracts pages &amp; lets you crop multiple swatches per page) OR multiple images named after shade codes (<span className="font-mono">TM5001.jpg</span>, <span className="font-mono">SSG8001.png</span>).
                 </p>
               </div>
@@ -3752,9 +4499,9 @@ export function AdminPanel({
             )}
 
             {queuedUploads.length > 0 && (
-              <div className="space-y-3 pt-3 border-t border-[#E2E5E9]">
+              <div className="space-y-3 pt-3 border-t border-[#E2E5E9] dark:border-slate-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#11161D]">
+                  <span className="text-xs font-semibold text-[#11161D] dark:text-white">
                     Ready to Upload ({queuedUploads.length} photos)
                   </span>
                   <div className="flex items-center gap-2">
@@ -3762,7 +4509,7 @@ export function AdminPanel({
                       type="button"
                       disabled={uploadingQueue}
                       onClick={() => setQueuedUploads([])}
-                      className="px-3 py-1.5 text-xs font-medium text-[#525C68] hover:text-[#11161D] border border-[#D4D8DF] rounded-lg cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-medium text-[#525C68] dark:text-slate-300 hover:text-[#11161D] border border-[#D4D8DF] dark:border-slate-700 rounded-lg cursor-pointer"
                     >
                       Clear Queue
                     </button>
@@ -3782,7 +4529,7 @@ export function AdminPanel({
                   {queuedUploads.map((q) => (
                     <div
                       key={q.id}
-                      className="flex items-center gap-3 p-2.5 bg-[#F6F7F8] border border-[#E2E5E9] rounded-lg"
+                      className="flex items-center gap-3 p-2.5 bg-[#F6F7F8] dark:bg-slate-950 border border-[#E2E5E9] dark:border-slate-800 rounded-lg"
                     >
                       <img
                         src={q.dataUrl}
@@ -3800,10 +4547,10 @@ export function AdminPanel({
                               )
                             )
                           }
-                          className="w-full px-2 py-1 text-xs font-mono font-semibold bg-white border border-[#D4D8DF] rounded"
+                          className="w-full px-2 py-1 text-xs font-mono font-semibold bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded"
                           placeholder="SHADE CODE"
                         />
-                        <div className="text-[11px] truncate text-[#525C68]" title={q.fileName}>
+                        <div className="text-[11px] truncate text-[#525C68] dark:text-slate-400" title={q.fileName}>
                           {q.isCatalogMatch ? 'Matched: ' : ''}
                           {q.matchLabel}
                         </div>
@@ -3825,21 +4572,21 @@ export function AdminPanel({
             )}
 
             {pdfPages.length > 0 && (
-              <div className="space-y-3 pt-4 border-t border-[#E2E5E9]">
+              <div className="space-y-3 pt-4 border-t border-[#E2E5E9] dark:border-slate-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-xs font-semibold text-[#11161D] flex items-center gap-1.5">
+                    <h3 className="text-xs font-semibold text-[#11161D] dark:text-white flex items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5 text-[#1D4ED8]" />
                       <span>Extracted PDF Catalogue Pages ({pdfPages.length})</span>
                     </h3>
-                    <p className="text-[11px] text-[#525C68]">
+                    <p className="text-[11px] text-[#525C68] dark:text-slate-400">
                       Pages with multiple swatches? Click <strong>Crop Swatch</strong> on any page to extract each shade separately.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setPdfPages([])}
-                    className="px-2.5 py-1 text-[11px] font-medium text-[#525C68] hover:text-[#11161D] border border-[#D4D8DF] rounded-md cursor-pointer"
+                    className="px-2.5 py-1 text-[11px] font-medium text-[#525C68] dark:text-slate-300 hover:text-[#11161D] border border-[#D4D8DF] dark:border-slate-700 rounded-md cursor-pointer"
                   >
                     Clear PDF Pages
                   </button>
@@ -3849,7 +4596,7 @@ export function AdminPanel({
                   {pdfPages.map((p) => (
                     <div
                       key={p.id}
-                      className="p-3 bg-[#FAFBFD] border border-[#E2E5E9] rounded-lg space-y-2.5"
+                      className="p-3 bg-[#FAFBFD] dark:bg-slate-950 border border-[#E2E5E9] dark:border-slate-800 rounded-lg space-y-2.5"
                     >
                       <div className="flex items-start gap-2.5">
                         <button
@@ -3868,7 +4615,7 @@ export function AdminPanel({
                           </span>
                         </button>
                         <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="text-xs font-semibold text-[#11161D]">
+                          <div className="text-xs font-semibold text-[#11161D] dark:text-white">
                             Page {p.pageNumber}
                           </div>
                           {p.detectedShades.length > 0 ? (
@@ -3886,7 +4633,7 @@ export function AdminPanel({
                                   className={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded border cursor-pointer ${
                                     (pdfPageCodeDrafts[p.id] || '') === s.code
                                       ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                                      : 'bg-white text-[#11161D] border-[#D4D8DF]'
+                                      : 'bg-white dark:bg-slate-800 text-[#11161D] dark:text-slate-200 border-[#D4D8DF] dark:border-slate-700'
                                   }`}
                                 >
                                   {s.code}
@@ -3894,7 +4641,7 @@ export function AdminPanel({
                               ))}
                             </div>
                           ) : (
-                            <div className="text-[11px] text-[#64748B]">
+                            <div className="text-[11px] text-[#64748B] dark:text-slate-400">
                               No text code auto-detected — click Crop Swatch or type code.
                             </div>
                           )}
@@ -3912,12 +4659,12 @@ export function AdminPanel({
                             }))
                           }
                           placeholder="Shade code"
-                          className="min-w-0 flex-1 px-2 py-1 text-xs font-mono bg-white border border-[#D4D8DF] rounded"
+                          className="min-w-0 flex-1 px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded"
                         />
                         <button
                           type="button"
                           onClick={() => handleQueuePdfPageFull(p)}
-                          className="px-2 py-1 text-[11px] font-medium text-[#11161D] bg-white hover:bg-[#ECEEF1] border border-[#D4D8DF] rounded cursor-pointer whitespace-nowrap"
+                          className="px-2 py-1 text-[11px] font-medium text-[#11161D] dark:text-slate-100 bg-white dark:bg-slate-800 hover:bg-[#ECEEF1] border border-[#D4D8DF] dark:border-slate-700 rounded cursor-pointer whitespace-nowrap"
                         >
                           Use Full
                         </button>
@@ -3938,9 +4685,9 @@ export function AdminPanel({
           </div>
 
           {/* Browse & Upload Individually per Shade Code */}
-          <div className="bg-white border border-[#E2E5E9] rounded-xl p-5 space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#ECEEF1] rounded-lg w-fit">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#ECEEF1] dark:bg-slate-800 rounded-lg w-fit">
                 {(['ALL', 'Roller', 'Zebra', 'Wooden', 'Roman'] as const).map((fam) => (
                   <button
                     key={fam}
@@ -3948,8 +4695,8 @@ export function AdminPanel({
                     onClick={() => setCatFamilyFilter(fam)}
                     className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer ${
                       catFamilyFilter === fam
-                        ? 'bg-white text-[#11161D] shadow-sm'
-                        : 'text-[#525C68] hover:text-[#11161D]'
+                        ? 'bg-white dark:bg-slate-900 text-[#11161D] dark:text-white shadow-sm'
+                        : 'text-[#525C68] dark:text-slate-300 hover:text-[#11161D]'
                     }`}
                   >
                     {fam === 'ALL' ? 'All Systems' : fam}
@@ -3958,7 +4705,7 @@ export function AdminPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1 p-1 bg-[#ECEEF1] rounded-lg text-xs">
+                <div className="flex items-center gap-1 p-1 bg-[#ECEEF1] dark:bg-slate-800 rounded-lg text-xs">
                   {(['all', 'uploaded', 'missing'] as const).map((st) => (
                     <button
                       key={st}
@@ -3966,8 +4713,8 @@ export function AdminPanel({
                       onClick={() => setCatPhotoStatusFilter(st)}
                       className={`px-2.5 py-1 rounded-md cursor-pointer ${
                         catPhotoStatusFilter === st
-                          ? 'bg-white text-[#11161D] shadow-sm font-medium'
-                          : 'text-[#525C68]'
+                          ? 'bg-white dark:bg-slate-900 text-[#11161D] dark:text-white shadow-sm font-medium'
+                          : 'text-[#525C68] dark:text-slate-300'
                       }`}
                     >
                       {st === 'all' ? 'All' : st === 'uploaded' ? 'With Photo' : 'Missing'}
@@ -3976,19 +4723,19 @@ export function AdminPanel({
                 </div>
 
                 <div className="relative w-56">
-                  <Search className="w-3.5 h-3.5 text-[#525C68] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 text-[#525C68] dark:text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={catPhotoSearch}
                     onChange={(e) => setCatPhotoSearch(e.target.value)}
                     placeholder="Search shade code or design..."
-                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="text-xs text-[#525C68] font-mono">
+            <div className="text-xs text-[#525C68] dark:text-slate-400 font-mono">
               Showing {Math.min(filteredCatalogueShades.length, 120)} of {filteredCatalogueShades.length} matching shades
             </div>
 
@@ -4000,7 +4747,7 @@ export function AdminPanel({
                 return (
                   <div
                     key={item.key}
-                    className="flex items-center gap-3 p-3 border border-[#E2E5E9] rounded-lg bg-[#FAFBFD]"
+                    className="flex items-center gap-3 p-3 border border-[#E2E5E9] dark:border-slate-800 rounded-lg bg-[#FAFBFD] dark:bg-slate-950"
                   >
                     {imgUrl ? (
                       <button
@@ -4035,7 +4782,7 @@ export function AdminPanel({
                     )}
 
                     <div className="min-w-0 flex-1">
-                      <div className="font-mono text-xs font-bold text-[#11161D] truncate">
+                      <div className="font-mono text-xs font-bold text-[#11161D] dark:text-white truncate">
                         {item.shadeCode}
                         {(() => {
                           const alias = getShadeAliasInfo(item.shadeCode);
@@ -4049,13 +4796,13 @@ export function AdminPanel({
                             .filter(Boolean)
                             .join(' · ');
                           return label ? (
-                            <span className="ml-1 font-sans font-normal text-[11px] text-[#1D4ED8]">
+                            <span className="ml-1 font-sans font-normal text-[11px] text-[#1D4ED8] dark:text-blue-400">
                               ({label})
                             </span>
                           ) : null;
                         })()}
                       </div>
-                      <div className="text-[11px] text-[#525C68] truncate">
+                      <div className="text-[11px] text-[#525C68] dark:text-slate-400 truncate">
                         {item.blindFamily} · {item.material.name}
                       </div>
                       <div className="flex items-center gap-2 mt-1.5">
@@ -4110,19 +4857,19 @@ export function AdminPanel({
             ? `${t.ordEstPrefix} ${estimatedDispatchDate}`
             : undefined;
         return (
-        <div className="fixed inset-0 z-50 flex justify-end bg-[#11161D]/45 backdrop-blur-[1px] print-order-overlay">
-          <div className="w-full max-w-4xl bg-white h-full flex flex-col border-l border-[#E2E5E9] shadow-2xl print-order-sheet">
-            <div className="border-b border-[#E2E5E9] bg-white no-print">
-              <div className="px-3 sm:px-6 py-2.5 bg-[#F8FAFC] border-b border-[#E2E5E9] flex flex-wrap items-center justify-between gap-2">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-[#11161D]/55 backdrop-blur-[1px] print-order-overlay">
+          <div className="w-full max-w-4xl bg-white dark:bg-slate-950 h-full flex flex-col border-l border-[#E2E5E9] dark:border-slate-800 shadow-2xl print-order-sheet">
+            <div className="border-b border-[#E2E5E9] dark:border-slate-800 bg-white dark:bg-slate-950 no-print shrink-0">
+              <div className="px-2 sm:px-6 py-1.5 sm:py-2 bg-[#F8FAFC] dark:bg-slate-900 border-b border-[#E2E5E9] dark:border-slate-800 flex items-center justify-between gap-1.5">
                 <button
                   type="button"
                   onClick={closeOrderInspector}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#11161D] bg-white hover:bg-[#ECEEF1] border border-[#D4D8DF] rounded-lg cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-[#11161D] dark:text-slate-100 bg-white dark:bg-slate-800 hover:bg-[#ECEEF1] dark:hover:bg-slate-700 border border-[#D4D8DF] dark:border-slate-700 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-3.5 h-3.5" />
                   <span>{lang === 'gu' ? 'પાછા જાઓ' : 'Back'}</span>
                 </button>
-                <div className="flex items-center gap-1.5 sm:gap-2">
+                <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto">
                   <button
                     type="button"
                     disabled={loadingItems}
@@ -4147,9 +4894,9 @@ export function AdminPanel({
                     }}
                     title={t.ordPrintBtn}
                     aria-label={t.ordPrintBtn}
-                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[#11161D] bg-white hover:bg-[#ECEEF1] disabled:opacity-50 border border-[#E2E5E9] rounded-lg cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium text-[#11161D] bg-white hover:bg-[#ECEEF1] disabled:opacity-50 border border-[#D4D8DF] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Printer className="w-4 h-4" />
+                    <Printer className="w-3.5 h-3.5" />
                     <span>{t.ordPrintBtn}</span>
                   </button>
                   <button
@@ -4157,10 +4904,11 @@ export function AdminPanel({
                     disabled={loadingItems}
                     onClick={() => setStickerModalOpen(true)}
                     title="Print Size Stickers (2×12 Pre-Printed Sheet)"
-                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#B45309] bg-[#FFFBEB] hover:bg-[#FEF3C7] disabled:opacity-50 border border-[#FDE68A] rounded-lg cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-[#B45309] bg-[#FFFBEB] hover:bg-[#FEF3C7] disabled:opacity-50 border border-[#FDE68A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Tag className="w-4 h-4 text-[#D97706]" />
-                    <span>{t.ordPrintStickersBtn}</span>
+                    <Tag className="w-3.5 h-3.5 text-[#D97706]" />
+                    <span className="sm:hidden">Stickers</span>
+                    <span className="hidden sm:inline">{t.ordPrintStickersBtn}</span>
                   </button>
                   <button
                     type="button"
@@ -4180,10 +4928,11 @@ export function AdminPanel({
                       })
                     }
                     title="Download Proforma Invoice (HTML/PDF)"
-                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] disabled:opacity-50 border border-[#BFDBFE] rounded-lg cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] disabled:opacity-50 border border-[#BFDBFE] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Download className="w-4 h-4" />
-                    <span>HTML/PDF</span>
+                    <Download className="w-3.5 h-3.5" />
+                    <span className="sm:hidden">PDF</span>
+                    <span className="hidden sm:inline">HTML/PDF</span>
                   </button>
                   <button
                     type="button"
@@ -4195,26 +4944,23 @@ export function AdminPanel({
                   </button>
                 </div>
               </div>
-              <div className="px-3 sm:px-6 py-2.5 sm:py-3">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs mb-0.5">
-                  <span className="font-mono font-semibold text-[#11161D]">
+              <div className="px-2.5 sm:px-6 py-1 sm:py-2 flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs min-w-0 truncate">
+                  <span className="font-mono font-bold text-[#11161D] dark:text-white shrink-0">
                     {selectedOrder.orderNumber}
                   </span>
                   {typeof selectedOrder.revisionNumber === 'number' &&
                     selectedOrder.revisionNumber > 0 && (
-                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#C4B5FD]">
-                        Revised #{selectedOrder.revisionNumber}
-                        {selectedOrder.revisedAt
-                          ? ` · ${formatTimestamp(selectedOrder.revisedAt, lang)}`
-                          : ''}
+                      <span className="px-1.5 py-0.5 text-[9.5px] font-bold rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#C4B5FD] shrink-0">
+                        Rev #{selectedOrder.revisionNumber}
                       </span>
                     )}
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#525C68]">{selectedOrder.dealerCompany}</span>
+                  <span aria-hidden="true" className="text-[#94A3B8]">·</span>
+                  <span className="font-medium text-[#334155] dark:text-slate-300 truncate">{selectedOrder.dealerCompany}</span>
                 </div>
-                <h2 className="text-sm sm:text-base font-semibold text-[#11161D]">
+                <span className="hidden sm:inline text-xs font-semibold text-[#525C68] dark:text-slate-400 shrink-0">
                   {t.admFulfillmentTitle}
-                </h2>
+                </span>
               </div>
             </div>
 
@@ -4246,7 +4992,7 @@ export function AdminPanel({
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 print-order-scroll">
+            <div className="flex-1 overflow-y-auto p-2 sm:p-6 space-y-4 sm:space-y-6 print-order-scroll">
               {loadError && (
                 <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs font-semibold text-[#B91C1C] no-print flex items-center justify-between gap-2">
                   <span>{loadError}</span>
@@ -4260,9 +5006,8 @@ export function AdminPanel({
                 </div>
               )}
               {loadingItems ? (
-                <div className="space-y-2">
-                  <div className="h-24 bg-[#F1F3F5] rounded animate-pulse" />
-                  <div className="h-40 bg-[#F1F3F5] rounded animate-pulse" />
+                <div className="bg-[#F8FAFC] border border-[#E2E6ED] rounded-xl py-10 px-4 flex flex-col items-center justify-center gap-3">
+                  <TiltedOrbitLoader size={56} tone="dark" label="Loading order sheet..." />
                 </div>
               ) : (
                 <ProformaInvoiceSheet
@@ -4423,7 +5168,9 @@ export function AdminPanel({
                     {/* Photo preview + Download / Share to Design Dept */}
                     {hasPhotoSection && (
                       loadingAttachment ? (
-                        <div className="h-24 bg-white/70 rounded-lg animate-pulse" />
+                        <div className="h-24 bg-white/80 border border-[#E2E6ED] rounded-lg flex items-center justify-center">
+                          <ElasticDots tone="blue" label="Loading photo..." />
+                        </div>
                       ) : orderAttachment?.imageDataUrl ? (
                         <div className="flex flex-col sm:flex-row items-start gap-4">
                           <button
@@ -4962,17 +5709,17 @@ export function AdminPanel({
               <form
                 id="admin-order-update-form"
                 onSubmit={handleSaveOrderUpdate}
-                className="space-y-4 pt-5 border-t border-[#E2E5E9] no-print"
+                className="space-y-4 pt-5 border-t border-[#E2E5E9] dark:border-slate-800 no-print"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       {t.admStatusLabel}
                     </label>
                     <select
                       value={nextStatus}
                       onChange={(e) => handleNextStatusSelect(e.target.value as OrderStatus)}
-                      className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     >
                       {(['submitted', 'in_production', 'quality_check', 'dispatched', 'delivered', 'cancelled'] as const).map(
                         (st) => (
@@ -4985,21 +5732,21 @@ export function AdminPanel({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       {t.admEstDispatchDate}
                     </label>
                     <input
                       type="date"
                       value={estimatedDispatchDate}
                       onChange={(e) => setEstimatedDispatchDate(e.target.value)}
-                      className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       {t.admFreightCarrier}
                     </label>
                     <input
@@ -5008,11 +5755,11 @@ export function AdminPanel({
                       value={dispatchCarrier}
                       onChange={(e) => setDispatchCarrier(e.target.value)}
                       placeholder={t.admFreightCarrierPlaceholder}
-                      className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       {t.admTrackingLrLabel}
                     </label>
                     <input
@@ -5021,11 +5768,11 @@ export function AdminPanel({
                       value={trackingNumber}
                       onChange={(e) => setTrackingNumber(e.target.value)}
                       placeholder={t.admTrackingLrPlaceholder}
-                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       {t.admCrateCount}
                     </label>
                     <input
@@ -5034,22 +5781,22 @@ export function AdminPanel({
                       max={1000}
                       value={crateCount}
                       onChange={(e) => setCrateCount(parseInt(e.target.value, 10) || 0)}
-                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                 </div>
 
                 {/* Per-PI Courier Charge Override */}
-                <div className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-3">
+                <div className="rounded-lg border border-[#CBD5E1] dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                    <label className="text-xs font-bold text-[#11161D]">
+                    <label className="text-xs font-bold text-[#11161D] dark:text-slate-200">
                       Courier Charge for this PI (₹)
                     </label>
                     {orderCourierChargeInput.trim() !== '' && (
                       <button
                         type="button"
                         onClick={() => setOrderCourierChargeInput('')}
-                        className="text-[11px] font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                        className="text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
                       >
                         Reset to Auto
                       </button>
@@ -5064,9 +5811,9 @@ export function AdminPanel({
                       value={orderCourierChargeInput}
                       onChange={(e) => setOrderCourierChargeInput(e.target.value)}
                       placeholder="Auto (leave blank)"
-                      className="w-44 px-3 py-2 text-sm font-mono font-bold tabular-nums bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-44 px-3 py-2 text-sm font-mono font-bold tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
-                    <span className="text-[11px] font-medium text-[#475569]">
+                    <span className="text-[11px] font-medium text-[#475569] dark:text-slate-400">
                       {orderCourierChargeInput.trim() !== ''
                         ? `₹${orderCourierChargeInput.trim()} will be added to this PI's Total Payment on Save.`
                         : typeof matchedDealer?.defaultCourierCharge === 'number'
@@ -5081,7 +5828,7 @@ export function AdminPanel({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.admInternalNotes}
                   </label>
                   <textarea
@@ -5089,20 +5836,20 @@ export function AdminPanel({
                     maxLength={500}
                     value={orderNotes}
                     onChange={(e) => setOrderNotes(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
 
                 {/* Ultra-Compact Dispatch Proof Photo (Auto-notifies Customer) */}
-                <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-lg space-y-3">
+                <div className="p-4 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-lg space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Camera className="w-4 h-4 text-emerald-700" />
+                      <Camera className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                       <div>
-                        <p className="text-xs font-bold text-emerald-950">
+                        <p className="text-xs font-bold text-emerald-950 dark:text-emerald-200">
                           Dispatch Proof Photo (Auto-Compressed ~50 KB)
                         </p>
-                        <p className="text-[11px] text-emerald-800">
+                        <p className="text-[11px] text-emerald-800 dark:text-emerald-400">
                           Photo upload karte hi customer ko notification + photo chala jayega.
                         </p>
                       </div>
@@ -5138,21 +5885,23 @@ export function AdminPanel({
                     value={dispatchPhotoNote}
                     onChange={(e) => setDispatchPhotoNote(e.target.value)}
                     placeholder="Optional short note (e.g. 2 boxes packed via Porter)"
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-emerald-200 rounded-lg focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 dark:text-slate-100 border border-emerald-200 dark:border-emerald-800 rounded-lg focus:outline-none focus:border-emerald-500"
                   />
 
                   {dispatchPhotoError && (
-                    <p className="text-xs font-semibold text-red-700">{dispatchPhotoError}</p>
+                    <p className="text-xs font-semibold text-red-700 dark:text-red-400">{dispatchPhotoError}</p>
                   )}
                   {dispatchPhotoFlash && (
-                    <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
                       <Check className="w-3.5 h-3.5" />
                       Dispatch photo saved &amp; customer notified!
                     </p>
                   )}
 
                   {loadingDispatchPhoto ? (
-                    <div className="h-20 bg-white border border-emerald-200 rounded-lg animate-pulse" />
+                    <div className="h-20 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-lg flex items-center justify-center">
+                      <ElasticDots tone="emerald" label="Loading dispatch photo..." />
+                    </div>
                   ) : dispatchPhoto?.imageDataUrl ? (
                     <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button
@@ -5176,17 +5925,17 @@ export function AdminPanel({
                           <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100" />
                         </span>
                       </button>
-                      <div className="text-xs text-emerald-900 space-y-1">
+                      <div className="text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
                         <p className="font-mono font-bold">
                           {Math.max(1, Math.round((dispatchPhoto.imageDataUrl.length * 3) / 4 / 1024))} KB
-                          <span className="font-sans font-medium text-emerald-700 ml-1.5">
+                          <span className="font-sans font-medium text-emerald-700 dark:text-emerald-400 ml-1.5">
                             (Ultra-compact WebP)
                           </span>
                         </p>
                         {dispatchPhoto.note && (
-                          <p className="text-emerald-800">{dispatchPhoto.note}</p>
+                          <p className="text-emerald-800 dark:text-emerald-300">{dispatchPhoto.note}</p>
                         )}
-                        <p className="text-[11px] text-emerald-700">
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
                           Updated: {formatTimestamp(dispatchPhoto.updatedAt)}
                         </p>
                         <button
@@ -5203,15 +5952,15 @@ export function AdminPanel({
                   ) : null}
                 </div>
 
-                <div className="p-4 bg-[#F6F7F8] border border-[#E2E5E9] rounded-lg space-y-3">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-[#11161D] cursor-pointer">
+                <div className="p-4 bg-[#F6F7F8] dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-lg space-y-3">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-[#11161D] dark:text-slate-100 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={notifyClient}
                       onChange={(e) => setNotifyClient(e.target.checked)}
                       className="rounded border-[#D4D8DF]"
                     />
-                    <BellRing className="w-4 h-4 text-[#1D4ED8]" />
+                    <BellRing className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
                     <span>{t.admNotifyClient(selectedOrder.dealerCompany)}</span>
                   </label>
                   {notifyClient && (
@@ -5220,45 +5969,46 @@ export function AdminPanel({
                       maxLength={400}
                       value={notificationMessage}
                       onChange={(e) => setNotificationMessage(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                     />
                   )}
                 </div>
               </form>
             </div>
 
-            <div className="px-3 sm:px-6 py-3 sm:py-4 border-t-2 border-[#CBD5E1] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-3 no-print">
+            <div className="shrink-0 px-2.5 sm:px-6 py-2 sm:py-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] border-t border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900 flex items-center justify-between gap-2 no-print">
               {orderSavedFlash ? (
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#15803D]">
-                  <Check className="w-4 h-4" />
-                  {t.admSavedNotified}
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#15803D] dark:text-emerald-400 truncate">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t.admSavedNotified}</span>
                 </span>
               ) : (
-                <span className="text-xs font-bold text-[#334155]">
-                  {t.ordPoTotalLabel}:{' '}
-                  <strong className="font-mono font-bold text-[#0F172A]">
+                <span className="text-[11px] sm:text-xs font-medium text-[#475569] dark:text-slate-400 shrink-0">
+                  Total:{' '}
+                  <strong className="font-mono font-bold text-[#0F172A] dark:text-white tabular-nums">
                     {formatWholeCurrency(selectedOrder.grandTotal ?? selectedOrder.wholesaleTotal)}
                   </strong>
                 </span>
               )}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 {selectedOrder.status === 'submitted' && (
                   <button
                     type="button"
                     disabled={savingOrder}
                     onClick={handleAcceptOrderIntoProduction}
-                    className="px-4 py-2.5 text-xs font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-xl transition-all cursor-pointer shadow-md"
+                    className="px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-xl transition-all cursor-pointer shadow-sm whitespace-nowrap active:scale-[0.98]"
                   >
-                    ✓ Accept Order (Take into Production)
+                    ✓ Accept
                   </button>
                 )}
                 <button
                   type="submit"
                   form="admin-order-update-form"
                   disabled={savingOrder}
-                  className="px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl transition-all cursor-pointer shadow-md"
+                  className="px-3 sm:px-5 py-2 text-[11px] sm:text-xs font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl transition-all cursor-pointer shadow-sm whitespace-nowrap active:scale-[0.98]"
                 >
-                  {savingOrder ? t.admSaving : t.admSaveNotifyBtn}
+                  <span className="sm:hidden">{savingOrder ? t.admSaving : 'Save & Notify'}</span>
+                  <span className="hidden sm:inline">{savingOrder ? t.admSaving : t.admSaveNotifyBtn}</span>
                 </button>
               </div>
             </div>
@@ -5270,21 +6020,21 @@ export function AdminPanel({
       {/* DEALER TERMS & PASSWORD RESET MODAL */}
       {editingDealer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#11161D]/45 backdrop-blur-[1px]">
-          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl">
+          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-6 shadow-xl">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <p className="text-xs font-mono text-[#1D4ED8] font-semibold">
+                <p className="text-xs font-mono text-[#1D4ED8] dark:text-blue-400 font-semibold">
                   {t.codePrefix}: {editingDealer.dealerCode}
                 </p>
-                <h2 className="text-base font-semibold text-[#11161D]">
+                <h2 className="text-base font-semibold text-[#11161D] dark:text-white">
                   {editingDealer.companyName}
                 </h2>
-                <p className="text-xs text-[#525C68]">{t.admEditTermsTitle}</p>
+                <p className="text-xs text-[#525C68] dark:text-slate-400">{t.admEditTermsTitle}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingDealer(null)}
-                className="p-1.5 text-[#525C68] hover:text-[#11161D] cursor-pointer"
+                className="p-1.5 text-[#525C68] dark:text-slate-400 hover:text-[#11161D] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -5292,13 +6042,13 @@ export function AdminPanel({
 
             <form onSubmit={handleSaveDealerTerms} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1">
+                <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                   {t.admColAccountStatus}
                 </label>
                 <select
                   value={dealerStatus}
                   onChange={(e) => setDealerStatus(e.target.value as AccountStatus)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                 >
                   {(['approved', 'review', 'suspended'] as const).map((st) => (
                     <option key={st} value={st}>
@@ -5310,13 +6060,13 @@ export function AdminPanel({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.admTradeTier}
                   </label>
                   <select
                     value={dealerTier}
                     onChange={(e) => setDealerTier(e.target.value as DealerTier)}
-                    className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   >
                     <option value="Trade Standard">Trade Standard</option>
                     <option value="Trade Preferred">Trade Preferred</option>
@@ -5324,7 +6074,7 @@ export function AdminPanel({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.admDiscountFieldLabel}
                   </label>
                   <input
@@ -5334,20 +6084,20 @@ export function AdminPanel({
                     step={0.5}
                     value={dealerDiscountPercent}
                     onChange={(e) => setDealerDiscountPercent(parseFloat(e.target.value) || 0)}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     GST Slab (Cash 9% / Billing 18% / Auto)
                   </label>
                   <select
                     value={dealerGstSlab}
                     onChange={(e) => setDealerGstSlab(e.target.value as GstSlab)}
-                    className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   >
                     <option value="9">9% Cash Billing</option>
                     <option value="18">18% GST Billing</option>
@@ -5356,7 +6106,7 @@ export function AdminPanel({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     Default Courier Charge (₹)
                   </label>
                   <div className="flex items-center gap-1.5">
@@ -5368,19 +6118,19 @@ export function AdminPanel({
                       value={dealerCourierChargeInput}
                       onChange={(e) => setDealerCourierChargeInput(e.target.value)}
                       placeholder="Auto (blank)"
-                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                     />
                     {dealerCourierChargeInput.trim() !== '' && (
                       <button
                         type="button"
                         onClick={() => setDealerCourierChargeInput('')}
-                        className="px-2 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:underline whitespace-nowrap cursor-pointer"
+                        className="px-2 py-2 text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
                       >
                         Auto
                       </button>
                     )}
                   </div>
-                  <p className="text-[10px] text-[#525C68] mt-0.5">
+                  <p className="text-[10px] text-[#525C68] dark:text-slate-400 mt-0.5">
                     Added on all PIs for this customer (0 = Free, blank = Auto).
                   </p>
                 </div>
@@ -5388,7 +6138,7 @@ export function AdminPanel({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     GST Number / Details
                   </label>
                   <input
@@ -5397,11 +6147,11 @@ export function AdminPanel({
                     value={dealerGstNo}
                     onChange={(e) => setDealerGstNo(e.target.value.toUpperCase())}
                     placeholder="24AABCU9603R1ZM"
-                    className="w-full px-3 py-2 text-xs font-mono uppercase bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-xs font-mono uppercase bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     Delivery Address
                   </label>
                   <input
@@ -5410,7 +6160,7 @@ export function AdminPanel({
                     value={dealerAddress}
                     onChange={(e) => setDealerAddress(e.target.value)}
                     placeholder="Business / warehouse address"
-                    className="w-full px-3 py-2 text-xs bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   />
                 </div>
               </div>
@@ -5424,13 +6174,13 @@ export function AdminPanel({
                     className={`px-2.5 py-1 text-[11px] font-mono rounded border cursor-pointer ${
                       dealerDiscountPercent === pct
                         ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                        : 'bg-[#F6F7F8] text-[#11161D] border-[#D4D8DF] hover:border-[#1D4ED8]'
+                        : 'bg-[#F6F7F8] dark:bg-slate-800 text-[#11161D] dark:text-slate-200 border-[#D4D8DF] dark:border-slate-700 hover:border-[#1D4ED8]'
                     }`}
                   >
                     {pct}%
                   </button>
                 ))}
-                <span className="text-[11px] text-[#525C68] ml-1">{t.admDiscountRuleHint}</span>
+                <span className="text-[11px] text-[#525C68] dark:text-slate-400 ml-1">{t.admDiscountRuleHint}</span>
               </div>
 
               <CatalogAccessSelector
@@ -5445,18 +6195,18 @@ export function AdminPanel({
                 <p className="text-xs font-medium text-[#B91C1C]">{dealerFormError}</p>
               )}
 
-              <div className="pt-3 border-t border-[#E2E5E9] flex justify-end gap-2">
+              <div className="pt-3 border-t border-[#E2E5E9] dark:border-slate-800 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingDealer(null)}
-                  className="px-4 py-2 text-xs font-medium text-[#525C68] hover:text-[#11161D] cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-[#525C68] dark:text-slate-400 hover:text-[#11161D] dark:hover:text-white cursor-pointer"
                 >
                   {t.admCancel}
                 </button>
                 <button
                   type="submit"
                   disabled={savingDealer}
-                  className="px-4 py-2 text-xs font-medium text-white bg-[#11161D] hover:bg-[#1E2631] rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-white bg-[#11161D] dark:bg-blue-600 hover:bg-[#1E2631] dark:hover:bg-blue-500 rounded-lg cursor-pointer"
                 >
                   {savingDealer ? t.admSaving : t.admSaveTermsBtn}
                 </button>
@@ -5469,20 +6219,20 @@ export function AdminPanel({
       {/* CREATE NEW CUSTOMER UNIQUE CODE MODAL */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#11161D]/45 backdrop-blur-[1px]">
-          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white border border-[#E2E5E9] rounded-xl p-6 shadow-xl">
+          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white dark:bg-slate-900 border border-[#E2E5E9] dark:border-slate-800 rounded-xl p-6 shadow-xl">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-base font-semibold text-[#11161D]">
+                <h2 className="text-base font-semibold text-[#11161D] dark:text-white">
                   {t.admCreateTitle}
                 </h2>
-                <p className="text-xs text-[#525C68]">
+                <p className="text-xs text-[#525C68] dark:text-slate-400">
                   {t.admCreateDesc}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="p-1.5 text-[#525C68] hover:text-[#11161D] cursor-pointer"
+                className="p-1.5 text-[#525C68] dark:text-slate-400 hover:text-[#11161D] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -5491,7 +6241,7 @@ export function AdminPanel({
             <form onSubmit={handleCreateDealerAccount} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.admCreateCodeLabel}
                   </label>
                   <input
@@ -5508,11 +6258,11 @@ export function AdminPanel({
                       }
                     }}
                     placeholder="AMD801"
-                    className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono uppercase bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.admInitialPhoneLabel}
                   </label>
                   <input
@@ -5522,11 +6272,11 @@ export function AdminPanel({
                     value={newPhone}
                     onChange={(e) => setNewPhone(e.target.value)}
                     placeholder="98250 00000"
-                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.admInitialEmailLabel}
                   </label>
                   <input
@@ -5535,14 +6285,14 @@ export function AdminPanel({
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
                     placeholder={t.authEmailPlaceholder}
-                    className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.accCompanyName}
                   </label>
                   <input
@@ -5551,11 +6301,11 @@ export function AdminPanel({
                     value={newCompany}
                     onChange={(e) => setNewCompany(e.target.value)}
                     placeholder={t.admCreateCompanyPlaceholder}
-                    className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.accPrimaryContact}
                   </label>
                   <input
@@ -5564,7 +6314,7 @@ export function AdminPanel({
                     value={newContact}
                     onChange={(e) => setNewContact(e.target.value)}
                     placeholder={t.admCreateContactPlaceholder}
-                    className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                   />
                 </div>
               </div>
@@ -5572,7 +6322,7 @@ export function AdminPanel({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#11161D] mb-1">
+                  <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                     {t.admDiscountFieldLabel}
                   </label>
                   <div className="flex items-center gap-2">
@@ -5586,7 +6336,7 @@ export function AdminPanel({
                         setDiscountManuallyEdited(true);
                         setNewDiscountPercent(parseFloat(e.target.value) || 0);
                       }}
-                      className="w-24 px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                      className="w-24 px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                     />
                     <div className="flex items-center gap-1">
                       {[50, 45, 40].map((pct) => (
@@ -5600,7 +6350,7 @@ export function AdminPanel({
                           className={`px-2 py-1 text-[11px] font-mono rounded border cursor-pointer ${
                             newDiscountPercent === pct
                               ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                              : 'bg-[#F6F7F8] text-[#11161D] border-[#D4D8DF]'
+                              : 'bg-[#F6F7F8] dark:bg-slate-800 text-[#11161D] dark:text-slate-200 border-[#D4D8DF] dark:border-slate-700'
                           }`}
                         >
                           {pct}%
@@ -5608,19 +6358,19 @@ export function AdminPanel({
                       ))}
                     </div>
                   </div>
-                  <p className="text-[11px] text-[#525C68] mt-1">{t.admDiscountRuleHint}</p>
+                  <p className="text-[11px] text-[#525C68] dark:text-slate-400 mt-1">{t.admDiscountRuleHint}</p>
                 </div>
 
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-[#11161D] mb-1">
+                      <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                         GST Slab (Billing Mode)
                       </label>
                       <select
                         value={newGstSlab}
                         onChange={(e) => setNewGstSlab(e.target.value as GstSlab)}
-                        className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                       >
                         <option value="9">9% Cash Billing</option>
                         <option value="18">18% GST Billing</option>
@@ -5629,7 +6379,7 @@ export function AdminPanel({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-[#11161D] mb-1">
+                      <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                         Default Courier Charge (₹)
                       </label>
                       <input
@@ -5640,12 +6390,12 @@ export function AdminPanel({
                         value={newCourierChargeInput}
                         onChange={(e) => setNewCourierChargeInput(e.target.value)}
                         placeholder="Auto (optional)"
-                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#D4D8DF] rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                       />
                     </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       GST Number / Details (Optional)
                     </label>
                     <input
@@ -5654,11 +6404,11 @@ export function AdminPanel({
                       value={newGstNo}
                       onChange={(e) => setNewGstNo(e.target.value.toUpperCase())}
                       placeholder="24AABCU9603R1ZM"
-                      className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-[#D4D8DF] rounded-lg"
+                      className="w-full px-3 py-2 text-sm font-mono uppercase bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#11161D] mb-1">
+                    <label className="block text-xs font-medium text-[#11161D] dark:text-slate-200 mb-1">
                       {t.admCreateAddressLabel}
                     </label>
                     <input
@@ -5667,7 +6417,7 @@ export function AdminPanel({
                       value={newAddress}
                       onChange={(e) => setNewAddress(e.target.value)}
                       placeholder={t.admCreateAddressPlaceholder}
-                      className="w-full px-3 py-2 text-sm bg-white border border-[#D4D8DF] rounded-lg"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 dark:text-slate-100 border border-[#D4D8DF] dark:border-slate-700 rounded-lg"
                     />
                   </div>
                 </div>
@@ -5685,11 +6435,11 @@ export function AdminPanel({
                 <p className="text-xs font-medium text-[#B91C1C]">{createError}</p>
               )}
 
-              <div className="pt-3 border-t border-[#E2E5E9] flex justify-end gap-2">
+              <div className="pt-3 border-t border-[#E2E5E9] dark:border-slate-800 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setCreateOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-[#525C68] hover:text-[#11161D] cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-[#525C68] dark:text-slate-400 hover:text-[#11161D] dark:hover:text-white cursor-pointer"
                 >
                   {t.admCancel}
                 </button>
@@ -5720,25 +6470,25 @@ export function AdminPanel({
           onClick={() => setZoomPhoto(null)}
         >
           <div
-            className="bg-white rounded-xl border border-[#E2E5E9] shadow-2xl max-w-lg w-full overflow-hidden"
+            className="bg-white dark:bg-slate-900 rounded-xl border border-[#E2E5E9] dark:border-slate-800 shadow-2xl max-w-lg w-full overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-[#E2E5E9] flex items-center justify-between gap-2">
+            <div className="px-4 py-3 border-b border-[#E2E5E9] dark:border-slate-800 flex items-center justify-between gap-2">
               <div>
-                <span className="font-mono text-sm font-bold text-[#11161D]">{zoomPhoto.code}</span>
+                <span className="font-mono text-sm font-bold text-[#11161D] dark:text-white">{zoomPhoto.code}</span>
                 {zoomPhoto.label && (
-                  <p className="text-xs text-[#525C68]">{zoomPhoto.label}</p>
+                  <p className="text-xs text-[#525C68] dark:text-slate-400">{zoomPhoto.label}</p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => setZoomPhoto(null)}
-                className="p-1 text-[#525C68] hover:text-[#11161D] cursor-pointer"
+                className="p-1 text-[#525C68] dark:text-slate-400 hover:text-[#11161D] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 bg-[#F6F7F8] flex items-center justify-center">
+            <div className="p-4 bg-[#F6F7F8] dark:bg-slate-950 flex items-center justify-center">
               <img
                 src={zoomPhoto.url}
                 alt={zoomPhoto.code}

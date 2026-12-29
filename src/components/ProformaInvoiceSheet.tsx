@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Maximize2, ZoomIn } from 'lucide-react';
 import {
   COMPANY_EMAIL,
   COMPANY_LOGO_URL,
@@ -819,48 +820,144 @@ export function ProformaInvoiceSheet({
       : order.dispatchCarrier || '');
   const effectiveNotes = notes !== undefined ? notes : order.notes;
 
+  const PI_DESIGN_WIDTH = 790;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const [zoom100, setZoom100] = useState(false);
+  const [containerWidth, setContainerWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? Math.max(280, window.innerWidth - 20) : PI_DESIGN_WIDTH
+  );
+  const [sheetHeight, setSheetHeight] = useState<number>(0);
+
+  useLayoutEffect(() => {
+    const containerEl = containerRef.current;
+    const sheetEl = sheetRef.current;
+    if (!containerEl || !sheetEl) return;
+
+    const measure = () => {
+      const w = containerEl.clientWidth;
+      if (w > 0) setContainerWidth(w);
+      const h = sheetEl.offsetHeight || sheetEl.scrollHeight;
+      if (h > 0) setSheetHeight(h);
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(containerEl);
+    ro.observe(sheetEl);
+    return () => ro.disconnect();
+  }, [items.length, expandedRows.length, order.id, order.updatedAt, subtotal, grandTotal]);
+
+  const isMobileViewport = containerWidth > 0 && containerWidth < PI_DESIGN_WIDTH - 12;
+  const isScaledFit = isMobileViewport && !zoom100;
+  const scale = isScaledFit ? Number((containerWidth / PI_DESIGN_WIDTH).toFixed(4)) : 1;
+
   return (
-    <div className="proforma-sheet bg-white text-black border-[1.5px] border-black text-[11px] font-bold leading-tight select-text">
-      {/* Top Seller Header */}
-      <div className="grid grid-cols-12 border-b-[1.5px] border-black">
+    <div className="w-full space-y-1.5">
+      {isMobileViewport && (
+        <div className="flex items-center justify-between gap-2 px-1 no-print">
+          <span className="text-[10.5px] font-semibold text-slate-600">
+            {zoom100 ? '100% Zoom (Swipe / Pinch)' : 'Full Proforma Fit View'}
+          </span>
+          <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-300/80 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setZoom100(false)}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-bold rounded-md cursor-pointer transition-all ${
+                !zoom100
+                  ? 'bg-white text-[#1D4ED8] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Maximize2 className="w-3 h-3" />
+              <span>Full PI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom100(true)}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-bold rounded-md cursor-pointer transition-all ${
+                zoom100
+                  ? 'bg-white text-[#1D4ED8] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ZoomIn className="w-3 h-3" />
+              <span>Zoom 100%</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={containerRef}
+        className={`proforma-fit-stage w-full ${
+          isScaledFit ? 'overflow-hidden' : 'overflow-x-auto'
+        }`}
+        style={
+          isScaledFit && sheetHeight > 0
+            ? { height: `${Math.ceil(sheetHeight * scale) + 2}px` }
+            : undefined
+        }
+      >
         <div
-          className="col-span-2 p-2 flex items-center justify-center border-r border-black bg-white"
-          style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+          ref={sheetRef}
+          className="proforma-sheet bg-white text-black border-[1.5px] border-black text-[11px] font-bold leading-tight select-text"
+          style={
+            isScaledFit
+              ? {
+                  width: `${PI_DESIGN_WIDTH}px`,
+                  transform: `scale(${scale})`,
+                  transformOrigin: 'top left',
+                }
+              : isMobileViewport && zoom100
+                ? { width: `${PI_DESIGN_WIDTH}px` }
+                : { width: '100%' }
+          }
         >
-          <img
-            src={COMPANY_LOGO_URL}
-            alt="SSG Window Blinds Logo"
-            loading="eager"
-            decoding="sync"
-            referrerPolicy="no-referrer"
-            className="h-16 w-16 rounded bg-white object-contain p-1 block"
-            style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-          />
-        </div>
-        <div className="col-span-10 py-2 px-3 text-center flex flex-col justify-center">
-          <h2 className="text-lg sm:text-xl font-bold tracking-wide text-black uppercase">
-            SSG BLIND KRAFT PVT LTD
-          </h2>
-          <p className="text-[11px] font-bold text-black mt-0.5">
-            73/74 Near Thakor Vas, Koteshwar Gam, Motera, Gandhinagar, Gujarat 380005
-          </p>
-          <p className="text-[11px] font-bold text-black mt-0.5">
-            Mob. :91-9724040908 &nbsp;&nbsp;&nbsp; Email Id : {COMPANY_EMAIL}
-          </p>
-        </div>
-      </div>
+          {/* Top Seller Header */}
+          <div className="grid grid-cols-12 border-b-[1.5px] border-black">
+            <div
+              className="col-span-2 p-2 flex items-center justify-center border-r border-black bg-white"
+              style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+            >
+              <img
+                src={COMPANY_LOGO_URL}
+                alt="SSG Window Blinds Logo"
+                loading="eager"
+                decoding="sync"
+                referrerPolicy="no-referrer"
+                className="h-14 w-14 sm:h-16 sm:w-16 rounded bg-white object-contain p-1 block"
+                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+              />
+            </div>
+            <div className="col-span-10 py-2 px-3 text-center flex flex-col justify-center">
+              <h2 className="text-lg sm:text-xl font-bold tracking-wide text-black uppercase">
+                SSG BLIND KRAFT PVT LTD
+              </h2>
+              <p className="text-[11px] font-bold text-black mt-0.5 leading-snug">
+                73/74 Near Thakor Vas, Koteshwar Gam, Motera, Gandhinagar, Gujarat 380005
+              </p>
+              <p className="text-[11px] font-bold text-black mt-0.5">
+                Mob. :91-9724040908 &nbsp;&nbsp;&nbsp; Email Id : {COMPANY_EMAIL}
+              </p>
+            </div>
+          </div>
 
-      {/* Document Title */}
-      <div className="py-1.5 text-center border-b-[1.5px] border-black bg-white">
-        <span className="text-sm font-bold underline underline-offset-2 text-black">
-          Proforma Invoice
-        </span>
-      </div>
+          {/* Document Title */}
+          <div className="py-1.5 text-center border-b-[1.5px] border-black bg-white">
+            <span className="text-sm font-bold underline underline-offset-2 text-black">
+              Proforma Invoice
+            </span>
+          </div>
 
-      {/* Buyer's Details & Seller/PI Metadata */}
-      <div className="grid grid-cols-12 border-b-[1.5px] border-black">
-        {/* Left 7 columns: Editable Buyer's Details */}
-        <div className="col-span-12 sm:col-span-7 border-b sm:border-b-0 sm:border-r border-black">
+          {/* Buyer's Details & Seller/PI Metadata (Always Side-by-Side like A4 PDF) */}
+          <div className="grid grid-cols-12 border-b-[1.5px] border-black">
+            {/* Left 7 columns: Editable Buyer's Details */}
+            <div className="col-span-7 border-r border-black">
           <div className="px-2 py-1 font-bold border-b border-black text-xs flex items-center justify-between">
             <span className="flex-1 text-center">Buyer&apos;s Details</span>
             {onBuyerChange && (
@@ -980,7 +1077,7 @@ export function ProformaInvoiceSheet({
         </div>
 
         {/* Right 5 columns: Invoice Meta */}
-        <div className="col-span-12 sm:col-span-5">
+        <div className="col-span-5">
           <div className="grid grid-cols-12 border-b border-black">
             <div className="col-span-5 px-2 py-1 font-bold border-r border-black">GST No. :</div>
             <div className="col-span-7 px-2 py-1 font-bold tabular-nums">24ABOCS2966D1Z5</div>
@@ -997,14 +1094,14 @@ export function ProformaInvoiceSheet({
           </div>
           <div className="grid grid-cols-12 border-b border-black">
             <div className="col-span-5 px-2 py-1 font-bold border-r border-black">PO / Ref :</div>
-            <div className="col-span-7 px-2 py-1 font-bold tabular-nums">
+            <div className="col-span-7 px-2 py-1 font-bold tabular-nums break-words">
               {order.poNumber}
               {order.projectRef ? ` · ${order.projectRef}` : ''}
             </div>
           </div>
           <div className="grid grid-cols-12 border-b border-black">
             <div className="col-span-5 px-2 py-1 font-bold border-r border-black">Dispatch via :</div>
-            <div className="col-span-7 px-2 py-1 font-bold">{effectiveDispatch || '—'}</div>
+            <div className="col-span-7 px-2 py-1 font-bold break-words">{effectiveDispatch || '—'}</div>
           </div>
           <div className="grid grid-cols-12 border-b border-black">
             <div className="col-span-5 px-2 py-1 font-bold border-r border-black">Dispatch From:</div>
@@ -1021,46 +1118,46 @@ export function ProformaInvoiceSheet({
         </div>
       </div>
 
-      {/* Items Table */}
-      <div className="w-full overflow-x-auto proforma-table-wrap border-b-[1.5px] border-black">
-        <table className="w-full border-collapse text-[10.5px]">
+      {/* Formal 12-Column Items Table */}
+      <div className="w-full proforma-table-wrap border-b-[1.5px] border-black">
+        <table className="w-full border-collapse text-[10px]">
           <thead>
             <tr className="border-b border-black font-bold text-center bg-white">
-              <th rowSpan={2} className="border-r border-black px-1.5 py-1.5 w-8">
+              <th rowSpan={2} className="border-r border-black px-1 py-1 w-7">
                 S. No.
               </th>
-              <th rowSpan={2} className="border-r border-black px-2 py-1.5">
+              <th rowSpan={2} className="border-r border-black px-1.5 py-1 min-w-[160px]">
                 Description of Goods
               </th>
-              <th rowSpan={2} className="border-r border-black px-1.5 py-1.5">
+              <th rowSpan={2} className="border-r border-black px-1 py-1 w-16">
                 Shade Name
               </th>
-              <th rowSpan={2} className="border-r border-black px-1.5 py-1.5">
+              <th rowSpan={2} className="border-r border-black px-1 py-1 w-14">
                 Shade No
               </th>
-              <th rowSpan={2} className="border-r border-black px-1.5 py-1.5">
+              <th rowSpan={2} className="border-r border-black px-1 py-1 w-14">
                 LOCATION
               </th>
-              <th rowSpan={2} className="border-r border-black px-1 py-1.5 w-11">
+              <th rowSpan={2} className="border-r border-black px-1 py-1 w-9">
                 Chain Set
               </th>
-              <th rowSpan={2} className="border-r border-black px-1 py-1.5 w-9">
+              <th rowSpan={2} className="border-r border-black px-1 py-1 w-8">
                 Qty
               </th>
-              <th colSpan={3} className="border-r border-black border-b border-black px-1 py-1">
+              <th colSpan={3} className="border-r border-black border-b border-black px-1 py-0.5">
                 Size
               </th>
-              <th rowSpan={2} className="border-r border-black px-1.5 py-1.5 w-16">
+              <th rowSpan={2} className="border-r border-black px-1 py-1 w-14">
                 Price per SQ.Ft.
               </th>
-              <th rowSpan={2} className="px-1.5 py-1.5 w-20">
+              <th rowSpan={2} className="px-1.5 py-1 w-[72px]">
                 Amount
               </th>
             </tr>
             <tr className="border-b border-black font-bold text-center bg-white">
-              <th className="border-r border-black px-1 py-1 w-14">Width (Inch)</th>
-              <th className="border-r border-black px-1 py-1 w-14">Length (Inch)</th>
-              <th className="border-r border-black px-1 py-1 w-14">SQ.FT</th>
+              <th className="border-r border-black px-1 py-1 w-11">Width (Inch)</th>
+              <th className="border-r border-black px-1 py-1 w-11">Length (Inch)</th>
+              <th className="border-r border-black px-1 py-1 w-11">SQ.FT</th>
             </tr>
           </thead>
           <tbody>
@@ -1069,24 +1166,24 @@ export function ProformaInvoiceSheet({
               if (kind !== 'blind' || !item) {
                 return (
                   <tr key={key} className="border-b border-black text-center font-bold print-order-item">
-                    <td className="border-r border-black px-1 py-1.5 font-bold tabular-nums">{idx + 1}</td>
-                    <td className="border-r border-black px-2 py-1.5 font-bold uppercase text-left">
+                    <td className="border-r border-black px-1 py-1 font-bold tabular-nums">{idx + 1}</td>
+                    <td className="border-r border-black px-1.5 py-1 font-bold uppercase text-left break-words">
                       {description}
                     </td>
-                    <td className="border-r border-black px-1.5 py-1.5" />
-                    <td className="border-r border-black px-1.5 py-1.5" />
-                    <td className="border-r border-black px-1.5 py-1.5" />
-                    <td className="border-r border-black px-1 py-1.5" />
-                    <td className="border-r border-black px-1 py-1.5 font-bold tabular-nums">
+                    <td className="border-r border-black px-1 py-1" />
+                    <td className="border-r border-black px-1 py-1" />
+                    <td className="border-r border-black px-1 py-1" />
+                    <td className="border-r border-black px-1 py-1" />
+                    <td className="border-r border-black px-1 py-1 font-bold tabular-nums">
                       {qty}
                     </td>
-                    <td className="border-r border-black px-1 py-1.5" />
-                    <td className="border-r border-black px-1 py-1.5" />
-                    <td className="border-r border-black px-1 py-1.5" />
-                    <td className="border-r border-black px-1.5 py-1.5 font-bold tabular-nums text-right">
+                    <td className="border-r border-black px-1 py-1" />
+                    <td className="border-r border-black px-1 py-1" />
+                    <td className="border-r border-black px-1 py-1" />
+                    <td className="border-r border-black px-1 py-1 font-bold tabular-nums text-right">
                       {formatRatePerSqFt(ratePerSqFt)}
                     </td>
-                    <td className="px-1.5 py-1.5 font-bold tabular-nums text-right">
+                    <td className="px-1.5 py-1 font-bold tabular-nums text-right whitespace-nowrap">
                       {formatCurrency(lineAmount)}
                     </td>
                   </tr>
@@ -1096,50 +1193,50 @@ export function ProformaInvoiceSheet({
               const shadeName = formatPiShadeName(item);
               return (
                 <tr key={key} className="border-b border-black text-center font-bold print-order-item">
-                  <td className="border-r border-black px-1 py-1.5 font-bold tabular-nums">{idx + 1}</td>
-                  <td className="border-r border-black px-2 py-1.5 font-bold uppercase text-left">
+                  <td className="border-r border-black px-1 py-1 font-bold tabular-nums">{idx + 1}</td>
+                  <td className="border-r border-black px-1.5 py-1 font-bold uppercase text-left break-words">
                     <div>{description}</div>
                     {filteredSpecs && (
-                      <div className="text-[9.5px] font-bold text-black normal-case mt-0.5">
+                      <div className="text-[9px] font-bold text-black normal-case mt-0.5 leading-snug">
                         {filteredSpecs}
                       </div>
                     )}
                   </td>
-                  <td className="border-r border-black px-1.5 py-1.5 font-bold uppercase">
+                  <td className="border-r border-black px-1 py-1 font-bold uppercase break-words">
                     {shadeName && <div>{shadeName}</div>}
                     {splitLabel && (
                       <div
                         className={`font-bold text-black whitespace-nowrap ${
-                          shadeName ? 'text-[9.5px] mt-0.5' : ''
+                          shadeName ? 'text-[9px] mt-0.5' : ''
                         }`}
                       >
                         {splitLabel}
                       </div>
                     )}
                   </td>
-                  <td className="border-r border-black px-1.5 py-1.5 font-bold tabular-nums whitespace-nowrap">
+                  <td className="border-r border-black px-1 py-1 font-bold tabular-nums break-words">
                     {isCustomizedBlindItem(item) ? '' : formatPiShadeNo(item.materialCode)}
                   </td>
-                  <td className="border-r border-black px-1.5 py-1.5 font-bold uppercase">{item.roomTag}</td>
-                  <td className="border-r border-black px-1 py-1.5 font-bold whitespace-nowrap">
+                  <td className="border-r border-black px-1 py-1 font-bold uppercase break-words">{item.roomTag}</td>
+                  <td className="border-r border-black px-1 py-1 font-bold whitespace-nowrap">
                     {formatChainSetShort(item, row.partIndex, row.isCombinedMultiPart)}
                   </td>
-                  <td className="border-r border-black px-1 py-1.5 font-bold tabular-nums">
+                  <td className="border-r border-black px-1 py-1 font-bold tabular-nums">
                     {qty}
                   </td>
-                  <td className="border-r border-black px-1 py-1.5 font-bold tabular-nums">
+                  <td className="border-r border-black px-1 py-1 font-bold tabular-nums">
                     {(row.displayWidthInches ?? item.widthInches).toFixed(2)}
                   </td>
-                  <td className="border-r border-black px-1 py-1.5 font-bold tabular-nums">
+                  <td className="border-r border-black px-1 py-1 font-bold tabular-nums">
                     {item.heightInches.toFixed(2)}
                   </td>
-                  <td className="border-r border-black px-1 py-1.5 font-bold tabular-nums">
+                  <td className="border-r border-black px-1 py-1 font-bold tabular-nums">
                     {(row.billableSqFt ?? Math.max(12, item.areaSqFt || 0)).toFixed(2)}
                   </td>
-                  <td className="border-r border-black px-1.5 py-1.5 font-bold tabular-nums text-right">
+                  <td className="border-r border-black px-1 py-1 font-bold tabular-nums text-right">
                     {formatRatePerSqFt(ratePerSqFt)}
                   </td>
-                  <td className="px-1.5 py-1.5 font-bold tabular-nums text-right">
+                  <td className="px-1.5 py-1 font-bold tabular-nums text-right whitespace-nowrap">
                     {formatCurrency(lineAmount)}
                   </td>
                 </tr>
@@ -1165,7 +1262,7 @@ export function ProformaInvoiceSheet({
       {/* Bank Details (Left) & Charges/GST Summary (Right) */}
       <div className="grid grid-cols-12 border-b-[1.5px] border-black print-order-summary">
         {/* Left 7 columns */}
-        <div className="col-span-12 sm:col-span-7 border-b sm:border-b-0 sm:border-r border-black flex flex-col justify-between">
+        <div className="col-span-7 border-r border-black flex flex-col justify-between">
           <div>
             <div className="px-2 py-1.5 font-bold border-b border-black">
               Payment should be payable to :-
@@ -1202,7 +1299,7 @@ export function ProformaInvoiceSheet({
         </div>
 
         {/* Right 5 columns */}
-        <div className="col-span-12 sm:col-span-5 text-[10.5px]">
+        <div className="col-span-5 text-[10.5px]">
           <div className="grid grid-cols-12 border-b border-black">
             <div className="col-span-8 px-2 py-1 font-bold text-right border-r border-black">
               Total
@@ -1213,7 +1310,7 @@ export function ProformaInvoiceSheet({
           </div>
           <div className="grid grid-cols-12 border-b border-black">
             <div className="col-span-8 px-2 py-1 font-bold border-r border-black">
-              PELMET CHARGE-@ 60 per Sq.ft
+              PELMET CHARGE-@ 60 RRP/sq.ft
             </div>
             <div className="col-span-4 px-2 py-1 font-bold tabular-nums text-right">
               {items.some((i) => i.withPelmet) ? 'Incl.' : '—'}
@@ -1526,6 +1623,8 @@ export function ProformaInvoiceSheet({
         </div>
         <div className="px-2 py-1 text-right font-bold tabular-nums text-sm text-[#DC2626]">
           {order.orderNumber}
+        </div>
+      </div>
         </div>
       </div>
     </div>

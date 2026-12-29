@@ -482,6 +482,31 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: CustomerLead (PII-isolated early login contact record)
+    function isValidCustomerLead(data) {
+      return data.keys().hasAll([
+        'id', 'email', 'phone', 'contactName', 'companyName', 'dealerCode',
+        'source', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'email', 'phone', 'contactName', 'companyName', 'dealerCode',
+        'source', 'status', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]*$')))
+      && isValidStr(data.email, 3, 150)
+      && isValidStr(data.phone, 0, 20)
+      && data.phone.matches('^$|^[0-9]{10,15}$')
+      && isValidStr(data.contactName, 0, 100)
+      && isValidStr(data.companyName, 0, 120)
+      && isValidStr(data.dealerCode, 0, 40)
+      && data.source in ['otp', 'google', 'firm_setup']
+      && data.status in ['new', 'contacted', 'registered']
+      && (!('notes' in data) || isValidStr(data.notes, 0, 300))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     // Admins collection
     match /admins/{adminId} {
       allow get: if isVerifiedUser() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
@@ -944,6 +969,53 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // Early customer login contact leads (PII strictly restricted to Admin or owning verified user)
+    match /customerLeads/{leadId} {
+      allow get: if isVerifiedUser() && isValidId(leadId) && (isAdmin() || isOwner(leadId));
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(leadId)
+        && isValidCustomerLead(incoming())
+        && incoming().id == leadId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(leadId)
+            && ('uid' in incoming()) && incoming().uid == request.auth.uid
+            && request.auth.token.email is string
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && incoming().status in ['new', 'registered']
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(leadId)
+        && isValidCustomerLead(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'notes', 'contactName', 'companyName', 'dealerCode', 'phone', 'updatedAt'
+          ])) ||
+          (
+            isOwner(leadId)
+            && ('uid' in existing()) && existing().uid == request.auth.uid
+            && incoming().uid == existing().uid
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'phone', 'contactName', 'companyName', 'dealerCode', 'source', 'status', 'updatedAt'
+            ])
+            && incoming().status in ['new', 'registered']
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(leadId);
     }
   }
 }

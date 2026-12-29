@@ -364,3 +364,22 @@ export interface DispatchPhotoRecord {
   note?: string;
   updatedAt: string;
 }
+
+export type CustomerLeadSource = 'otp' | 'google' | 'firm_setup';
+export type CustomerLeadStatus = 'new' | 'contacted' | 'registered';
+
+export interface CustomerLead {
+  id: string;
+  uid?: string;
+  email: string;
+  phone: string;
+  contactName: string;
+  companyName: string;
+  dealerCode: string;
+  source: CustomerLeadSource;
+  status: CustomerLeadStatus;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

@@ -44,7 +44,7 @@ export function LanguageSwitcher({
     <div
       role="group"
       aria-label="Language selection"
-      className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border shrink-0 ${
+      className={`inline-flex items-center gap-0.5 p-0.5 rounded-full border shrink-0 ${
         darkSurface
           ? 'bg-white/10 border-white/20 text-white'
           : 'bg-[#ECEEF1] border-[#D4D8DF] text-[#11161D]'
@@ -53,32 +53,30 @@ export function LanguageSwitcher({
       <button
         type="button"
         onClick={() => setLang('en-IN')}
-        className={`px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+        className={`px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
           lang === 'en-IN'
-            ? darkSurface
-              ? 'bg-white text-[#11161D] shadow-sm'
-              : 'bg-white text-[#11161D] shadow-sm'
+            ? 'bg-white text-[#11161D] shadow-sm'
             : darkSurface
               ? 'text-white/80 hover:text-white'
               : 'text-[#525C68] hover:text-[#11161D]'
         }`}
       >
-        {t.langEnIn}
+        <span className="sm:hidden">EN</span>
+        <span className="hidden sm:inline">{t.langEnIn}</span>
       </button>
       <button
         type="button"
         onClick={() => setLang('gu')}
-        className={`px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+        className={`px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
           lang === 'gu'
-            ? darkSurface
-              ? 'bg-white text-[#11161D] shadow-sm'
-              : 'bg-white text-[#11161D] shadow-sm'
+            ? 'bg-white text-[#11161D] shadow-sm'
             : darkSurface
               ? 'text-white/80 hover:text-white'
               : 'text-[#525C68] hover:text-[#11161D]'
         }`}
       >
-        {t.langGu}
+        <span className="sm:hidden">ગુ</span>
+        <span className="hidden sm:inline">{t.langGu}</span>
       </button>
     </div>
   );

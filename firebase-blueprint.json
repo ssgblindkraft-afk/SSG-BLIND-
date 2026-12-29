@@ -1089,6 +1089,73 @@
         }
       },
       "required": ["apkUrl", "versionLabel", "notes", "updatedAt"]
+    },
+    "CustomerLead": {
+      "title": "CustomerLead",
+      "description": "Early customer login contact record capturing both email and mobile number so Admin can follow up immediately.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{10,15}$"
+        },
+        "contactName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "dealerCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "source": {
+          "type": "string",
+          "enum": ["otp", "google", "firm_setup"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "contacted", "registered"]
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "email", "phone", "contactName", "companyName", "dealerCode", "source", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1147,6 +1214,10 @@
     "/publicConfig/{configId}": {
       "schema": { "$ref": "#/entities/AndroidAppConfig" },
       "description": "Non-PII public app distribution configuration such as the Android APK link."
+    },
+    "/customerLeads/{leadId}": {
+      "schema": { "$ref": "#/entities/CustomerLead" },
+      "description": "PII-protected early login contact records (email + mobile) readable only by Admin or owning verified user."
     }
   }
 }

@@ -531,11 +531,52 @@ export function BlindConfigurator({
               </span>
             </div>
             <div className="flex items-center justify-between text-[#525C68]">
-              <span>{t.cfgPelmetSelectionRow(withPelmet)}</span>
+              <span>
+                {t.cfgPelmetSelectionRow(withPelmet)}
+                {withPelmet && product.pelmetRatePerSqFt
+                  ? ` (+${formatCurrency(
+                      discountPercent > 0
+                        ? applyTradeDiscount(product.pelmetRatePerSqFt, discountPercent)
+                        : product.pelmetRatePerSqFt
+                    )}/${t.cfgSqFt}${discountPercent > 0 ? ' net' : ''})`
+                  : ''}
+              </span>
               <span className="font-mono text-[#11161D] tabular-nums">
                 {withPelmet ? `+${formatCurrency(activePelmetAddonCost)}` : formatCurrency(0)}
               </span>
             </div>
+            {material && (
+              <div className="flex items-center justify-between text-[#1D4ED8] bg-[#EFF6FF]/80 border border-[#BFDBFE] rounded-md px-2 py-1 font-medium">
+                <span>
+                  Effective Rate / {t.cfgSqFt} ({withPelmet ? t.qoPelmetWith : t.qoPelmetWithout})
+                </span>
+                <span className="font-mono font-bold tabular-nums">
+                  {(() => {
+                    const baseRate = discountPercent > 0
+                      ? applyTradeDiscount(material.ratePerSqFt, discountPercent)
+                      : material.ratePerSqFt;
+                    const pelmetSqFtRate =
+                      withPelmet && product.pelmetRatePerSqFt
+                        ? discountPercent > 0
+                          ? applyTradeDiscount(product.pelmetRatePerSqFt, discountPercent)
+                          : product.pelmetRatePerSqFt
+                        : withPelmet && chargeableSqFt > 0 && activePelmetAddonCost > 0
+                          ? Number(
+                              (
+                                (discountPercent > 0
+                                  ? applyTradeDiscount(activePelmetAddonCost, discountPercent)
+                                  : activePelmetAddonCost) / chargeableSqFt
+                              ).toFixed(2)
+                            )
+                          : 0;
+                    const totalSqFtRate = Number((baseRate + pelmetSqFtRate).toFixed(2));
+                    return pelmetSqFtRate > 0
+                      ? `${formatCurrency(totalSqFtRate)}/${t.cfgSqFt} (${formatCurrency(baseRate)} + ${formatCurrency(pelmetSqFtRate)})`
+                      : `${formatCurrency(totalSqFtRate)}/${t.cfgSqFt}`;
+                  })()}
+                </span>
+              </div>
+            )}
             {controlSide === 'Motorized' && (
               <div className="flex items-center justify-between text-[#525C68]">
                 <span>{t.cfgControlDrive} ({t.cfgMotorised})</span>
@@ -590,14 +631,6 @@ export function BlindConfigurator({
               </span>
               <span className="font-mono text-[#11161D] tabular-nums">
                 +{formatCurrency(validQuantity ? gstInfo.gstAmount : 0)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-[#525C68]">
-              <span>
-                {t.wtEstWeightLabel} ({t.wtGramsPerSqFtShort(weightInfo.gramsPerSqFt)})
-              </span>
-              <span className="font-mono text-[#11161D] tabular-nums">
-                {weightInfo.lineWeightKg.toFixed(2)} {t.wtUnitKg}
               </span>
             </div>
             <p className="text-[11px] text-[#525C68] pt-1 leading-relaxed">

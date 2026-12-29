@@ -1790,6 +1790,10 @@
     border-color: #3b82f6;
   }
 
+  .border-\[\#16A34A\] {
+    border-color: #16a34a;
+  }
+
   .border-\[\#22C55E\] {
     border-color: #22c55e;
   }
@@ -4477,6 +4481,10 @@
       color: #1d4ed8;
     }
 
+    .hover\:text-\[\#1E40AF\]:hover {
+      color: #1e40af;
+    }
+
     .hover\:text-\[\#11161D\]:hover {
       color: #11161d;
     }
@@ -4591,6 +4599,10 @@
 
   .active\:bg-slate-300:active {
     background-color: var(--color-slate-300);
+  }
+
+  .disabled\:cursor-default:disabled {
+    cursor: default;
   }
 
   .disabled\:cursor-not-allowed:disabled {
@@ -4778,6 +4790,10 @@
 
     .sm\:w-52 {
       width: calc(var(--spacing) * 52);
+    }
+
+    .sm\:w-64 {
+      width: calc(var(--spacing) * 64);
     }
 
     .sm\:w-96 {

@@ -36,6 +36,7 @@ import {
   auth,
   db,
   handleFirestoreError,
+  isTransientFirestoreOfflineError,
 } from '../firebase';
 import { apiRequest } from '../api';
 import type {
@@ -46,6 +47,9 @@ import type {
   CustomProductDefinition,
   DispatchPhotoRecord,
   CustomProductField,
+  CustomerLead,
+  CustomerLeadSource,
+  CustomerLeadStatus,
   DealerAccount,
   DealerEmailMember,
   DealerPhoneMember,
@@ -3715,53 +3719,101 @@ export async function markNotificationRead(notifId: string): Promise<void> {
 // Global Transport & Courier Settings
 // ---------------------------------------------------------------------------
 
-export async function fetchTransportSettings(): Promise<TransportSettings> {
+const TRANSPORT_SETTINGS_CACHE_KEY = 'ssg_transport_settings_cache_v1';
+
+function sanitizeTransportSettingsRecord(
+  data?: Partial<TransportSettings> | null
+): TransportSettings {
+  return {
+    woodenGramsPerSqFt: clampNum(
+      data?.woodenGramsPerSqFt,
+      10,
+      5000,
+      DEFAULT_TRANSPORT_SETTINGS.woodenGramsPerSqFt
+    ),
+    romanGramsPerSqFt: clampNum(
+      data?.romanGramsPerSqFt,
+      10,
+      5000,
+      DEFAULT_TRANSPORT_SETTINGS.romanGramsPerSqFt
+    ),
+    rollerGramsPerSqFt: clampNum(
+      data?.rollerGramsPerSqFt,
+      10,
+      5000,
+      DEFAULT_TRANSPORT_SETTINGS.rollerGramsPerSqFt
+    ),
+    zebraGramsPerSqFt: clampNum(
+      data?.zebraGramsPerSqFt,
+      10,
+      5000,
+      DEFAULT_TRANSPORT_SETTINGS.zebraGramsPerSqFt
+    ),
+    ratePerKg: clampNum(data?.ratePerKg, 0, 5000, DEFAULT_TRANSPORT_SETTINGS.ratePerKg),
+    outOfGujaratRatePerKg: clampNum(
+      data?.outOfGujaratRatePerKg,
+      0,
+      5000,
+      DEFAULT_TRANSPORT_SETTINGS.outOfGujaratRatePerKg ?? 65
+    ),
+    minimumCharge: clampNum(data?.minimumCharge, 0, 100000, DEFAULT_TRANSPORT_SETTINGS.minimumCharge),
+  };
+}
+
+function readCachedTransportSettings(): TransportSettings | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(TRANSPORT_SETTINGS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<TransportSettings>;
+    return sanitizeTransportSettingsRecord(parsed);
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedTransportSettings(settings: TransportSettings): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(TRANSPORT_SETTINGS_CACHE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota / restricted mode errors
+  }
+}
+
+export async function fetchTransportSettings(token?: string | null): Promise<TransportSettings> {
   const path = 'settings/transport';
   try {
     const snap = await getDoc(doc(db, 'settings', 'transport'));
-    if (!snap.exists()) return DEFAULT_TRANSPORT_SETTINGS;
-    const data = snap.data();
-    return {
-      woodenGramsPerSqFt: clampNum(
-        data.woodenGramsPerSqFt,
-        10,
-        5000,
-        DEFAULT_TRANSPORT_SETTINGS.woodenGramsPerSqFt
-      ),
-      romanGramsPerSqFt: clampNum(
-        data.romanGramsPerSqFt,
-        10,
-        5000,
-        DEFAULT_TRANSPORT_SETTINGS.romanGramsPerSqFt
-      ),
-      rollerGramsPerSqFt: clampNum(
-        data.rollerGramsPerSqFt,
-        10,
-        5000,
-        DEFAULT_TRANSPORT_SETTINGS.rollerGramsPerSqFt
-      ),
-      zebraGramsPerSqFt: clampNum(
-        data.zebraGramsPerSqFt,
-        10,
-        5000,
-        DEFAULT_TRANSPORT_SETTINGS.zebraGramsPerSqFt
-      ),
-      ratePerKg: clampNum(data.ratePerKg, 0, 5000, DEFAULT_TRANSPORT_SETTINGS.ratePerKg),
-      outOfGujaratRatePerKg: clampNum(
-        data.outOfGujaratRatePerKg,
-        0,
-        5000,
-        DEFAULT_TRANSPORT_SETTINGS.outOfGujaratRatePerKg ?? 65
-      ),
-      minimumCharge: clampNum(
-        data.minimumCharge,
-        0,
-        100000,
-        DEFAULT_TRANSPORT_SETTINGS.minimumCharge
-      ),
-    };
+    if (!snap.exists()) {
+      const cached = readCachedTransportSettings();
+      return cached || DEFAULT_TRANSPORT_SETTINGS;
+    }
+    const clean = sanitizeTransportSettingsRecord(snap.data() as Partial<TransportSettings>);
+    writeCachedTransportSettings(clean);
+    return clean;
   } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
+    if (!isTransientFirestoreOfflineError(err)) {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+    const fallbackToken =
+      token || (await auth.currentUser?.getIdToken().catch(() => null)) || null;
+    if (fallbackToken) {
+      try {
+        const res = await apiRequest<{ transportSettings?: Partial<TransportSettings> }>(
+          '/api/transport-settings',
+          fallbackToken
+        );
+        if (res?.transportSettings) {
+          const clean = sanitizeTransportSettingsRecord(res.transportSettings);
+          writeCachedTransportSettings(clean);
+          return clean;
+        }
+      } catch {
+        // Fall through to cached or default settings
+      }
+    }
+    return readCachedTransportSettings() || DEFAULT_TRANSPORT_SETTINGS;
   }
 }
 
@@ -3785,6 +3837,7 @@ export async function saveTransportSettings(
       ...clean,
       updatedAt: serverTimestamp(),
     });
+    writeCachedTransportSettings(clean);
     return clean;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -3905,4 +3958,169 @@ export async function saveAdminAndroidAppConfig(draft: {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+function mapCustomerLeadDoc(id: string, data: Record<string, unknown>): CustomerLead {
+  const rawSource = String(data.source || 'google');
+  const source: CustomerLeadSource =
+    rawSource === 'otp' || rawSource === 'firm_setup' ? rawSource : 'google';
+  const rawStatus = String(data.status || 'new');
+  const status: CustomerLeadStatus =
+    rawStatus === 'contacted' || rawStatus === 'registered' ? rawStatus : 'new';
+  return {
+    id,
+    uid: typeof data.uid === 'string' && data.uid ? data.uid : undefined,
+    email: typeof data.email === 'string' ? data.email : '',
+    phone: typeof data.phone === 'string' ? data.phone : '',
+    contactName: typeof data.contactName === 'string' ? data.contactName : '',
+    companyName: typeof data.companyName === 'string' ? data.companyName : '',
+    dealerCode: typeof data.dealerCode === 'string' ? data.dealerCode : '',
+    source,
+    status,
+    notes: typeof data.notes === 'string' ? data.notes : '',
+    createdAt: tsToIso(data.createdAt),
+    updatedAt: tsToIso(data.updatedAt),
+  };
+}
+
+export async function upsertCustomerLead(params: {
+  uid: string;
+  email: string;
+  phone?: string;
+  contactName?: string;
+  companyName?: string;
+  dealerCode?: string;
+  source: CustomerLeadSource;
+  status?: 'new' | 'registered';
+}): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || fbUser.uid !== params.uid) return;
+  const email = normalizeEmail(params.email || fbUser.email || '');
+  if (!email) return;
+  const cleanPhone = params.phone ? normalizePhone10(params.phone) || '' : '';
+  const safeId = params.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+
+  const ref = doc(db, 'customerLeads', safeId);
+  const path = `customerLeads/${safeId}`;
+  try {
+    const existingSnap = await getDoc(ref).catch(() => null);
+    const contactName = clampStr(params.contactName || fbUser.displayName || '', 100);
+    const companyName = clampStr(params.companyName || '', 120);
+    const dealerCode = clampStr((params.dealerCode || '').toUpperCase(), 40);
+    const targetStatus: 'new' | 'registered' = params.status === 'registered' ? 'registered' : 'new';
+
+    if (existingSnap && existingSnap.exists()) {
+      const ex = existingSnap.data() || {};
+      const nextPhone = cleanPhone || (typeof ex.phone === 'string' ? ex.phone : '');
+      const nextContact = contactName || (typeof ex.contactName === 'string' ? ex.contactName : '');
+      const nextCompany = companyName || (typeof ex.companyName === 'string' ? ex.companyName : '');
+      const nextCode = dealerCode || (typeof ex.dealerCode === 'string' ? ex.dealerCode : '');
+      const exStatus = String(ex.status || 'new');
+      const nextStatus: 'new' | 'registered' =
+        targetStatus === 'registered' || exStatus === 'registered' ? 'registered' : 'new';
+      // Skip no-op update if nothing meaningful changed
+      if (
+        nextPhone === (ex.phone || '') &&
+        nextContact === (ex.contactName || '') &&
+        nextCompany === (ex.companyName || '') &&
+        nextCode === (ex.dealerCode || '') &&
+        nextStatus === exStatus
+      ) {
+        return;
+      }
+      await updateDoc(ref, {
+        phone: nextPhone,
+        contactName: nextContact,
+        companyName: nextCompany,
+        dealerCode: nextCode,
+        source: params.source,
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    await setDoc(ref, {
+      id: safeId,
+      uid: params.uid,
+      email: clampStr(email, 150),
+      phone: cleanPhone,
+      contactName,
+      companyName,
+      dealerCode,
+      source: params.source,
+      status: targetStatus,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    // Non-blocking warning so login flow never breaks on transient Firestore rules/network delay
+    console.warn('Customer lead capture warning:', path, err);
+  }
+}
+
+export function subscribeCustomerLeads(
+  onChange: (leads: CustomerLead[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'customerLeads'), orderBy('updatedAt', 'desc'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => mapCustomerLeadDoc(d.id, d.data() as Record<string, unknown>));
+      onChange(list);
+    },
+    (err) => {
+      console.warn('Customer leads subscription warning:', err);
+    }
+  );
+}
+
+export async function fetchCustomerLeads(): Promise<CustomerLead[]> {
+  try {
+    const q = query(collection(db, 'customerLeads'), orderBy('updatedAt', 'desc'), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapCustomerLeadDoc(d.id, d.data() as Record<string, unknown>));
+  } catch (err) {
+    console.warn('Customer leads fetch warning:', err);
+    return [];
+  }
+}
+
+export async function updateCustomerLeadAdmin(
+  leadId: string,
+  patch: Partial<Pick<CustomerLead, 'status' | 'notes' | 'contactName' | 'companyName' | 'dealerCode' | 'phone'>>
+): Promise<void> {
+  const safeId = leadId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+  const path = `customerLeads/${safeId}`;
+  const updatePayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.status) updatePayload.status = patch.status;
+  if (typeof patch.notes === 'string') updatePayload.notes = clampStr(patch.notes, 300);
+  if (typeof patch.contactName === 'string') updatePayload.contactName = clampStr(patch.contactName, 100);
+  if (typeof patch.companyName === 'string') updatePayload.companyName = clampStr(patch.companyName, 120);
+  if (typeof patch.dealerCode === 'string') updatePayload.dealerCode = clampStr(patch.dealerCode.toUpperCase(), 40);
+  if (typeof patch.phone === 'string') {
+    const p = normalizePhone10(patch.phone);
+    updatePayload.phone = p ?? patch.phone.replace(/\D/g, '').slice(0, 15);
+  }
+  try {
+    await updateDoc(doc(db, 'customerLeads', safeId), updatePayload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCustomerLeadAdmin(leadId: string): Promise<void> {
+  const safeId = leadId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+  const path = `customerLeads/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'customerLeads', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 

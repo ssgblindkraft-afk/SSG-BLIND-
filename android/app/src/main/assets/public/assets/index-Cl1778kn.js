@@ -612,7 +612,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-3csiI4gF.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-DyJ1IXLr.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -21974,7 +21974,7 @@ _setExternalJSProvider({
 });
 registerAuth("Browser");
 // node_modules/@capgo/capacitor-social-login/dist/esm/index.js
-var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-DWynxTzU.js").then((m) => new m.SocialLoginWeb()), []) });
+var SocialLogin = registerPlugin("SocialLogin", { web: () => __vitePreload(() => import("./web-WNFJaj_l.js").then((m) => new m.SocialLoginWeb()), []) });
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -22415,6 +22415,28 @@ var FileText = createLucideIcon("file-text", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Globe = createLucideIcon("globe", [
+	["circle", {
+		cx: "12",
+		cy: "12",
+		r: "10",
+		key: "1mglay"
+	}],
+	["path", {
+		d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20",
+		key: "13o1zl"
+	}],
+	["path", {
+		d: "M2 12h20",
+		key: "9i4pu4"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Hexagon = createLucideIcon("hexagon", [["path", {
 	d: "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z",
 	key: "yt0hxn"
@@ -22719,6 +22741,16 @@ var Pencil = createLucideIcon("pencil", [["path", {
 }], ["path", {
 	d: "m15 5 4 4",
 	key: "1mk7zo"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Phone = createLucideIcon("phone", [["path", {
+	d: "M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384",
+	key: "9njp5v"
 }]]);
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -53036,6 +53068,7 @@ var ZEBRA_MATERIALS = [
 var COMPANY_LOGO_URL = "/assets/ssg-logo-white.png";
 var COMPANY_PHONE = "91-9724040908";
 var COMPANY_EMAIL = "ssgblindkraft@gmail.com";
+var COMPANY_WEBSITE_URL = "https://ssgblindkraft.com";
 var SHADE_CATEGORIES = [
 	"Roller Ready (With Pelmet)",
 	"Roller Ready (Without Pelmet)",
@@ -56374,6 +56407,121 @@ async function saveAdminAndroidAppConfig(draft) {
 		};
 	} catch (err) {
 		handleFirestoreError(err, OperationType.WRITE, path);
+	}
+}
+function mapCustomerLeadDoc(id, data) {
+	const rawSource = String(data.source || "google");
+	const source = rawSource === "otp" || rawSource === "firm_setup" ? rawSource : "google";
+	const rawStatus = String(data.status || "new");
+	const status = rawStatus === "contacted" || rawStatus === "registered" ? rawStatus : "new";
+	return {
+		id,
+		uid: typeof data.uid === "string" && data.uid ? data.uid : void 0,
+		email: typeof data.email === "string" ? data.email : "",
+		phone: typeof data.phone === "string" ? data.phone : "",
+		contactName: typeof data.contactName === "string" ? data.contactName : "",
+		companyName: typeof data.companyName === "string" ? data.companyName : "",
+		dealerCode: typeof data.dealerCode === "string" ? data.dealerCode : "",
+		source,
+		status,
+		notes: typeof data.notes === "string" ? data.notes : "",
+		createdAt: tsToIso(data.createdAt),
+		updatedAt: tsToIso(data.updatedAt)
+	};
+}
+async function upsertCustomerLead(params) {
+	const fbUser = auth.currentUser;
+	if (!fbUser || fbUser.uid !== params.uid) return;
+	const email = normalizeEmail(params.email || fbUser.email || "");
+	if (!email) return;
+	const cleanPhone = params.phone ? normalizePhone10(params.phone) || "" : "";
+	const safeId = params.uid.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 128);
+	if (!safeId) return;
+	const ref = doc(db, "customerLeads", safeId);
+	const path = `customerLeads/${safeId}`;
+	try {
+		const existingSnap = await getDoc(ref).catch(() => null);
+		const contactName = clampStr(params.contactName || fbUser.displayName || "", 100);
+		const companyName = clampStr(params.companyName || "", 120);
+		const dealerCode = clampStr((params.dealerCode || "").toUpperCase(), 40);
+		const targetStatus = params.status === "registered" ? "registered" : "new";
+		if (existingSnap && existingSnap.exists()) {
+			const ex = existingSnap.data() || {};
+			const nextPhone = cleanPhone || (typeof ex.phone === "string" ? ex.phone : "");
+			const nextContact = contactName || (typeof ex.contactName === "string" ? ex.contactName : "");
+			const nextCompany = companyName || (typeof ex.companyName === "string" ? ex.companyName : "");
+			const nextCode = dealerCode || (typeof ex.dealerCode === "string" ? ex.dealerCode : "");
+			const exStatus = String(ex.status || "new");
+			const nextStatus = targetStatus === "registered" || exStatus === "registered" ? "registered" : "new";
+			if (nextPhone === (ex.phone || "") && nextContact === (ex.contactName || "") && nextCompany === (ex.companyName || "") && nextCode === (ex.dealerCode || "") && nextStatus === exStatus) return;
+			await updateDoc(ref, {
+				phone: nextPhone,
+				contactName: nextContact,
+				companyName: nextCompany,
+				dealerCode: nextCode,
+				source: params.source,
+				status: nextStatus,
+				updatedAt: serverTimestamp()
+			});
+			return;
+		}
+		await setDoc(ref, {
+			id: safeId,
+			uid: params.uid,
+			email: clampStr(email, 150),
+			phone: cleanPhone,
+			contactName,
+			companyName,
+			dealerCode,
+			source: params.source,
+			status: targetStatus,
+			createdAt: serverTimestamp(),
+			updatedAt: serverTimestamp()
+		});
+	} catch (err) {
+		console.warn("Customer lead capture warning:", path, err);
+	}
+}
+function subscribeCustomerLeads(onChange) {
+	return onSnapshot(query(collection(db, "customerLeads"), orderBy("updatedAt", "desc"), limit(200)), (snap) => {
+		onChange(snap.docs.map((d) => mapCustomerLeadDoc(d.id, d.data())));
+	}, (err) => {
+		console.warn("Customer leads subscription warning:", err);
+	});
+}
+async function fetchCustomerLeads() {
+	try {
+		return (await getDocs(query(collection(db, "customerLeads"), orderBy("updatedAt", "desc"), limit(200)))).docs.map((d) => mapCustomerLeadDoc(d.id, d.data()));
+	} catch (err) {
+		console.warn("Customer leads fetch warning:", err);
+		return [];
+	}
+}
+async function updateCustomerLeadAdmin(leadId, patch) {
+	const safeId = leadId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 128);
+	if (!safeId) return;
+	const path = `customerLeads/${safeId}`;
+	const updatePayload = { updatedAt: serverTimestamp() };
+	if (patch.status) updatePayload.status = patch.status;
+	if (typeof patch.notes === "string") updatePayload.notes = clampStr(patch.notes, 300);
+	if (typeof patch.contactName === "string") updatePayload.contactName = clampStr(patch.contactName, 100);
+	if (typeof patch.companyName === "string") updatePayload.companyName = clampStr(patch.companyName, 120);
+	if (typeof patch.dealerCode === "string") updatePayload.dealerCode = clampStr(patch.dealerCode.toUpperCase(), 40);
+	if (typeof patch.phone === "string") updatePayload.phone = normalizePhone10(patch.phone) ?? patch.phone.replace(/\D/g, "").slice(0, 15);
+	try {
+		await updateDoc(doc(db, "customerLeads", safeId), updatePayload);
+	} catch (err) {
+		handleFirestoreError(err, OperationType.UPDATE, path);
+	}
+}
+async function deleteCustomerLeadAdmin(leadId) {
+	const safeId = leadId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 128);
+	if (!safeId) return;
+	const path = `customerLeads/${safeId}`;
+	try {
+		await deleteDoc(doc(db, "customerLeads", safeId));
+	} catch (err) {
+		handleFirestoreError(err, OperationType.DELETE, path);
 	}
 }
 // src/data/cataloguePhotos.ts
@@ -59728,7 +59876,8 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 	const [onboardingToken, setOnboardingToken] = (0, import_react.useState)("");
 	const [resumingState, setResumingState] = (0, import_react.useState)(true);
 	const [otpSubStep, setOtpSubStep] = (0, import_react.useState)("identifier");
-	const [identifierInput, setIdentifierInput] = (0, import_react.useState)("");
+	const [otpEmailInput, setOtpEmailInput] = (0, import_react.useState)("");
+	const [otpPhoneInput, setOtpPhoneInput] = (0, import_react.useState)("");
 	const [otpPhoneForEmailBind, setOtpPhoneForEmailBind] = (0, import_react.useState)("");
 	const [otpEmailForBind, setOtpEmailForBind] = (0, import_react.useState)("");
 	const [otpChallengeId, setOtpChallengeId] = (0, import_react.useState)("");
@@ -59742,6 +59891,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 	const [firmName, setFirmName] = (0, import_react.useState)("");
 	const [contactName, setContactName] = (0, import_react.useState)("");
 	const [phoneInput, setPhoneInput] = (0, import_react.useState)("");
+	const [savingMobileStep, setSavingMobileStep] = (0, import_react.useState)(false);
 	const [pendingDealer, setPendingDealer] = (0, import_react.useState)(null);
 	const [pendingStatusToken, setPendingStatusToken] = (0, import_react.useState)("");
 	const [loading, setLoading] = (0, import_react.useState)(false);
@@ -59860,7 +60010,15 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 					setOnboardingToken(idToken);
 					setVerifiedEmail(email);
 					setContactName(fbUser.displayName || "");
-					setStep("firm");
+					upsertCustomerLead({
+						uid,
+						email,
+						phone: "",
+						contactName: fbUser.displayName || "",
+						source: "google",
+						status: "new"
+					});
+					setStep("mobile");
 					return;
 				}
 				const savedPendingToken = readPendingStatusToken();
@@ -60015,13 +60173,19 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 		if (otpBusy) return;
 		setAuthError("");
 		setInfoMessage("");
+		const cleanEmail = (otpSubStep === "needs_email" ? otpEmailForBind : otpEmailInput).trim().toLowerCase();
+		const phoneDigits = (otpSubStep === "needs_email" ? otpPhoneForEmailBind : otpPhoneInput).replace(/\D/g, "");
+		const normalizedPhone10 = phoneDigits.length === 10 ? phoneDigits : phoneDigits.length === 12 && phoneDigits.startsWith("91") ? phoneDigits.slice(2) : phoneDigits.length === 11 && phoneDigits.startsWith("0") ? phoneDigits.slice(1) : "";
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+			setAuthError("Please enter a valid Email Address.");
+			return;
+		}
+		if (!normalizedPhone10) {
+			setAuthError("Please enter a valid 10-digit Mobile Number.");
+			return;
+		}
 		setOtpBusy(true);
 		try {
-			const cleanedId = identifierInput.trim();
-			const payload = otpSubStep === "needs_email" ? {
-				email: otpEmailForBind.trim().toLowerCase(),
-				phone: otpPhoneForEmailBind.trim()
-			} : { identifier: cleanedId.includes("@") ? cleanedId.toLowerCase() : cleanedId.replace(/\s+/g, "") };
 			const res = await authFetchWithRetry(resolveApiUrl("/api/auth/dealer/send-otp"), {
 				method: "POST",
 				headers: {
@@ -60029,14 +60193,17 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 					"X-Requested-With": "XMLHttpRequest"
 				},
 				credentials: "include",
-				body: JSON.stringify(payload)
+				body: JSON.stringify({
+					email: cleanEmail,
+					phone: normalizedPhone10
+				})
 			}, 15e3, 1);
 			const data = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(data?.error || "Could not send OTP.");
 			if (data.status === "needs_email") {
-				setOtpPhoneForEmailBind(data.phone || identifierInput.trim());
+				setOtpPhoneForEmailBind(data.phone || normalizedPhone10);
 				setOtpSubStep("needs_email");
-				setInfoMessage(`Mobile +91 ${data.phone || identifierInput.trim()} is not linked to an account yet. Enter your Email ID to verify.`);
+				setInfoMessage(`Mobile +91 ${data.phone || normalizedPhone10} is not linked to an account yet. Enter your Email ID to verify.`);
 				return;
 			}
 			setOtpChallengeId(data.challengeId || "");
@@ -60044,12 +60211,59 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 			setOtpDeliveryMode(data.deliveryMode === "preview" ? "preview" : "email");
 			setOtpPreviewCode(data.previewOtp || "");
 			setOtpCodeInput("");
-			if (data.phone) setOtpPhoneForEmailBind(data.phone);
+			setVerifiedEmail(cleanEmail);
+			setPhoneInput(data.phone || normalizedPhone10);
+			setOtpPhoneForEmailBind(data.phone || normalizedPhone10);
 			setOtpSubStep("verify_otp");
 		} catch (err) {
 			setAuthError(formatFriendlyAuthError(err, "Unable to send OTP. Please try again."));
 		} finally {
 			setOtpBusy(false);
+		}
+	}
+	async function handleSaveMobileLead(e) {
+		e.preventDefault();
+		setAuthError("");
+		const digits = phoneInput.replace(/\D/g, "");
+		const normalizedPhone10 = digits.length === 10 ? digits : digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits.length === 11 && digits.startsWith("0") ? digits.slice(1) : "";
+		if (!normalizedPhone10) {
+			setAuthError("Please enter a valid 10-digit Mobile Number.");
+			return;
+		}
+		setSavingMobileStep(true);
+		try {
+			setPhoneInput(normalizedPhone10);
+			const fbUser = auth.currentUser;
+			const emailToSave = verifiedEmail.trim().toLowerCase() || fbUser?.email?.toLowerCase() || "";
+			const nameToSave = contactName.trim() || fbUser?.displayName || "";
+			let bearer = onboardingToken;
+			if (!bearer && fbUser) bearer = await fbUser.getIdToken().catch(() => "");
+			await Promise.allSettled([fbUser ? upsertCustomerLead({
+				uid: fbUser.uid,
+				email: emailToSave,
+				phone: normalizedPhone10,
+				contactName: nameToSave,
+				source: "google",
+				status: "new"
+			}) : Promise.resolve(), bearer ? fetch(resolveApiUrl("/api/auth/dealer/capture-contact"), {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"X-Requested-With": "XMLHttpRequest",
+					Authorization: `Bearer ${bearer}`
+				},
+				credentials: "include",
+				body: JSON.stringify({
+					email: emailToSave,
+					phone: normalizedPhone10,
+					contactName: nameToSave,
+					source: "google",
+					status: "new"
+				})
+			}) : Promise.resolve()]);
+			setStep("firm");
+		} finally {
+			setSavingMobileStep(false);
 		}
 	}
 	async function handleResendOtp() {
@@ -60192,16 +60406,28 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				savePendingStatusToken(null);
 				onDealerLogin(data.token, finalDealer, finalDealer.phone, finalDealer.email, data.sessionEnvelope);
 			} else {
-				if (fbUser) await submitNewDealerSignup({
-					uid: fbUser.uid,
-					email: verifiedEmail || fbUser.email || "",
-					contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
-					dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
-					companyName: firmName.trim(),
-					phone: phoneInput.trim()
-				}).catch((err) => {
-					console.warn("Firestore signup mirror warning:", err);
-				});
+				if (fbUser) {
+					await submitNewDealerSignup({
+						uid: fbUser.uid,
+						email: verifiedEmail || fbUser.email || "",
+						contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
+						dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
+						companyName: firmName.trim(),
+						phone: phoneInput.trim()
+					}).catch((err) => {
+						console.warn("Firestore signup mirror warning:", err);
+					});
+					upsertCustomerLead({
+						uid: fbUser.uid,
+						email: verifiedEmail || fbUser.email || "",
+						phone: phoneInput.trim(),
+						contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
+						companyName: firmName.trim(),
+						dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
+						source: "firm_setup",
+						status: "registered"
+					});
+				}
 				const pendingObj = data.dealer || {
 					uid: fbUser?.uid || `dealer-${data.dealerCode || dealerCode.trim().toUpperCase()}`,
 					dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
@@ -60363,7 +60589,15 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 			setOnboardingToken(idToken);
 			setVerifiedEmail(email);
 			setContactName(user.displayName || "");
-			setStep("firm");
+			upsertCustomerLead({
+				uid,
+				email,
+				phone: "",
+				contactName: user.displayName || "",
+				source: "google",
+				status: "new"
+			});
+			setStep("mobile");
 		} catch (err) {
 			const friendly = formatFriendlyAuthError(err, "Google sign-in could not be completed. Please try again.");
 			if (friendly) setAuthError(friendly);
@@ -60665,7 +60899,7 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 									children: entryMode === "google" ? "SSG Dealer Sign In" : "SSG OTP Login"
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 									className: "text-xs sm:text-sm font-medium text-slate-600 leading-relaxed",
-									children: entryMode === "google" ? "Instant verification with SSG Partner Google Sign-In. First-time buyers complete a quick firm setup." : "Enter your registered Mobile Number or Email Address to verify and access your SSG wholesale account."
+									children: entryMode === "google" ? "Instant verification with SSG Partner Google Sign-In. First-time buyers share their mobile number next." : "Enter your Email Address and 10-Digit Mobile Number to continue — both help us share rates & quick approval."
 								})] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "grid grid-cols-2 gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl",
@@ -60838,18 +61072,46 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 											onChange: (e) => setOtpEmailForBind(e.target.value),
 											placeholder: "yourfirm@gmail.com",
 											className: "w-full px-3.5 py-2.5 text-sm font-semibold bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm"
-										})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-											className: "block text-xs font-bold text-slate-900 mb-1",
-											children: "Email ID or 10-Digit Mobile Number *"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											type: "text",
-											required: true,
-											maxLength: 150,
-											value: identifierInput,
-											onChange: (e) => setIdentifierInput(e.target.value),
-											placeholder: "e.g. firm@gmail.com or 98XXXXXXXX",
-											className: "w-full px-3.5 py-2.5 text-sm font-semibold bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm"
-										})] }),
+										})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "space-y-3",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+													className: "block text-xs font-bold text-slate-900 mb-1",
+													children: "Email Address *"
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+													type: "email",
+													required: true,
+													maxLength: 150,
+													value: otpEmailInput,
+													onChange: (e) => setOtpEmailInput(e.target.value),
+													placeholder: "e.g. yourfirm@gmail.com",
+													className: "w-full px-3.5 py-2.5 text-sm font-semibold bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm"
+												})] }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+													className: "block text-xs font-bold text-slate-900 mb-1",
+													children: "10-Digit Mobile Number *"
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "px-3 py-2.5 text-sm font-mono font-bold text-slate-700 bg-slate-100 border-2 border-r-0 border-slate-300 rounded-l-xl",
+														children: "+91"
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+														type: "tel",
+														inputMode: "numeric",
+														required: true,
+														maxLength: 10,
+														value: otpPhoneInput,
+														onChange: (e) => setOtpPhoneInput(e.target.value.replace(/\D/g, "").slice(0, 10)),
+														placeholder: "98XXXXXXXX",
+														className: "w-full px-3.5 py-2.5 text-sm font-mono font-bold bg-white border-2 border-slate-300 rounded-r-xl focus:outline-none focus:border-blue-600 shadow-sm"
+													})]
+												})] }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "text-[11px] text-slate-500 font-medium",
+													children: "Our SSG sales team uses your Email & Mobile to assist you with wholesale pricing and quick account activation."
+												})
+											]
+										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "submit",
 											disabled: otpBusy,
@@ -60870,6 +61132,108 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 								})
 							]
 						}, "dealer-view"),
+						step === "mobile" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+							onSubmit: handleSaveMobileLead,
+							className: "ssg-card-enter space-y-4",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "relative -mx-5 -mt-5 sm:-mx-7 sm:-mt-7 mb-1 rounded-t-2xl overflow-hidden bg-[#0F172A] h-24 flex items-end p-4 sm:px-6 border-b border-blue-900/50",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+											src: BACKDROP_BLIND_4,
+											alt: "SSG Window Blinds",
+											referrerPolicy: "no-referrer",
+											className: "absolute inset-0 w-full h-full object-cover opacity-45"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "absolute inset-0 bg-gradient-to-r from-[#0F172A]/95 via-[#0F172A]/80 to-[#1D4ED8]/45" }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "relative z-10 flex items-center gap-2.5",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+												src: "/assets/ssg-logo-white.png",
+												alt: "SSG Logo",
+												referrerPolicy: "no-referrer",
+												className: "h-9 w-9 rounded-lg bg-white object-contain p-0.5 border border-white/40 shrink-0"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "block text-[10px] font-bold tracking-widest text-blue-200 uppercase",
+												children: "Step 1 of 2 · Quick Contact"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "block text-sm font-extrabold text-white leading-tight",
+												children: "Enter Your Mobile Number"
+											})] })]
+										})
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+									className: "text-xl font-extrabold tracking-tight text-slate-900",
+									children: "Share Your WhatsApp / Mobile"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-xs font-semibold text-slate-600 mt-1 leading-relaxed",
+									children: [
+										"Signed in as",
+										" ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+											className: "font-mono text-slate-900",
+											children: verifiedEmail
+										}),
+										". Enter your mobile number so our sales team can contact you with wholesale rates & approval."
+									]
+								})] }),
+								authError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "p-3 rounded-lg bg-red-50 border-2 border-red-300 text-xs font-bold text-red-700",
+									children: authError
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "block text-xs font-bold text-slate-900 mb-1",
+									children: "10-Digit Mobile / WhatsApp Number *"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "px-3.5 py-2.5 text-sm font-mono font-bold text-slate-700 bg-slate-100 border-2 border-r-0 border-slate-300 rounded-l-xl",
+										children: "+91"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "tel",
+										inputMode: "numeric",
+										required: true,
+										autoFocus: true,
+										maxLength: 10,
+										value: phoneInput,
+										onChange: (e) => setPhoneInput(e.target.value.replace(/\D/g, "").slice(0, 10)),
+										placeholder: "98XXXXXXXX",
+										className: "w-full px-3.5 py-2.5 text-base font-mono font-bold bg-white border-2 border-slate-300 rounded-r-xl focus:outline-none focus:border-blue-600 shadow-sm"
+									})]
+								})] }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex flex-col gap-2 pt-1",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "submit",
+										disabled: savingMobileStep || phoneInput.replace(/\D/g, "").length < 10,
+										className: "w-full flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-all cursor-pointer shadow-md",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-4 h-4 stroke-[2.5]" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: savingMobileStep ? "Saving..." : "Save & Continue" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-4 h-4 stroke-[2.5]" })
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: async () => {
+											savePendingStatusToken(null);
+											try {
+												await signOut(auth);
+											} catch {}
+											setStep("google");
+											setPortalView("dealer");
+											setOnboardingToken("");
+											setVerifiedEmail("");
+											setPhoneInput("");
+											setAuthError("");
+											setInfoMessage("");
+										},
+										className: "w-full py-2 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer",
+										children: "Use a Different Account"
+									})]
+								})
+							]
+						}),
 						step === "firm" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 							onSubmit: handleCompleteFirmSignup,
 							className: "ssg-card-enter space-y-4",
@@ -61269,6 +61633,14 @@ function AuthGate({ onDealerLogin, onAdminLogin }) {
 				className: "relative z-10 max-w-5xl w-full mx-auto flex flex-wrap items-center justify-center gap-3 text-center text-xs text-white/80 py-2 font-medium",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.footerRight }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "·" }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+						href: COMPANY_WEBSITE_URL,
+						target: "_blank",
+						rel: "noopener noreferrer",
+						className: "inline-flex items-center gap-1 font-bold text-blue-200 hover:text-white underline",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Globe, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "ssgblindkraft.com" })]
+					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "·" }),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
 						href: `https://api.whatsapp.com/send?phone=${COMPANY_PHONE.replace(/\D/g, "")}&text=${encodeURIComponent("Hello SSG Plant Support, I need help logging in or ordering on the Dealer Portal.")}`,
@@ -171141,7 +171513,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-u2MZ3ngj.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-B15t65-g.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -172308,7 +172680,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-CYOTr1vm.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-BIi6uxZU.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -176999,8 +177371,15 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 	const [newAdminEmailLabel, setNewAdminEmailLabel] = (0, import_react.useState)("");
 	const [adminEmailError, setAdminEmailError] = (0, import_react.useState)("");
 	const [addingAdminEmail, setAddingAdminEmail] = (0, import_react.useState)(false);
-	const [adminAccessTab, setAdminAccessTab] = (0, import_react.useState)("requests");
+	const [adminAccessTab, setAdminAccessTab] = (0, import_react.useState)("leads");
 	const [emailAlertsConfigured, setEmailAlertsConfigured] = (0, import_react.useState)(null);
+	const [firestoreLeads, setFirestoreLeads] = (0, import_react.useState)([]);
+	const [serverLeads, setServerLeads] = (0, import_react.useState)([]);
+	const [leadStatusFilter, setLeadStatusFilter] = (0, import_react.useState)("all");
+	const [leadSearch, setLeadSearch] = (0, import_react.useState)("");
+	const [leadNoteDrafts, setLeadNoteDrafts] = (0, import_react.useState)({});
+	const [busyLeadId, setBusyLeadId] = (0, import_react.useState)("");
+	const [copiedLeadId, setCopiedLeadId] = (0, import_react.useState)("");
 	const [apkUrlDraft, setApkUrlDraft] = (0, import_react.useState)(DEFAULT_ANDROID_APK_URL);
 	const [apkVersionDraft, setApkVersionDraft] = (0, import_react.useState)(DEFAULT_ANDROID_APK_VERSION);
 	const [apkNotesDraft, setApkNotesDraft] = (0, import_react.useState)("");
@@ -177098,6 +177477,9 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 			setApkNotesDraft((fsApk?.notes || srvApk?.notes || "").trim());
 			setHasUploadedApk(Boolean(srvApk?.hasUploadedApk));
 			setUploadedApkBytes(Number(srvApk?.uploadedFileSizeBytes || 0));
+			const [srvLeadsRes, fsLeadsRes] = await Promise.all([apiRequest("/api/admin/leads", token).catch(() => null), hasFirebaseAuth ? fetchCustomerLeads().catch(() => []) : Promise.resolve([])]);
+			if (srvLeadsRes?.leads && Array.isArray(srvLeadsRes.leads)) setServerLeads(srvLeadsRes.leads);
+			if (Array.isArray(fsLeadsRes)) setFirestoreLeads(fsLeadsRes);
 		} catch (err) {
 			if (!(err instanceof ApiError && err.status === 401)) setLoadError(err instanceof Error ? err.message : "Unable to load Admin data.");
 		} finally {
@@ -177111,6 +177493,137 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 		onManualRefreshAll,
 		token
 	]);
+	(0, import_react.useEffect)(() => {
+		if (!auth.currentUser) return;
+		const unsub = subscribeCustomerLeads((list) => {
+			setFirestoreLeads(list);
+		});
+		return () => unsub();
+	}, []);
+	const mergedLeads = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		const addOrMerge = (lead, origin) => {
+			const emailKey = (lead.email || "").trim().toLowerCase();
+			const key = lead.uid ? `uid:${lead.uid}` : emailKey ? `email:${emailKey}` : `id:${lead.id}`;
+			let existingKey = map.has(key) ? key : "";
+			if (!existingKey && emailKey) {
+				for (const [k, v] of map.entries()) if ((v.email || "").trim().toLowerCase() === emailKey) {
+					existingKey = k;
+					break;
+				}
+			}
+			if (!existingKey) {
+				map.set(key, {
+					...lead,
+					_sources: origin === "fs" ? { fsId: lead.id } : { srvId: lead.id }
+				});
+				return;
+			}
+			const ex = map.get(existingKey);
+			const newer = (lead.updatedAt || "") > (ex.updatedAt || "");
+			const statusRank = {
+				new: 1,
+				contacted: 2,
+				registered: 3
+			};
+			map.set(existingKey, {
+				...ex,
+				phone: (newer ? lead.phone || ex.phone : ex.phone || lead.phone) || "",
+				contactName: (newer ? lead.contactName || ex.contactName : ex.contactName || lead.contactName) || "",
+				companyName: (newer ? lead.companyName || ex.companyName : ex.companyName || lead.companyName) || "",
+				dealerCode: (newer ? lead.dealerCode || ex.dealerCode : ex.dealerCode || lead.dealerCode) || "",
+				notes: (newer ? lead.notes || ex.notes : ex.notes || lead.notes) || "",
+				status: statusRank[lead.status] >= statusRank[ex.status] ? lead.status : ex.status,
+				source: ex.source === "firm_setup" || lead.source === "firm_setup" ? "firm_setup" : newer ? lead.source : ex.source,
+				updatedAt: (lead.updatedAt || "") > (ex.updatedAt || "") ? lead.updatedAt : ex.updatedAt,
+				createdAt: ex.createdAt && lead.createdAt ? lead.createdAt < ex.createdAt ? lead.createdAt : ex.createdAt : ex.createdAt || lead.createdAt,
+				_sources: {
+					fsId: origin === "fs" ? lead.id : ex._sources.fsId,
+					srvId: origin === "srv" ? lead.id : ex._sources.srvId
+				}
+			});
+		};
+		for (const l of firestoreLeads) addOrMerge(l, "fs");
+		for (const l of serverLeads) addOrMerge(l, "srv");
+		return Array.from(map.values()).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+	}, [firestoreLeads, serverLeads]);
+	const newLeadsCount = (0, import_react.useMemo)(() => mergedLeads.filter((l) => l.status === "new").length, [mergedLeads]);
+	const filteredLeads = (0, import_react.useMemo)(() => {
+		const q = leadSearch.trim().toLowerCase();
+		return mergedLeads.filter((l) => {
+			if (leadStatusFilter !== "all" && l.status !== leadStatusFilter) return false;
+			if (!q) return true;
+			return (l.email || "").toLowerCase().includes(q) || (l.phone || "").toLowerCase().includes(q) || (l.contactName || "").toLowerCase().includes(q) || (l.companyName || "").toLowerCase().includes(q) || (l.dealerCode || "").toLowerCase().includes(q) || (l.notes || "").toLowerCase().includes(q);
+		});
+	}, [
+		mergedLeads,
+		leadStatusFilter,
+		leadSearch
+	]);
+	const handleUpdateLead = async (lead, patch) => {
+		setBusyLeadId(lead.id);
+		try {
+			await Promise.allSettled([lead._sources.fsId ? updateCustomerLeadAdmin(lead._sources.fsId, patch) : Promise.resolve(), lead._sources.srvId ? apiRequest(`/api/admin/leads/${encodeURIComponent(lead._sources.srvId)}`, token, {
+				method: "PATCH",
+				body: JSON.stringify(patch)
+			}) : Promise.resolve()]);
+			setFirestoreLeads((prev) => prev.map((l) => l.id === lead._sources.fsId ? {
+				...l,
+				...patch,
+				updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+			} : l));
+			setServerLeads((prev) => prev.map((l) => l.id === lead._sources.srvId ? {
+				...l,
+				...patch,
+				updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+			} : l));
+		} finally {
+			setBusyLeadId("");
+		}
+	};
+	const handleDeleteLead = async (lead) => {
+		setBusyLeadId(lead.id);
+		try {
+			await Promise.allSettled([lead._sources.fsId ? deleteCustomerLeadAdmin(lead._sources.fsId) : Promise.resolve(), lead._sources.srvId ? apiRequest(`/api/admin/leads/${encodeURIComponent(lead._sources.srvId)}`, token, { method: "DELETE" }) : Promise.resolve()]);
+			setFirestoreLeads((prev) => prev.filter((l) => l.id !== lead._sources.fsId));
+			setServerLeads((prev) => prev.filter((l) => l.id !== lead._sources.srvId));
+		} finally {
+			setBusyLeadId("");
+		}
+	};
+	const handleExportLeadsCsv = () => {
+		const headers = [
+			"Date",
+			"Status",
+			"Source",
+			"Name",
+			"Mobile",
+			"Email",
+			"Firm",
+			"Code",
+			"Notes"
+		];
+		const esc = (v) => `"${String(v ?? "").replace(/"/g, "\"\"")}"`;
+		const rows = [headers.map(esc).join(",")];
+		for (const l of filteredLeads) rows.push([
+			formatTimestamp(l.updatedAt || l.createdAt),
+			l.status,
+			l.source,
+			l.contactName || "",
+			l.phone ? `+91 ${l.phone}` : "",
+			l.email || "",
+			l.companyName || "",
+			l.dealerCode || "",
+			l.notes || ""
+		].map(esc).join(","));
+		const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = `ssg-sales-leads-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.csv`;
+		a.click();
+		URL.revokeObjectURL(url);
+	};
 	(0, import_react.useEffect)(() => {
 		refreshAdminData();
 	}, [refreshAdminData]);
@@ -178248,6 +178761,30 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 							})
 						]
 					}),
+					newLeadsCount > 0 && activeSection !== "mobiles" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "p-4 rounded-xl bg-[#EFF6FF] border-2 border-[#2563EB] flex flex-wrap items-center justify-between gap-3 shadow-sm",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2.5 text-xs font-semibold text-[#1E3A8A]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-4 h-4 shrink-0 text-[#2563EB]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: newLeadsCount }),
+								" new login lead",
+								newLeadsCount === 1 ? "" : "s",
+								" waiting for sales follow-up (Email & Mobile captured)."
+							] })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => {
+								setAdminAccessTab("leads");
+								onSectionChange("mobiles");
+							},
+							className: "px-3.5 py-1.5 text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg cursor-pointer whitespace-nowrap shadow-sm",
+							children: [
+								"View Sales Leads (",
+								newLeadsCount,
+								")"
+							]
+						})]
+					}),
 					pendingDealers.length > 0 && activeSection !== "accounts" && activeSection !== "mobiles" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "p-4 rounded-xl bg-[#FFFBEB] border-2 border-[#F59E0B] flex flex-wrap items-center justify-between gap-3 shadow-sm",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -178681,6 +179218,28 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 																className: "text-[#11161D]",
 																children: d.shippingAddress || "—"
 															})]
+														})
+													]
+												}),
+												(d.phone || d.email) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex flex-wrap items-center gap-1.5 pt-1",
+													children: [
+														d.phone && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+															href: `tel:+91${d.phone.replace(/\D/g, "").slice(-10)}`,
+															className: "inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Call" })]
+														}),
+														d.phone && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+															href: `https://api.whatsapp.com/send?phone=91${d.phone.replace(/\D/g, "").slice(-10)}&text=${encodeURIComponent(`Hello ${d.contactName || d.companyName}, thank you for registering with SSG Window Blinds. How can we assist you with wholesale rates & account activation?`)}`,
+															target: "_blank",
+															rel: "noopener noreferrer",
+															className: "inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-md",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp" })]
+														}),
+														d.email && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+															href: `mailto:${d.email}`,
+															className: "inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-md",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Email" })]
 														})
 													]
 												}),
@@ -179236,6 +179795,19 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
+										onClick: () => setAdminAccessTab("leads"),
+										className: `inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${adminAccessTab === "leads" ? "bg-[#2563EB] text-white border-[#2563EB] shadow-sm" : "bg-white text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]"}`,
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3.5 h-3.5" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Sales Leads" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `px-1.5 py-0.5 text-[11px] font-mono rounded-full ${newLeadsCount > 0 ? "bg-amber-400 text-slate-950 font-extrabold" : adminAccessTab === "leads" ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"}`,
+												children: mergedLeads.length
+											})
+										]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
 										onClick: () => setAdminAccessTab("requests"),
 										className: `inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${adminAccessTab === "requests" ? "bg-[#0F172A] text-white border-[#0F172A] shadow-sm" : "bg-white text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]"}`,
 										children: [
@@ -179272,7 +179844,240 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 									})
 								]
 							}),
-							adminAccessTab === "requests" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							adminAccessTab === "leads" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "space-y-4",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center justify-between gap-3 bg-white border border-[#E2E5E9] rounded-xl p-4",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "space-y-0.5",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+												className: "text-sm font-bold text-[#0F172A]",
+												children: [
+													"Customer Login Leads (",
+													filteredLeads.length,
+													")"
+												]
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-xs text-[#525C68]",
+												children: "Every new customer who starts Google or OTP login is auto-captured here — even if they leave before completing firm setup."
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "flex flex-wrap items-center gap-2",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												onClick: handleExportLeadsCsv,
+												disabled: filteredLeads.length === 0,
+												className: "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0F172A] bg-[#F1F5F9] hover:bg-[#E2E8F0] disabled:opacity-50 border border-[#CBD5E1] rounded-lg cursor-pointer",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Export CSV / Excel" })]
+											})
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-col sm:flex-row sm:items-center justify-between gap-3",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "flex flex-wrap items-center gap-1.5",
+											children: [
+												"all",
+												"new",
+												"contacted",
+												"registered"
+											].map((st) => {
+												const count = st === "all" ? mergedLeads.length : mergedLeads.filter((l) => l.status === st).length;
+												return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													type: "button",
+													onClick: () => setLeadStatusFilter(st),
+													className: `px-3 py-1.5 text-xs font-bold rounded-lg border cursor-pointer capitalize ${leadStatusFilter === st ? "bg-[#0F172A] text-white border-[#0F172A]" : "bg-white text-[#475569] border-[#CBD5E1] hover:bg-[#F8FAFC]"}`,
+													children: [
+														st,
+														" (",
+														count,
+														")"
+													]
+												}, st);
+											})
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "relative w-full sm:w-64",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: "text",
+												value: leadSearch,
+												onChange: (e) => setLeadSearch(e.target.value),
+												placeholder: "Search email, mobile, name...",
+												className: "w-full pl-8 pr-3 py-1.5 text-xs font-medium bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#2563EB]"
+											})]
+										})]
+									}),
+									filteredLeads.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "bg-white border border-[#E2E5E9] rounded-xl p-10 text-center space-y-2",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-8 h-8 text-slate-400 mx-auto" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+												className: "text-sm font-bold text-[#0F172A]",
+												children: "No Login Leads Found"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-xs text-[#525C68] max-w-md mx-auto",
+												children: "As soon as any new customer enters their Email and Mobile Number on the login page (or signs in with Google), their contact card will appear here live for instant sales follow-up."
+											})
+										]
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "grid grid-cols-1 md:grid-cols-2 gap-3.5",
+										children: filteredLeads.map((lead) => {
+											const isBusy = busyLeadId === lead.id;
+											const digits = (lead.phone || "").replace(/\D/g, "").slice(-10);
+											const noteVal = leadNoteDrafts[lead.id] ?? lead.notes ?? "";
+											const waText = `Hello ${lead.contactName || "Sir/Ma'am"}, this is SSG Window Blinds sales team. We saw you started logging in to our B2B portal — how can we assist you with wholesale blind rates, catalogues, or account activation?`;
+											return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: `bg-white rounded-xl p-4 space-y-3 border-2 shadow-sm ${lead.status === "new" ? "border-[#2563EB]" : lead.status === "contacted" ? "border-[#F59E0B]" : "border-[#16A34A]"}`,
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-start justify-between gap-2",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "min-w-0",
+															children: [
+																/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "flex flex-wrap items-center gap-1.5",
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: `px-2 py-0.5 text-[10px] font-bold uppercase rounded ${lead.status === "new" ? "bg-[#DBEAFE] text-[#1E40AF]" : lead.status === "contacted" ? "bg-[#FEF3C7] text-[#92400E]" : "bg-[#DCFCE7] text-[#166534]"}`,
+																		children: lead.status
+																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-slate-100 text-slate-700 border border-slate-200",
+																		children: lead.source === "firm_setup" ? "Full Signup" : lead.source === "otp" ? "OTP Login" : "Google Login"
+																	})]
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+																	className: "text-sm font-bold text-[#0F172A] mt-1.5 truncate",
+																	children: lead.companyName || lead.contactName || lead.email
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+																	className: "text-[11px] text-[#64748B]",
+																	children: [formatTimestamp(lead.updatedAt || lead.createdAt), lead.dealerCode ? ` · Code: ${lead.dealerCode}` : ""]
+																})
+															]
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															disabled: isBusy,
+															onClick: () => void handleDeleteLead(lead),
+															title: "Delete lead",
+															className: "p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" })
+														})]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3 space-y-1.5 text-xs",
+														children: [
+															/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																className: "flex items-center justify-between gap-2",
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "text-[#64748B] font-semibold",
+																	children: "Mobile:"
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-mono font-extrabold text-[#0F172A]",
+																	children: digits ? `+91 ${digits}` : "Not entered yet"
+																})]
+															}),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																className: "flex items-center justify-between gap-2",
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "text-[#64748B] font-semibold",
+																	children: "Email:"
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-semibold text-[#0F172A] break-all text-right",
+																	children: lead.email || "—"
+																})]
+															}),
+															lead.contactName && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																className: "flex items-center justify-between gap-2",
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "text-[#64748B] font-semibold",
+																	children: "Name:"
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-semibold text-[#0F172A]",
+																	children: lead.contactName
+																})]
+															})
+														]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex flex-wrap items-center gap-1.5",
+														children: [
+															digits && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+																href: `tel:+91${digits}`,
+																className: "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#0F172A] hover:bg-black rounded-lg",
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Call" })]
+															}),
+															digits && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+																href: `https://api.whatsapp.com/send?phone=91${digits}&text=${encodeURIComponent(waText)}`,
+																target: "_blank",
+																rel: "noopener noreferrer",
+																className: "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg",
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp" })]
+															}),
+															lead.email && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+																href: `mailto:${lead.email}?subject=${encodeURIComponent("SSG Window Blinds — Wholesale Portal Assistance")}`,
+																className: "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-lg",
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Email" })]
+															}),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																type: "button",
+																onClick: () => {
+																	const text = `${lead.contactName || lead.companyName || "Lead"} | ${digits ? `+91 ${digits}` : "No mobile"} | ${lead.email}`;
+																	navigator.clipboard?.writeText(text).catch(() => {});
+																	setCopiedLeadId(lead.id);
+																	setTimeout(() => setCopiedLeadId(""), 1500);
+																},
+																className: "inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-[#334155] bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer",
+																children: [copiedLeadId === lead.id ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-600" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: copiedLeadId === lead.id ? "Copied" : "Copy" })]
+															})
+														]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-1.5 pt-1",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+															type: "text",
+															maxLength: 300,
+															value: noteVal,
+															onChange: (e) => setLeadNoteDrafts((prev) => ({
+																...prev,
+																[lead.id]: e.target.value
+															})),
+															placeholder: "Follow-up note (e.g. Call tomorrow, asked Zebra rate)...",
+															className: "flex-1 px-2.5 py-1.5 text-xs bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#2563EB]"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															disabled: isBusy,
+															onClick: () => void handleUpdateLead(lead, { notes: noteVal }),
+															className: "px-2.5 py-1.5 text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 rounded-lg cursor-pointer",
+															children: "Save"
+														})]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E5E9]",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-[11px] font-semibold text-[#64748B]",
+															children: "Mark Status:"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: "flex items-center gap-1",
+															children: [
+																"new",
+																"contacted",
+																"registered"
+															].map((st) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																type: "button",
+																disabled: isBusy || lead.status === st,
+																onClick: () => void handleUpdateLead(lead, { status: st }),
+																className: `px-2 py-1 text-[10px] font-bold uppercase rounded border cursor-pointer disabled:cursor-default ${lead.status === st ? "bg-[#0F172A] text-white border-[#0F172A]" : "bg-white text-[#475569] border-[#CBD5E1] hover:bg-slate-100"}`,
+																children: st
+															}, st))
+														})]
+													})
+												]
+											}, lead.id);
+										})
+									})
+								]
+							}),
+							adminAccessTab === "requests" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "space-y-4",
 								children: [emailAlertsConfigured === false && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "p-3.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] leading-relaxed",
@@ -179350,6 +180155,28 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 																className: "text-[#0F172A] font-medium",
 																children: d.shippingAddress || "—"
 															})]
+														})
+													]
+												}),
+												(d.phone || d.email) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex flex-wrap items-center gap-1.5",
+													children: [
+														d.phone && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+															href: `tel:+91${d.phone.replace(/\D/g, "").slice(-10)}`,
+															className: "inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Call" })]
+														}),
+														d.phone && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+															href: `https://api.whatsapp.com/send?phone=91${d.phone.replace(/\D/g, "").slice(-10)}&text=${encodeURIComponent(`Hello ${d.contactName || d.companyName}, thank you for registering with SSG Window Blinds. How can we assist you with wholesale rates & account activation?`)}`,
+															target: "_blank",
+															rel: "noopener noreferrer",
+															className: "inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-md",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp" })]
+														}),
+														d.email && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+															href: `mailto:${d.email}`,
+															className: "inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-md",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Email" })]
 														})
 													]
 												}),
@@ -179453,7 +180280,8 @@ function AdminPanel({ token, activeSection, onSectionChange, transportSettings =
 										}, d.uid);
 									})
 								})]
-							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							}),
+							adminAccessTab === "admins" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "space-y-5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 									onSubmit: handleAddAllowedAdminEmail,
@@ -183599,13 +184427,23 @@ function PlatformApp() {
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex flex-wrap items-center gap-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidAppDownloadCard, {
-							showAlwaysWhenApkAvailable: true,
-							variant: "inline"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-							className: "font-mono text-[#334155]",
-							children: ["SSG Window Blinds · ", t.footerRight]
-						})]
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidAppDownloadCard, {
+								showAlwaysWhenApkAvailable: true,
+								variant: "inline"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+								href: COMPANY_WEBSITE_URL,
+								target: "_blank",
+								rel: "noopener noreferrer",
+								className: "inline-flex items-center gap-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] underline whitespace-nowrap",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Globe, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "ssgblindkraft.com" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "font-mono text-[#334155]",
+								children: ["SSG Window Blinds · ", t.footerRight]
+							})
+						]
 					})]
 				})
 			}),
