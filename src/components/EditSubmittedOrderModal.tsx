@@ -4,9 +4,11 @@ import {
   SHADE_CATALOG,
   applyTradeDiscount,
   calculateLineGst,
-  calculateUnitWholesalePrice,
+  calculateUnitPriceBreakdown,
   convertToInches,
   getMinChargeableSqFt,
+  parseMotorTypeFromSpecs,
+  resolveMotorDpFromItem,
 } from '../data/catalog';
 import { reviseSubmittedOrder } from '../services/firestoreData';
 import type {
@@ -66,11 +68,13 @@ function recalcOrderItem(
         ? 'Customized Roller Blind With Pelmet'
         : 'Customized Roller Blind';
     const shadeType = isZebra ? 'Zebra Blinds' : effectiveWithPelmet ? 'Roller Ready (With Pelmet)' : 'Roller Ready (Without Pelmet)';
+    const customMotorDp = item.controlSide === 'Motorized' ? resolveMotorDpFromItem(item) : 0;
     const gst = calculateLineGst({
       shadeType,
       controlSide: item.controlSide,
       unitWholesalePrice,
-      motorRrpPrice: 12000,
+      motorRrpPrice: customMotorDp,
+      motorDpPrice: customMotorDp,
       discountPercent: discountPct,
       quantity: qty,
       remoteType: item.controlSide === 'Motorized' ? item.remoteType : 'none',
@@ -115,16 +119,20 @@ function recalcOrderItem(
     const minSqFt = getMinChargeableSqFt(product);
     const rawSqFt = Number(Math.max(0, (widthInches * heightInches) / 144).toFixed(2));
     const areaSqFt = Math.max(minSqFt, rawSqFt);
-    const rrpUnitPrice = calculateUnitWholesalePrice(
+    const motorTypeForItem = item.motorType || parseMotorTypeFromSpecs(item.customSpecsText);
+    const priceBreakdown = calculateUnitPriceBreakdown(
       product,
       material,
       widthInches,
       heightInches,
       item.withPelmet,
       item.controlSide,
-      item.remoteType
+      item.remoteType,
+      motorTypeForItem,
+      discountPct
     );
-    const unitWholesalePrice = applyTradeDiscount(rrpUnitPrice, discountPct);
+    const rrpUnitPrice = priceBreakdown.rrpUnitPrice;
+    const unitWholesalePrice = priceBreakdown.unitWholesalePrice;
     const pelmetType = item.withPelmet
       ? product.pelmetName && !/without/i.test(product.pelmetName)
         ? product.pelmetName

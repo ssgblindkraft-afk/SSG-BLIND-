@@ -20,89 +20,72 @@ export const STARTER_CUSTOM_PRODUCTS: Array<
   {
     id: 'curtain-track-system',
     code: 'CTRACK',
-    name: 'Curtain Track & Runner System (Arabian & 3-Pleat)',
+    name: 'Motorized Curtain Track',
     categoryLabel: 'Curtain Tracks',
     description:
-      'Extruded aluminium curtain track runner system measured in running feet (Height not required). Available in Arabian Wave and 3-Pleat styles with manual or motorized single/double remote options.',
+      'Motorized aluminium curtain track in Arabian or 3-Pleat style. Center or Side opening with Ceiling or Wall clamp. Motors: 3-Wire ₹6,000 DP, 4-Wire ₹6,000 DP (no remote), 5-Wire ₹7,500 DP.',
     pricingModel: 'per_running_ft',
     basePrice: 180,
     minChargeableSqFt: 0,
-    minWidthIn: 6,
-    maxWidthIn: 400,
+    minWidthIn: 0,
+    maxWidthIn: 999999,
     minHeightIn: 0,
-    maxHeightIn: 0,
+    maxHeightIn: 999999,
     allowHeightZero: true,
     gstRate: 18,
     moq: 1,
-    active: false,
+    active: true,
     fields: [
       {
         id: 'track_style',
-        label: 'Runner Style / Type',
+        label: 'Track Type',
         type: 'select',
         required: true,
         options: [
-          { label: 'Arabian (Ripple Fold / Wave Track)', extraPrice: 0 },
-          { label: '3-Pleat (Pinch Pleat Runner)', extraPrice: 35 },
+          { label: 'Motorized Track — Arabian', extraPrice: 0 },
+          { label: 'Motorized Track — 3-Pleat', extraPrice: 0 },
         ],
       },
       {
-        id: 'runners_count',
-        label: 'Number of Runners / Gliders',
-        type: 'number',
-        unitLabel: 'runners',
-        defaultValue: '12',
-        pricePerUnit: 10,
-      },
-      {
-        id: 'motorization',
-        label: 'Motorization / Drive Option',
+        id: 'opening_type',
+        label: 'Opening Direction',
         type: 'select',
         required: true,
         options: [
-          { label: 'Manual Track (Without Motor)', extraPrice: 0 },
-          { label: 'Heavy Duty Motorized Track Motor', extraPrice: 3800 },
+          { label: 'Center Opening', extraPrice: 0 },
+          { label: 'Side Opening', extraPrice: 0 },
+        ],
+      },
+      {
+        id: 'motorization',
+        label: 'Track Motor Option',
+        type: 'select',
+        required: true,
+        options: [
+          { label: '3-Wire Motor (DP + Remote)', extraPrice: 6000 },
+          { label: '4-Wire Motor (DP · No Remote Included)', extraPrice: 6000 },
+          { label: '5-Wire Motor (DP + Remote)', extraPrice: 7500 },
         ],
       },
       {
         id: 'remote_channel',
         label: 'Remote Control Type',
         type: 'select',
-        required: false,
+        required: true,
         options: [
-          { label: 'No Remote', extraPrice: 0 },
-          { label: 'Single Channel Remote (1-Channel)', extraPrice: 850 },
-          { label: 'Double Channel Remote (2-Channel)', extraPrice: 1200 },
-          { label: 'Multi-Channel Remote (15-Channel)', extraPrice: 1800 },
-        ],
-      },
-      {
-        id: 'remote_quantity',
-        label: 'Number of Remotes Required',
-        type: 'number',
-        unitLabel: 'pcs',
-        defaultValue: '0',
-        pricePerUnit: 0,
-      },
-      {
-        id: 'bend_type',
-        label: 'Track Profile & Bends',
-        type: 'select',
-        required: false,
-        options: [
-          { label: 'Straight Linear Track', extraPrice: 0 },
-          { label: 'Single 90° L-Bend Curve', extraPrice: 450 },
-          { label: 'Bay Window U-Bend Curve', extraPrice: 850 },
+          { label: 'Single Channel Remote (1-Channel)', extraPrice: 1600 },
+          { label: 'Dual Channel Remote (2-Channel)', extraPrice: 2400 },
+          { label: 'Multi-Channel Remote (15-Channel)', extraPrice: 4000 },
         ],
       },
       {
         id: 'wall_clamp',
-        label: 'Mounting Clamps',
+        label: 'Clamp Type',
         type: 'select',
-        required: false,
+        required: true,
         options: [
-          { label: 'Ceiling Mount Clamps (Standard)', extraPrice: 0 },
-          { label: 'Heavy Duty Wall L-Clamps', extraPrice: 160 },
+          { label: 'Ceiling Clamp', extraPrice: 0 },
+          { label: 'Wall Clamp', extraPrice: 0 },
         ],
       },
     ],
@@ -113,7 +96,7 @@ export const STARTER_CUSTOM_PRODUCTS: Array<
     name: 'Customized Blind',
     categoryLabel: 'Customized Blinds',
     description:
-      'Bespoke custom photo-printed blind in Roller (₹230/sq.ft, optional pelmet +₹50/sq.ft) or Zebra (₹480/sq.ft, pelmet included), with photo upload and Left/Right control.',
+      'Bespoke custom photo-printed blind in Roller (₹230/sq.ft, optional pelmet +₹50/sq.ft) or Zebra (₹480/sq.ft, pelmet included), Manual or Motorized (DP motors + remotes).',
     pricingModel: 'per_sqft',
     basePrice: 230,
     minChargeableSqFt: 12,
@@ -163,16 +146,6 @@ export const STARTER_CUSTOM_PRODUCTS: Array<
         label: 'Custom Design / Photo Upload',
         type: 'photo',
         required: false,
-      },
-      {
-        id: 'mount_type',
-        label: 'Mounting Type',
-        type: 'select',
-        required: false,
-        options: [
-          { label: 'Inside Window Frame', extraPrice: 0 },
-          { label: 'Outside Window Frame / Wall', extraPrice: 0 },
-        ],
       },
       {
         id: 'design_link',
@@ -254,10 +227,36 @@ export function sanitizeCustomizedBlindDefinition(
     name: 'Customized Blind',
     categoryLabel: 'Customized Blinds',
     description:
-      'Bespoke custom photo-printed blind in Roller (₹230/sq.ft, optional pelmet +₹50/sq.ft) or Zebra (₹480/sq.ft, pelmet included), with photo upload and Left/Right control.',
+      'Bespoke custom photo-printed blind in Roller (₹230/sq.ft, optional pelmet +₹50/sq.ft) or Zebra (₹480/sq.ft, pelmet included), Manual or Motorized (DP motors + remotes).',
     basePrice: 230,
     minChargeableSqFt: 12,
     pricingModel: 'per_sqft',
+    fields: starter ? starter.fields : (product.fields || []),
+  };
+}
+
+export function sanitizeCurtainTrackDefinition(
+  product: CustomProductDefinition
+): CustomProductDefinition {
+  if (product.id !== SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK) {
+    return product;
+  }
+
+  const starter = STARTER_CUSTOM_PRODUCTS.find(
+    (t) => t.id === SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK
+  );
+
+  return {
+    ...product,
+    name: starter?.name || product.name,
+    categoryLabel: 'Curtain Tracks',
+    description: starter?.description || product.description,
+    pricingModel: 'per_running_ft',
+    minWidthIn: 0,
+    maxWidthIn: 999999,
+    minHeightIn: 0,
+    maxHeightIn: 999999,
+    allowHeightZero: true,
     fields: starter ? starter.fields : (product.fields || []),
   };
 }
@@ -273,9 +272,13 @@ export function resolveSpecialtyProduct(
 ): CustomProductDefinition | null {
   const saved = customProducts.find((p) => p.id === productId);
   if (saved) {
-    return productId === SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER
-      ? sanitizeCustomizedBlindDefinition(saved)
-      : saved;
+    if (productId === SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER) {
+      return sanitizeCustomizedBlindDefinition(saved);
+    }
+    if (productId === SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK) {
+      return sanitizeCurtainTrackDefinition(saved);
+    }
+    return saved;
   }
   const tpl = STARTER_CUSTOM_PRODUCTS.find((t) => t.id === productId);
   if (!tpl) return null;
@@ -286,7 +289,11 @@ export function resolveSpecialtyProduct(
     createdAt: nowIso,
     updatedAt: nowIso,
   };
-  return productId === SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER
-    ? sanitizeCustomizedBlindDefinition(created)
-    : created;
+  if (productId === SPECIALTY_PRODUCT_IDS.CUSTOMIZED_ROLLER) {
+    return sanitizeCustomizedBlindDefinition(created);
+  }
+  if (productId === SPECIALTY_PRODUCT_IDS.CURTAIN_TRACK) {
+    return sanitizeCurtainTrackDefinition(created);
+  }
+  return created;
 }

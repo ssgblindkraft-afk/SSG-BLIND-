@@ -13,7 +13,35 @@ if (Capacitor.isNativePlatform()) {
   SplashScreen.hide().catch(() => {});
 } else if ('serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
-    registerSW({immediate: true});
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
+
+    const checkSwUpdate = (registration?: ServiceWorkerRegistration) => {
+      if (!registration) return;
+      registration.update().catch(() => {});
+    };
+
+    registerSW({
+      immediate: true,
+      onRegisteredSW(_swUrl, registration) {
+        if (!registration) return;
+        // Check immediately after boot, every 5 minutes, and whenever the user returns to the tab
+        setTimeout(() => checkSwUpdate(registration), 3000);
+        setInterval(() => checkSwUpdate(registration), 5 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            checkSwUpdate(registration);
+          }
+        });
+        window.addEventListener('online', () => checkSwUpdate(registration));
+      },
+    });
   } else {
     navigator.serviceWorker
       .getRegistrations()

@@ -27,8 +27,10 @@ import {
   detectDeliveryRegion,
   getChargeableWeightKg,
   getDefaultDiscountForDealerCode,
+  parseMotorTypeFromSpecs,
+  resolveMotorDpFromItem,
 } from '../data/catalog';
-import { sanitizeCustomizedBlindDefinition } from '../data/customProductTemplates';
+import { sanitizeCurtainTrackDefinition, sanitizeCustomizedBlindDefinition } from '../data/customProductTemplates';
 import { sanitizeAllowedCatalogs } from '../utils/catalogAccess';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -1661,14 +1663,17 @@ export async function createOrderInFirestore(params: {
             (item.blindGstRate === 5 || item.blindGstRate === 9 || item.blindGstRate === 18)
           ? (String(item.blindGstRate) as '5' | '9' | '18')
           : params.dealer.gstSlab;
+    const itemMotorDp = item.controlSide === 'Motorized' ? resolveMotorDpFromItem(item) : 0;
     const gst = calculateLineGst({
       shadeType: item.shadeType,
       controlSide: item.controlSide,
       unitWholesalePrice: unitWholesale,
-      motorRrpPrice: item.shadeType.toLowerCase().includes('wooden') ? 14000 : 12000,
+      motorRrpPrice: itemMotorDp,
+      motorDpPrice: itemMotorDp,
       discountPercent: item.discountPercent ?? dealerDiscount,
       quantity: qty,
       remoteType: item.controlSide === 'Motorized' ? item.remoteType : 'none',
+      motorType: item.motorType || parseMotorTypeFromSpecs(item.customSpecsText),
       gstSlab: effectiveItemGstSlab,
     });
     const wt = calculateLineWeight(
@@ -2113,14 +2118,17 @@ export async function reviseSubmittedOrder(
             (item.blindGstRate === 5 || item.blindGstRate === 9 || item.blindGstRate === 18)
           ? (String(item.blindGstRate) as '5' | '9' | '18')
           : dealer.gstSlab;
+    const revisedMotorDp = item.controlSide === 'Motorized' ? resolveMotorDpFromItem(item) : 0;
     const gst = calculateLineGst({
       shadeType: item.shadeType,
       controlSide: item.controlSide,
       unitWholesalePrice: unitWholesale,
-      motorRrpPrice: item.shadeType.toLowerCase().includes('wooden') ? 14000 : 12000,
+      motorRrpPrice: revisedMotorDp,
+      motorDpPrice: revisedMotorDp,
       discountPercent: item.discountPercent ?? dealerDiscount,
       quantity: qty,
       remoteType: item.controlSide === 'Motorized' ? item.remoteType : 'none',
+      motorType: item.motorType || parseMotorTypeFromSpecs(item.customSpecsText),
       gstSlab: effectiveItemGstSlab,
     });
     const wt = calculateLineWeight(
@@ -3148,7 +3156,7 @@ export async function saveOrderAttachment(params: {
 }): Promise<OrderAttachmentRecord> {
   const cleanFileName = clampStr(params.fileName || 'handwritten-order.jpg', 120);
   if (!params.imageDataUrl || params.imageDataUrl.length > 255000) {
-    throw new Error('Photo is too large. Please pick a clearer photo compressed under 240 KB.');
+    throw new Error('Preview copy is too large. Full-quality files up to 50 MB are uploaded separately.');
   }
   const nowIso = new Date().toISOString();
 
@@ -3526,7 +3534,7 @@ function mapCustomProductDoc(id: string, data: Record<string, unknown>): CustomP
     updatedAt: tsToIso(data.updatedAt),
   };
 
-  return sanitizeCustomizedBlindDefinition(product);
+  return sanitizeCurtainTrackDefinition(sanitizeCustomizedBlindDefinition(product));
 }
 
 export async function fetchCustomProducts(

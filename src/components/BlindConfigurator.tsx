@@ -2,35 +2,43 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, Check, Minus, Plus, Ruler, Search, X, ZoomIn } from 'lucide-react';
 import {
   DEFAULT_TRANSPORT_SETTINGS,
+  MOTORIZED_PELMET_RATE_PER_RUNNING_FT,
   SHADE_CATALOG,
   applyTradeDiscount,
+  buildBlindSpecsText,
   calculateLineGst,
   calculateLineWeight,
   calculatePelmetAddonPrice,
-  calculateUnitWholesalePrice,
+  calculateUnitPriceBreakdown,
   calculateWholesaleMoq,
   convertFromInches,
   convertToInches,
   getCatalogFabricStats,
   getGstSlabLabel,
   getMinChargeableSqFt,
+  getMotorOption,
+  getMotorOptionsForProduct,
+  getRemoteOptionsForMotor,
   getRemoteRrpPrice,
   getSplitPartMechanismSides,
 } from '../data/catalog';
 import { getShadeAliasInfo, matchesShadeAliasSearch } from '../data/shadeAliases';
 import { useI18n } from '../i18n/I18nContext';
 import type {
+  BracketClampType,
   ConfiguredLineItem,
   ControlSide,
   DriveType,
   GstSlab,
   MechanismSide,
+  MotorType,
   MountType,
   RemoteType,
   ShadeProduct,
   SplitParts,
   TransportSettings,
   UnitSystem,
+  WoodenSlatSize,
 } from '../types';
 import { getAllowedRollerPelmetOptions, isCatalogAllowed } from '../utils/catalogAccess';
 import { formatCurrency, generateSafeId } from '../utils/formatters';
@@ -124,9 +132,12 @@ export function BlindConfigurator({
   const [widthInput, setWidthInput] = useState<string>('48');
   const [heightInput, setHeightInput] = useState<string>('64');
   const [withPelmet, setWithPelmet] = useState<boolean>(initialProduct.defaultWithPelmet);
-  const [mountType, setMountType] = useState<MountType>('Inside Mount');
+  const mountType: MountType = 'Inside Mount';
   const [driveType, setDriveType] = useState<DriveType>('Manual');
+  const [motorType, setMotorType] = useState<MotorType>('3_wire');
   const [remoteType, setRemoteType] = useState<RemoteType>('none');
+  const [woodenSlatSize, setWoodenSlatSize] = useState<WoodenSlatSize>('50mm');
+  const [bracketType, setBracketType] = useState<BracketClampType>('Ceiling Clamp');
   const [mechanismSide, setMechanismSide] = useState<MechanismSide>('Right');
   const controlSide: ControlSide = driveType === 'Motorized' ? 'Motorized' : mechanismSide;
   const [roomTag, setRoomTag] = useState<string>('');
@@ -134,13 +145,39 @@ export function BlindConfigurator({
   const [quantity, setQuantity] = useState<number>(1);
   const [justAdded, setJustAdded] = useState(false);
 
+  const isWoodenBlind = product.id === 'wooden-blind' || product.category === 'Wooden Blind';
+  const isWoodenMotorized = isWoodenBlind && driveType === 'Motorized';
+  const motorOptions = useMemo(
+    () => getMotorOptionsForProduct(product.id || product.category),
+    [product.id, product.category]
+  );
+  const selectedMotorOption = useMemo(
+    () => getMotorOption(product.id || product.category, motorType),
+    [product.id, product.category, motorType]
+  );
+  const remoteOptions = useMemo(
+    () => getRemoteOptionsForMotor(selectedMotorOption.key),
+    [selectedMotorOption.key]
+  );
+
+  // Ensure selected motor stays valid when switching blind types
   useEffect(() => {
-    if (driveType !== 'Motorized') {
-      setRemoteType('none');
-    } else {
-      setRemoteType((prev) => (prev === 'none' ? 'single' : prev));
+    if (!motorOptions.some((o) => o.key === motorType)) {
+      setMotorType(motorOptions[0].key);
     }
-  }, [driveType]);
+  }, [motorOptions, motorType]);
+
+  // Keep remote type valid for selected drive + motor (4-wire has no remote; step control has single/dual only)
+  useEffect(() => {
+    if (driveType !== 'Motorized' || !selectedMotorOption.requiresRemote) {
+      setRemoteType('none');
+      return;
+    }
+    setRemoteType((prev) => {
+      if (remoteOptions.some((r) => r.key === prev)) return prev;
+      return remoteOptions[0]?.key || 'none';
+    });
+  }, [driveType, selectedMotorOption.requiresRemote, remoteOptions]);
 
   const prevProductIdRef = useRef(product.id);
 
@@ -163,7 +200,13 @@ export function BlindConfigurator({
     setFabricSearch('');
     setMaterialCode(firstMat?.code || '');
     setSelectedShadeCode(firstMat?.shadeCodes[0] || firstMat?.code || '');
-    setWithPelmet(product.id.startsWith('roller-ready') ? product.defaultWithPelmet : true);
+    setWithPelmet(
+      product.id.startsWith('roller-ready')
+        ? product.defaultWithPelmet
+        : product.id === 'wooden-blind' && driveType === 'Motorized'
+          ? false
+          : true
+    );
     const midW = Math.max(product.minWidthIn, Math.min(product.maxWidthIn, 54));
     const midH = Math.max(product.minHeightIn, Math.min(product.maxHeightIn, 64));
     setWidthInput(String(convertFromInches(midW, unitSystem)));
@@ -301,24 +344,29 @@ export function BlindConfigurator({
 
   const activePelmetAddonCost = withPelmet ? pelmetAddonCost : 0;
 
-  const unitRrpPrice = useMemo(
+  const effectiveRemoteType: RemoteType =
+    driveType === 'Motorized' && selectedMotorOption.requiresRemote ? remoteType : 'none';
+  const effectiveMotorDp =
+    driveType === 'Motorized' ? selectedMotorOption.dpPrice : 0;
+
+  const unitPriceBreakdown = useMemo(
     () =>
-      calculateUnitWholesalePrice(
+      calculateUnitPriceBreakdown(
         product,
         material,
         partWidthInches || 48,
         effectiveHeightForCalc,
         withPelmet,
         controlSide,
-        remoteType
+        effectiveRemoteType,
+        selectedMotorOption.key,
+        discountPercent
       ),
-    [product, material, partWidthInches, effectiveHeightForCalc, withPelmet, controlSide, remoteType]
+    [product, material, partWidthInches, effectiveHeightForCalc, withPelmet, controlSide, effectiveRemoteType, selectedMotorOption.key, discountPercent]
   );
 
-  const unitWholesalePrice = useMemo(
-    () => applyTradeDiscount(unitRrpPrice, discountPercent),
-    [unitRrpPrice, discountPercent]
-  );
+  const unitRrpPrice = unitPriceBreakdown.rrpUnitPrice;
+  const unitWholesalePrice = unitPriceBreakdown.unitWholesalePrice;
 
   const safeWindowQty = Number.isFinite(quantity) && quantity >= 1 ? Math.floor(quantity) : 0;
   const totalPieces = safeWindowQty * splitParts;
@@ -332,13 +380,15 @@ export function BlindConfigurator({
         shadeType: product.category,
         controlSide,
         unitWholesalePrice,
-        motorRrpPrice: product.motorPricePerUnit,
+        motorRrpPrice: effectiveMotorDp,
+        motorDpPrice: effectiveMotorDp,
         discountPercent,
         quantity: validQuantity ? totalPieces : splitParts,
-        remoteType,
+        remoteType: effectiveRemoteType,
+        motorType: selectedMotorOption.key,
         gstSlab,
       }),
-    [product.category, product.motorPricePerUnit, controlSide, unitWholesalePrice, discountPercent, validQuantity, totalPieces, splitParts, remoteType, gstSlab]
+    [product.category, effectiveMotorDp, selectedMotorOption.key, controlSide, unitWholesalePrice, discountPercent, validQuantity, totalPieces, splitParts, effectiveRemoteType, gstSlab]
   );
   const weightInfo = calculateLineWeight(
     product.category,
@@ -357,6 +407,18 @@ export function BlindConfigurator({
     e.preventDefault();
     if (!canSubmitLine || !material) return;
 
+    const customSpecsText = buildBlindSpecsText({
+      isWooden: isWoodenBlind,
+      woodenSlatSize,
+      bracketType,
+      controlSide,
+      productIdOrCategory: product.id || product.category,
+      motorType: selectedMotorOption.key,
+      remoteType: effectiveRemoteType,
+      withPelmet,
+      widthInches: partWidthInches,
+    });
+
     const item: ConfiguredLineItem = {
       localId: generateSafeId('LI'),
       roomTag: roomTag.trim().slice(0, 80),
@@ -373,7 +435,11 @@ export function BlindConfigurator({
       heightInches: Number(heightInches.toFixed(2)),
       areaSqFt: Number(chargeableSqFt.toFixed(2)),
       withPelmet,
-      pelmetType: withPelmet ? product.pelmetName : product.noPelmetLabel,
+      pelmetType: withPelmet
+        ? isWoodenMotorized
+          ? `Motorized Pelmet (₹${MOTORIZED_PELMET_RATE_PER_RUNNING_FT}/r.ft)`
+          : product.pelmetName
+        : product.noPelmetLabel,
       mountType,
       controlSide,
       mechanismSide,
@@ -396,7 +462,12 @@ export function BlindConfigurator({
       lineTotalWithGst: gstInfo.lineTotalWithGst,
       unitWeightGrams: weightInfo.unitWeightGrams,
       lineWeightKg: weightInfo.lineWeightKg,
-      ...(remoteType !== 'none' ? { remoteType } : {}),
+      ...(effectiveRemoteType !== 'none' ? { remoteType: effectiveRemoteType } : {}),
+      ...(driveType === 'Motorized'
+        ? { motorType: selectedMotorOption.key, motorRrpPrice: selectedMotorOption.dpPrice }
+        : {}),
+      ...(isWoodenBlind ? { woodenSlatSize, bracketType } : {}),
+      ...(customSpecsText ? { customSpecsText } : {}),
     };
 
     onAddLineItem(item);
@@ -579,25 +650,39 @@ export function BlindConfigurator({
             )}
             {controlSide === 'Motorized' && (
               <div className="flex items-center justify-between text-[#525C68]">
-                <span>{t.cfgControlDrive} ({t.cfgMotorised})</span>
-                <span className="font-mono text-[#11161D] tabular-nums">
-                  +{formatCurrency(product.motorPricePerUnit)}
+                <span>{selectedMotorOption.label} (DP)</span>
+                <span className="font-mono font-semibold text-[#11161D] tabular-nums">
+                  +{formatCurrency(selectedMotorOption.dpPrice)} DP
                 </span>
               </div>
             )}
-            {controlSide === 'Motorized' && remoteType !== 'none' && (
+            {controlSide === 'Motorized' && !selectedMotorOption.requiresRemote && (
+              <div className="flex items-center justify-between text-amber-700">
+                <span>{t.cfgRemoteLabel}</span>
+                <span className="font-mono font-semibold">Not included</span>
+              </div>
+            )}
+            {controlSide === 'Motorized' && effectiveRemoteType !== 'none' && (
               <div className="flex items-center justify-between text-[#525C68]">
                 <span>
-                  {t.cfgRemoteLabel} (
-                  {remoteType === 'single'
-                    ? t.cfgRemoteSingle
-                    : remoteType === 'dual'
-                      ? t.cfgRemoteDual
+                  {selectedMotorOption.isStepControl ? 'Step Control Remote' : t.cfgRemoteLabel} (
+                  {effectiveRemoteType === 'single'
+                    ? 'Single Channel'
+                    : effectiveRemoteType === 'dual'
+                      ? 'Double Channel'
                       : t.cfgRemoteMulti}
                   )
                 </span>
                 <span className="font-mono text-[#11161D] tabular-nums">
-                  +{formatCurrency(getRemoteRrpPrice(remoteType))}
+                  +{formatCurrency(getRemoteRrpPrice(effectiveRemoteType, selectedMotorOption.key))}
+                </span>
+              </div>
+            )}
+            {isWoodenBlind && (
+              <div className="flex items-center justify-between text-[#525C68]">
+                <span>Wooden Specs</span>
+                <span className="font-mono text-[#11161D]">
+                  {woodenSlatSize} · {bracketType}
                 </span>
               </div>
             )}
@@ -1067,22 +1152,31 @@ export function BlindConfigurator({
             )}
           </div>
 
-          {/* 4. Pelmet Selection — Shown ONLY for Roller Blinds */}
-          {product.id.startsWith('roller-ready') && (
+          {/* 4. Pelmet Selection — Shown for Roller Blinds (manual ₹60/sq.ft) and ONLY for Wooden Motorized Blinds (₹325/r.ft + GST) */}
+          {(product.id.startsWith('roller-ready') || isWoodenMotorized) && (
             <div className="pt-5 border-t border-[#E2E5E9]">
-              <label className="block text-sm font-semibold text-[#11161D] mb-1">
-                {t.cfgHeadrailFinishTitle}
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <label className="block text-sm font-semibold text-[#11161D]">
+                  {isWoodenMotorized ? 'Motorized Pelmet Option' : t.cfgHeadrailFinishTitle}
+                </label>
+                {isWoodenMotorized && (
+                  <span className="text-xs font-mono font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded">
+                    ₹{MOTORIZED_PELMET_RATE_PER_RUNNING_FT} / running ft (+ GST)
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-[#525C68] mb-3">
-                {t.cfgHeadrailFinishDesc}
+                {isWoodenMotorized
+                  ? `Optional pelmet box for motorized wooden blinds charged at ₹${MOTORIZED_PELMET_RATE_PER_RUNNING_FT} per running foot of width (+ GST).`
+                  : t.cfgHeadrailFinishDesc}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
-                  disabled={!allowWithPelmet}
+                  disabled={product.id.startsWith('roller-ready') && !allowWithPelmet}
                   onClick={() => handlePelmetToggle(true)}
                   className={`p-4 rounded-lg border text-left transition-colors ${
-                    !allowWithPelmet
+                    product.id.startsWith('roller-ready') && !allowWithPelmet
                       ? 'border-[#E2E5E9] bg-[#F6F7F8] opacity-55 cursor-not-allowed'
                       : withPelmet
                         ? 'border-[#1D4ED8] bg-[#EFF6FF]/60 cursor-pointer'
@@ -1092,27 +1186,29 @@ export function BlindConfigurator({
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm font-semibold text-[#11161D]">{t.cfgWithPelmet}</span>
                     <span className="text-xs font-mono font-semibold text-[#1D4ED8] tabular-nums">
-                      {!allowWithPelmet
+                      {product.id.startsWith('roller-ready') && !allowWithPelmet
                         ? 'Not enabled'
-                        : product.pelmetRatePerSqFt
-                          ? `+${formatCurrency(product.pelmetRatePerSqFt)} ${t.catPerSqFt}`
-                          : product.pelmetRatePerRunningFtWidth
-                            ? controlSide === 'Motorized'
-                              ? `+${formatCurrency(product.pelmetRatePerRunningFtWidth)} / ft`
-                              : formatCurrency(0)
+                        : isWoodenMotorized
+                          ? `+${formatCurrency(MOTORIZED_PELMET_RATE_PER_RUNNING_FT)} / r.ft`
+                          : product.pelmetRatePerSqFt
+                            ? `+${formatCurrency(product.pelmetRatePerSqFt)} ${t.catPerSqFt}`
                             : `+${formatCurrency(product.pelmetPricePerUnit)}`}
                     </span>
                   </div>
-                  <p className="text-xs text-[#525C68]">{localizedProd?.pelmetName || product.pelmetName}</p>
+                  <p className="text-xs text-[#525C68]">
+                    {isWoodenMotorized
+                      ? `${((partWidthInches || 48) / 12).toFixed(2)} r.ft width = +${formatCurrency(pelmetAddonCost)} (+ GST)`
+                      : localizedProd?.pelmetName || product.pelmetName}
+                  </p>
                   <p className="text-xs font-mono text-[#525C68] mt-1.5">{t.cfgAvailableFromOne}</p>
                 </button>
 
                 <button
                   type="button"
-                  disabled={!allowWithoutPelmet}
+                  disabled={product.id.startsWith('roller-ready') && !allowWithoutPelmet}
                   onClick={() => handlePelmetToggle(false)}
                   className={`p-4 rounded-lg border text-left transition-colors ${
-                    !allowWithoutPelmet
+                    product.id.startsWith('roller-ready') && !allowWithoutPelmet
                       ? 'border-[#E2E5E9] bg-[#F6F7F8] opacity-55 cursor-not-allowed'
                       : !withPelmet
                         ? 'border-[#1D4ED8] bg-[#EFF6FF]/60 cursor-pointer'
@@ -1122,7 +1218,7 @@ export function BlindConfigurator({
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm font-semibold text-[#11161D]">{t.cfgWithoutPelmet}</span>
                     <span className="text-xs font-mono font-semibold text-[#525C68] tabular-nums">
-                      {!allowWithoutPelmet ? 'Not enabled' : formatCurrency(0)}
+                      {product.id.startsWith('roller-ready') && !allowWithoutPelmet ? 'Not enabled' : formatCurrency(0)}
                     </span>
                   </div>
                   <p className="text-xs text-[#525C68]">{localizedProd?.noPelmetLabel || product.noPelmetLabel}</p>
@@ -1132,35 +1228,68 @@ export function BlindConfigurator({
             </div>
           )}
 
-          {/* 5. Mount, Control Drive, Left/Right Side, Blind Parts & Wholesale Qty + Total Pieces */}
-          <div className="pt-5 border-t border-[#E2E5E9] space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* 4b. Wooden Blinds Slat Size & Bracket Clamp Selection */}
+          {isWoodenBlind && (
+            <div className="pt-5 border-t border-[#E2E5E9] grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-[#11161D] mb-1.5">
-                  {t.cfgMountType}
+                <label className="block text-xs font-semibold text-[#11161D] mb-1.5">
+                  Wooden Slat Size
                 </label>
-                <select
-                  value={mountType}
-                  onChange={(e) => setMountType(e.target.value as MountType)}
-                  className="w-full px-3 py-2.5 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
-                >
-                  <option value="Inside Mount">{t.cfgInsideMount}</option>
-                  <option value="Outside Mount">{t.cfgOutsideMount}</option>
-                </select>
+                <div className="h-[42px] px-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg flex items-center justify-between">
+                  <span className="text-xs font-mono font-bold text-[#1D4ED8]">
+                    50mm Slat
+                  </span>
+                  <span className="text-[10px] font-semibold text-[#1E40AF] uppercase tracking-wide">
+                    Standard
+                  </span>
+                </div>
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-[#11161D] mb-1.5">
+                  Bracket / Clamp Type
+                </label>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-[#ECEEF1] rounded-lg h-[42px]">
+                  {(['Ceiling Clamp', 'Wall Clamp'] as BracketClampType[]).map((bt) => (
+                    <button
+                      key={bt}
+                      type="button"
+                      onClick={() => setBracketType(bt)}
+                      className={`text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        bracketType === bt
+                          ? 'bg-white text-[#1D4ED8] shadow-sm'
+                          : 'text-[#525C68] hover:text-[#11161D]'
+                      }`}
+                    >
+                      {bt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. Control Drive, Left/Right Side, Blind Parts & Wholesale Qty + Total Pieces */}
+          <div className="pt-5 border-t border-[#E2E5E9] space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-[#11161D] mb-1.5">
                   {t.cfgControlDrive}
                 </label>
                 <select
                   value={driveType}
-                  onChange={(e) => setDriveType(e.target.value as DriveType)}
+                  onChange={(e) => {
+                    const nextDrive = e.target.value as DriveType;
+                    setDriveType(nextDrive);
+                    if (isWoodenBlind && nextDrive === 'Motorized') {
+                      setWithPelmet(false);
+                    }
+                  }}
                   className="w-full px-3 py-2.5 text-sm bg-white border border-[#D4D8DF] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 >
                   <option value="Manual">{t.cfgManualDrive}</option>
                   <option value="Motorized">
-                    {t.cfgMotorisedWithPrice(formatCurrency(product.motorPricePerUnit))}
+                    {t.cfgMotorisedWithPrice(`${formatCurrency(motorOptions[0]?.dpPrice ?? product.motorPricePerUnit)} DP`)}+
                   </option>
                 </select>
               </div>
@@ -1218,53 +1347,95 @@ export function BlindConfigurator({
             </div>
 
             {driveType === 'Motorized' && (
-              <div className="p-3.5 bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-lg space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-[#11161D]">
-                    {t.cfgRemoteLabel}
-                  </label>
-                  {discountPercent > 0 && (
-                    <span className="text-[11px] font-mono font-medium text-[#15803D]">
-                      {t.discountBadgeShort(discountPercent)}
+              <div className="p-3.5 bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-lg space-y-3.5">
+                {/* Motor Type Selection */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-[#11161D]">
+                      Select {isWoodenBlind ? 'Wooden' : product.category.toLowerCase().includes('zebra') ? 'Zebra' : 'Roller'} Motor Type
+                    </label>
+                    <span className="text-[11px] font-mono font-semibold text-[#1E3A8A] bg-white border border-[#BFDBFE] px-2 py-0.5 rounded">
+                      Motor prices are DP (Net)
                     </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {(
-                    [
-                      { key: 'single', label: t.cfgRemoteSingle, rrp: 1600 },
-                      { key: 'dual', label: t.cfgRemoteDual, rrp: 2400 },
-                      { key: 'multi', label: t.cfgRemoteMulti, rrp: 4000 },
-                    ] as const
-                  ).map((opt) => {
-                    const active = remoteType === opt.key;
-                    const netVal = applyTradeDiscount(opt.rrp, discountPercent);
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => setRemoteType(opt.key)}
-                        className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-white border-[#1D4ED8] ring-1 ring-[#1D4ED8] shadow-sm'
-                            : 'bg-white/80 border-[#D4D8DF] hover:border-[#1D4ED8]'
-                        }`}
-                      >
-                        <div className="text-xs font-semibold text-[#11161D]">
-                          {opt.label}
-                        </div>
-                        <div className="text-[11px] font-mono text-[#525C68] tabular-nums mt-0.5">
-                          +{formatCurrency(opt.rrp)} RRP
-                        </div>
-                        {discountPercent > 0 && (
-                          <div className="text-[11px] font-mono font-semibold text-[#15803D] tabular-nums">
-                            {formatCurrency(netVal)} {t.netRateLabel}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {motorOptions.map((mOpt) => {
+                      const active = selectedMotorOption.key === mOpt.key;
+                      return (
+                        <button
+                          key={mOpt.key}
+                          type="button"
+                          onClick={() => setMotorType(mOpt.key)}
+                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-white border-[#1D4ED8] ring-1 ring-[#1D4ED8] shadow-sm'
+                              : 'bg-white/80 border-[#D4D8DF] hover:border-[#1D4ED8]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#11161D]">
+                              {mOpt.label}
+                            </span>
+                            {!mOpt.requiresRemote && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                                No Remote
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </button>
-                    );
-                  })}
+                          <div className="text-[11px] font-mono font-semibold text-[#1D4ED8] tabular-nums mt-0.5">
+                            +{formatCurrency(mOpt.dpPrice)} DP{mOpt.requiresRemote ? ' + remote' : ' (remote excluded)'}
+                          </div>
+                          <div className="text-[10px] font-medium text-[#525C68]">
+                            Dealer Price · No trade discount
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+
+                {/* Remote Control Selection (hidden for 4-Wire motor) */}
+                {!selectedMotorOption.requiresRemote ? (
+                  <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 font-medium">
+                    4-Wire Motor selected: Remote is NOT included or required with this motor.
+                  </div>
+                ) : (
+                  <div className="space-y-2 pt-2.5 border-t border-[#BFDBFE]/80">
+                    <label className="text-xs font-semibold text-[#11161D] block">
+                      {selectedMotorOption.isStepControl ? 'Step Control Remote Option' : t.cfgRemoteLabel}
+                    </label>
+                    <div className={`grid grid-cols-1 gap-2 ${remoteOptions.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+                      {remoteOptions.map((opt) => {
+                        const active = effectiveRemoteType === opt.key;
+                        const netVal = applyTradeDiscount(opt.rrpPrice, discountPercent);
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setRemoteType(opt.key)}
+                            className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-white border-[#1D4ED8] ring-1 ring-[#1D4ED8] shadow-sm'
+                                : 'bg-white/80 border-[#D4D8DF] hover:border-[#1D4ED8]'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold text-[#11161D]">
+                              {opt.label}
+                            </div>
+                            <div className="text-[11px] font-mono text-[#525C68] tabular-nums mt-0.5">
+                              +{formatCurrency(opt.rrpPrice)} RRP
+                            </div>
+                            {discountPercent > 0 && (
+                              <div className="text-[11px] font-mono font-semibold text-[#15803D] tabular-nums">
+                                {formatCurrency(netVal)} {t.netRateLabel}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

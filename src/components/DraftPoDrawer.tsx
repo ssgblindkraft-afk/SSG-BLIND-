@@ -22,6 +22,8 @@ import {
   getChargeableWeightKg,
   getGstSlabLabel,
   getSplitPartMechanismSides,
+  parseMotorTypeFromSpecs,
+  resolveMotorDpFromItem,
 } from '../data/catalog';
 import { apiRequest } from '../api';
 import { auth } from '../firebase';
@@ -39,6 +41,13 @@ import { downloadPrintableOrderHtml } from '../utils/printOrder';
 import { loadDraftPoMeta, saveDraftPoMeta } from '../utils/draftStorage';
 import { saveDealerSavedAddresses } from '../utils/dealerAddressActions';
 import { EditableBuyerDetails, formatPiCustomSpecs, getInitialBuyerDetails, ProformaInvoiceSheet } from './ProformaInvoiceSheet';
+import {
+  formatFileSizeBytes,
+  getAttachmentFileMeta,
+  getPendingArtworkFile,
+  removePendingArtworkFile,
+} from '../utils/artworkShare';
+import { uploadOrderArtworkFile } from '../services/artworkUpload';
 
 interface DraftPoDrawerProps {
   open: boolean;
@@ -285,7 +294,7 @@ export function DraftPoDrawer({
           : undefined;
 
       const customArtworkItem = items.find((i) =>
-        Boolean(i.customDesignPhotoDataUrl && i.customDesignPhotoDataUrl.startsWith('data:image/'))
+        Boolean(i.customDesignPhotoDataUrl && i.customDesignPhotoDataUrl.startsWith('data:'))
       );
       const effectivePendingPhoto = customArtworkItem?.customDesignPhotoDataUrl
         ? {
@@ -364,6 +373,19 @@ export function DraftPoDrawer({
           token: token || null,
           skipOrderHeaderUpdate: true,
         }).catch(() => null);
+      }
+
+      if (createdOrderId) {
+        for (const item of items) {
+          if (!item.customDesignPendingFileId) continue;
+          const rawFile = getPendingArtworkFile(item.customDesignPendingFileId);
+          if (rawFile) {
+            await uploadOrderArtworkFile(createdOrderId, rawFile, token || null).catch((err) => {
+              console.warn('Full-res artwork upload failed:', err);
+            });
+            removePendingArtworkFile(item.customDesignPendingFileId);
+          }
+        }
       }
 
       saveDraftPoMeta(dealer.uid, null);
@@ -619,18 +641,37 @@ export function DraftPoDrawer({
                           Design Link: {item.customDesignLink}
                         </p>
                       )}
-                      {item.customDesignPhotoDataUrl && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <img
-                            src={item.customDesignPhotoDataUrl}
-                            alt={item.customDesignPhotoName || 'Custom Artwork'}
-                            className="h-12 w-12 rounded border border-[#CBD5E1] bg-white object-cover shrink-0"
-                          />
-                          <span className="text-[11px] font-semibold text-[#15803D]">
-                            Artwork photo attached: {item.customDesignPhotoName || 'custom-artwork.jpg'}
-                          </span>
-                        </div>
-                      )}
+                      {(item.customDesignPhotoDataUrl || item.customDesignPendingFileId) && (() => {
+                        const attMeta = getAttachmentFileMeta(
+                          item.customDesignPhotoDataUrl,
+                          item.customDesignPhotoName
+                        );
+                        const sizeLabel = item.customDesignFileSizeBytes
+                          ? formatFileSizeBytes(item.customDesignFileSizeBytes)
+                          : `${attMeta.sizeKb} KB`;
+                        return (
+                          <div className="flex items-center gap-2 pt-1">
+                            {item.customDesignPhotoDataUrl && attMeta.isImage ? (
+                              <img
+                                src={item.customDesignPhotoDataUrl}
+                                alt={item.customDesignPhotoName || 'Custom Artwork'}
+                                className="h-12 w-12 rounded border border-[#CBD5E1] bg-white object-cover shrink-0"
+                              />
+                            ) : (
+                              <div className="h-12 w-12 rounded border border-[#BFDBFE] bg-[#EFF6FF] flex flex-col items-center justify-center shrink-0">
+                                <FileText className="w-4 h-4 text-[#1D4ED8]" />
+                                <span className="text-[9px] font-extrabold text-[#1E3A8A] uppercase">
+                                  {attMeta.badgeLabel}
+                                </span>
+                              </div>
+                            )}
+                            <span className="text-[11px] font-semibold text-[#15803D]">
+                              {attMeta.isImage ? 'Artwork photo attached:' : `${attMeta.badgeLabel} file attached:`}{' '}
+                              {item.customDesignPhotoName || `custom-artwork.${attMeta.ext}`} ({sizeLabel})
+                            </span>
+                          </div>
+                        );
+                      })()}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono font-bold text-[#0F172A] tabular-nums pt-1">
                         <span>
                           {item.width}×{item.height} {item.unitSystem}
@@ -642,7 +683,6 @@ export function DraftPoDrawer({
                           </span>
                         )}
                         <span>{item.withPelmet ? t.cfgWithPelmet : t.cfgWithoutPelmet}</span>
-                        <span>{item.mountType === 'Inside Mount' ? t.cfgInsideMount : t.cfgOutsideMount}</span>
                         <span>
                           {(() => {
                             const parts = item.splitParts ?? 1;
@@ -711,14 +751,17 @@ export function DraftPoDrawer({
                                 (item.blindGstRate === 5 || item.blindGstRate === 9 || item.blindGstRate === 18)
                               ? (String(item.blindGstRate) as GstSlab)
                               : dealer.gstSlab || 'auto';
+                        const motorDp = item.controlSide === 'Motorized' ? resolveMotorDpFromItem(item) : 0;
                         const fallbackGst = calculateLineGst({
                           shadeType: item.shadeType,
                           controlSide: item.controlSide,
                           unitWholesalePrice: item.unitWholesalePrice,
-                          motorRrpPrice: item.shadeType.toLowerCase().includes('wooden') ? 14000 : 12000,
+                          motorRrpPrice: motorDp,
+                          motorDpPrice: motorDp,
                           discountPercent: item.discountPercent ?? dealerDiscount,
                           quantity: item.quantity,
                           remoteType: item.controlSide === 'Motorized' ? item.remoteType : 'none',
+                          motorType: item.motorType || parseMotorTypeFromSpecs(item.customSpecsText),
                           gstSlab: itemGstSlab,
                         });
                         return (

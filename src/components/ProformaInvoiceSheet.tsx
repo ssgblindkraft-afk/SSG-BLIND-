@@ -12,6 +12,7 @@ import {
   getPartMechanismSide,
   getRemoteRrpPrice,
   getSplitPartMechanismSides,
+  parseMotorTypeFromSpecs,
 } from '../data/catalog';
 import { getShadeAliasInfo } from '../data/shadeAliases';
 import type { DealerAccount, GstSlab, OrderItemRecord, OrderRecord, TransportSettings } from '../types';
@@ -174,16 +175,16 @@ export function formatDescriptionOfGoods(item: OrderItemRecord): string {
         ? 'CUSTOMIZED ROLLER READY BLINDS WITH PELMET'
         : 'CUSTOMIZED ROLLER READY BLINDS';
     }
+  } else if (lower.includes('roller') || pLower.includes('roller')) {
+    base = item.withPelmet ? 'ROLLER READY BLINDS WITH PELMET' : 'ROLLER READY BLINDS';
+  } else if (lower.includes('zebra') || pLower.includes('zebra')) {
+    base = item.withPelmet ? 'ZEBRA READY BLINDS WITH PELMET' : 'ZEBRA READY BLINDS';
+  } else if (lower.includes('wooden') || pLower.includes('wooden')) {
+    base = item.withPelmet ? 'WOODEN READY BLINDS WITH PELMET' : 'WOODEN READY BLINDS';
+  } else if (lower.includes('roman') || pLower.includes('roman')) {
+    base = item.withPelmet ? 'ROMAN READY BLINDS WITH PELMET' : 'ROMAN READY BLINDS';
   } else if (item.customSpecsText && item.productName) {
     base = item.productName.toUpperCase();
-  } else if (lower.includes('roller')) {
-    base = item.withPelmet ? 'ROLLER READY BLINDS WITH PELMET' : 'ROLLER READY BLINDS';
-  } else if (lower.includes('zebra')) {
-    base = item.withPelmet ? 'ZEBRA READY BLINDS WITH PELMET' : 'ZEBRA READY BLINDS';
-  } else if (lower.includes('wooden')) {
-    base = 'WOODEN READY BLINDS';
-  } else if (lower.includes('roman')) {
-    base = 'ROMAN READY BLINDS';
   }
   if (!/\bREADY\s+BLINDS?\b/.test(base) && /\bBLINDS?\b/.test(base)) {
     base = base.replace(/\bBLINDS?\b/, 'READY BLINDS');
@@ -301,10 +302,11 @@ export function expandProformaRows(items: OrderItemRecord[]): ProformaExpandedRo
         : 0;
     const discountPct = typeof item.discountPercent === 'number' ? item.discountPercent : 0;
 
+    const motorTypeForItem = item.motorType || parseMotorTypeFromSpecs(item.customSpecsText);
     const remoteDesc = formatRemoteDescription(item.remoteType);
     const rawRemoteNet =
       item.controlSide === 'Motorized' && remoteDesc
-        ? applyTradeDiscount(getRemoteRrpPrice(item.remoteType), discountPct)
+        ? applyTradeDiscount(getRemoteRrpPrice(item.remoteType, motorTypeForItem), discountPct)
         : 0;
     const unitRemoteNet =
       motorAndRemoteUnit > 0 ? Number(Math.min(motorAndRemoteUnit, rawRemoteNet).toFixed(2)) : 0;
@@ -934,8 +936,11 @@ export function ProformaInvoiceSheet({
                 style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
               />
             </div>
-            <div className="col-span-10 py-2 px-3 text-center flex flex-col justify-center">
-              <h2 className="text-lg sm:text-xl font-bold tracking-wide text-black uppercase">
+            <div className="col-span-10 py-2 px-3 text-center flex flex-col justify-center relative">
+              <span className="self-end text-[9px] font-bold uppercase tracking-wider text-black border border-black px-1.5 py-0.5 mb-0.5">
+                Partner Gujarat
+              </span>
+              <h2 className="text-lg sm:text-xl font-bold tracking-wide text-black uppercase leading-tight">
                 SSG BLIND KRAFT PVT LTD
               </h2>
               <p className="text-[11px] font-bold text-black mt-0.5 leading-snug">

@@ -17,6 +17,9 @@ export type ControlSide = 'Left' | 'Right' | 'Motorized';
 export type MechanismSide = 'Left' | 'Right';
 export type DriveType = 'Manual' | 'Motorized';
 export type RemoteType = 'none' | 'single' | 'dual' | 'multi';
+export type MotorType = '3_wire' | '4_wire' | '5_wire' | '5_wire_wifi' | '3_wire_step';
+export type WoodenSlatSize = '50mm';
+export type BracketClampType = 'Ceiling Clamp' | 'Wall Clamp';
 export type SplitParts = 1 | 2 | 3 | 4;
 
 export interface DealerPhoneMember {
@@ -227,10 +230,32 @@ export interface ConfiguredLineItem {
   windowWidth?: number;
   windowWidthInches?: number;
   remoteType?: RemoteType;
+  motorType?: MotorType;
+  motorRrpPrice?: number;
+  woodenSlatSize?: WoodenSlatSize;
+  bracketType?: BracketClampType;
   customSpecsText?: string;
   customDesignLink?: string;
   customDesignPhotoDataUrl?: string;
   customDesignPhotoName?: string;
+  customDesignPendingFileId?: string;
+  customDesignFileSizeBytes?: number;
+}
+
+export interface OrderArtworkFileRecord {
+  id: string;
+  orderId: string;
+  dealerId: string;
+  fileName: string;
+  ext: string;
+  mime: string;
+  originalSizeBytes: number;
+  storedSizeBytes: number;
+  isGzipped: boolean;
+  isImage: boolean;
+  compressedAt?: string;
+  uploadedAt: string;
+  downloadUrl: string;
 }
 
 export interface MoqBreakdown {
@@ -339,6 +364,10 @@ export interface OrderItemRecord {
   windowWidth?: number;
   windowWidthInches?: number;
   remoteType?: RemoteType;
+  motorType?: MotorType;
+  motorRrpPrice?: number;
+  woodenSlatSize?: WoodenSlatSize;
+  bracketType?: BracketClampType;
   customSpecsText?: string;
   customDesignLink?: string;
   createdAt: string;

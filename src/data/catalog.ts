@@ -1,11 +1,15 @@
 import type {
+  BracketClampType,
   GstSlab,
   MoqBreakdown,
+  MotorType,
+  RemoteType,
   ShadeCategory,
   ShadeMaterial,
   ShadeProduct,
   TransportSettings,
   UnitSystem,
+  WoodenSlatSize,
 } from '../types';
 import { ROLLER_MATERIALS, ROMAN_MATERIALS } from './rollerRomanPriceList';
 import { WOODEN_MATERIALS } from './woodenPriceList';
@@ -52,7 +56,7 @@ export const SHADE_CATALOG: ShadeProduct[] = [
     pelmetName: '4" Anodised Aluminium Pelmet Fascia Box',
     pelmetPricePerUnit: 0,
     pelmetRatePerSqFt: 60,
-    motorPricePerUnit: 12000,
+    motorPricePerUnit: 6000,
     noPelmetLabel: 'Exposed Roll & Steel Brackets',
     materials: ROLLER_MATERIALS,
   },
@@ -73,7 +77,7 @@ export const SHADE_CATALOG: ShadeProduct[] = [
     pelmetName: '4" Anodised Aluminium Pelmet Fascia Box',
     pelmetPricePerUnit: 0,
     pelmetRatePerSqFt: 60,
-    motorPricePerUnit: 12000,
+    motorPricePerUnit: 6000,
     noPelmetLabel: 'Open Roll & Heavy-Duty Steel Brackets',
     materials: ROLLER_MATERIALS,
   },
@@ -94,7 +98,7 @@ export const SHADE_CATALOG: ShadeProduct[] = [
     defaultWithPelmet: true,
     pelmetName: 'Colour-Matched Aluminium Pelmet Cassette',
     pelmetPricePerUnit: 0,
-    motorPricePerUnit: 12000,
+    motorPricePerUnit: 6000,
     noPelmetLabel: 'Open Dual-Roller Bracket Channel',
     materials: ZEBRA_MATERIALS,
   },
@@ -104,7 +108,7 @@ export const SHADE_CATALOG: ShadeProduct[] = [
     name: 'Wooden Blind',
     seriesCode: 'SSG-WD-50',
     shortDesc:
-      '50mm Wooden Ready Blinds: Faux Wood, Embossed Wood, Hand Scrubbed Wood & Painted Wood (SSG 8001–8035).',
+      '50mm Wooden Blinds: Faux Wood, Embossed Wood, Hand Scrubbed Wood & Painted Wood (SSG 8001–8035). Manual or Motorized with Ceiling/Wall clamp.',
     leadTimeDays: '8–11 working days',
     imageUrl: '/src/assets/images/shade_venetian_basswood_1796669424367.jpg',
     minWidthIn: 6,
@@ -113,10 +117,10 @@ export const SHADE_CATALOG: ShadeProduct[] = [
     maxHeightIn: 400,
     baseMoq: 1,
     defaultWithPelmet: true,
-    pelmetName: 'Matching 50mm Timber Pelmet Valance (Motor Pelmet ₹650/running ft width)',
+    pelmetName: 'Matching Timber Pelmet Valance (Motor Pelmet ₹325/running ft)',
     pelmetPricePerUnit: 0,
-    pelmetRatePerRunningFtWidth: 650,
-    motorPricePerUnit: 14000,
+    pelmetRatePerRunningFtWidth: 325,
+    motorPricePerUnit: 7000,
     noPelmetLabel: 'Exposed Steel Trapezoid Headrail',
     materials: WOODEN_MATERIALS,
   },
@@ -137,7 +141,7 @@ export const SHADE_CATALOG: ShadeProduct[] = [
     defaultWithPelmet: false,
     pelmetName: 'Fabric-Wrapped Hardwood Pelmet Box',
     pelmetPricePerUnit: 0,
-    motorPricePerUnit: 12000,
+    motorPricePerUnit: 6000,
     noPelmetLabel: 'Direct Velcro Header Track',
     materials: ROMAN_MATERIALS,
   },
@@ -202,6 +206,188 @@ export function getMinChargeableSqFt(product: ShadeProduct): number {
   return product.minChargeableSqFt ?? MIN_CHARGEABLE_SQFT;
 }
 
+export const MOTORIZED_PELMET_RATE_PER_RUNNING_FT = 325;
+
+export interface MotorOption {
+  key: MotorType;
+  label: string;
+  shortLabel: string;
+  /** Dealer Price (DP) — net motor charge, NOT subject to trade discount. */
+  dpPrice: number;
+  requiresRemote: boolean;
+  isStepControl?: boolean;
+  note?: string;
+}
+
+export interface RemoteOption {
+  key: Exclude<RemoteType, 'none'>;
+  label: string;
+  rrpPrice: number;
+}
+
+export function getMotorOptionsForProduct(productIdOrCategory?: string): MotorOption[] {
+  const lower = (productIdOrCategory || '').toLowerCase();
+  if (lower.includes('wooden')) {
+    return [
+      { key: '3_wire', label: '3-Wire Motor', shortLabel: '3-Wire', dpPrice: 7000, requiresRemote: true, note: 'DP + Remote charge' },
+      { key: '4_wire', label: '4-Wire Motor', shortLabel: '4-Wire', dpPrice: 7000, requiresRemote: false, note: 'DP · No remote included' },
+      { key: '5_wire', label: '5-Wire Motor', shortLabel: '5-Wire', dpPrice: 8000, requiresRemote: true, note: 'DP + Remote charge' },
+      { key: '5_wire_wifi', label: '5-Wire + Wi-Fi Motor', shortLabel: '5-Wire Wi-Fi', dpPrice: 9000, requiresRemote: true, note: 'DP + Remote charge' },
+      { key: '3_wire_step', label: '3-Wire Step Control Motor', shortLabel: '3-Wire Step', dpPrice: 8000, requiresRemote: true, isStepControl: true, note: 'DP + Step Remote' },
+    ];
+  }
+  if (lower.includes('zebra')) {
+    return [
+      { key: '3_wire', label: '3-Wire Motor', shortLabel: '3-Wire', dpPrice: 6000, requiresRemote: true, note: 'DP + Remote charge' },
+      { key: '4_wire', label: '4-Wire Motor', shortLabel: '4-Wire', dpPrice: 6000, requiresRemote: false, note: 'DP · No remote included' },
+      { key: '5_wire', label: '5-Wire Motor', shortLabel: '5-Wire', dpPrice: 7500, requiresRemote: true, note: 'DP + Remote charge' },
+      { key: '5_wire_wifi', label: '5-Wire + Wi-Fi Motor', shortLabel: '5-Wire Wi-Fi', dpPrice: 8000, requiresRemote: true, note: 'DP + Remote charge' },
+      { key: '3_wire_step', label: '3-Wire Step Control Motor', shortLabel: '3-Wire Step', dpPrice: 7000, requiresRemote: true, isStepControl: true, note: 'DP + Step Remote' },
+    ];
+  }
+  // Roller, Roman & default blinds
+  return [
+    { key: '3_wire', label: '3-Wire Motor', shortLabel: '3-Wire', dpPrice: 6000, requiresRemote: true, note: 'DP + Remote charge' },
+    { key: '4_wire', label: '4-Wire Motor', shortLabel: '4-Wire', dpPrice: 6000, requiresRemote: false, note: 'DP · No remote included' },
+    { key: '5_wire', label: '5-Wire Motor', shortLabel: '5-Wire', dpPrice: 7500, requiresRemote: true, note: 'DP + Remote charge' },
+    { key: '5_wire_wifi', label: '5-Wire + Wi-Fi Motor', shortLabel: '5-Wire Wi-Fi', dpPrice: 8000, requiresRemote: true, note: 'DP + Remote charge' },
+  ];
+}
+
+export function getMotorOption(productIdOrCategory: string | undefined, motorType?: MotorType): MotorOption {
+  const options = getMotorOptionsForProduct(productIdOrCategory);
+  return options.find((o) => o.key === motorType) || options[0];
+}
+
+export function getMotorDpPrice(productIdOrCategory: string | undefined, motorType?: MotorType): number {
+  return getMotorOption(productIdOrCategory, motorType).dpPrice;
+}
+
+/** Kept as alias returning DP price for backward compatibility where imported. */
+export function getMotorRrpPrice(productIdOrCategory: string | undefined, motorType?: MotorType): number {
+  return getMotorDpPrice(productIdOrCategory, motorType);
+}
+
+/** Grosses up a DP (net dealer) motor price so `applyTradeDiscount(gross, discountPercent) === dpPrice`. */
+export function getMotorGrossRrpForDiscount(dpPrice: number, discountPercent: number): number {
+  const safeDp = Number.isFinite(dpPrice) ? Math.max(0, dpPrice) : 0;
+  const safeDiscount = Number.isFinite(discountPercent)
+    ? Math.min(90, Math.max(0, discountPercent))
+    : 0;
+  if (safeDiscount <= 0) return safeDp;
+  return Number((safeDp / (1 - safeDiscount / 100)).toFixed(2));
+}
+
+export function getRemoteOptionsForMotor(motorType?: MotorType): RemoteOption[] {
+  if (motorType === '4_wire') return [];
+  if (motorType === '3_wire_step') {
+    return [
+      { key: 'single', label: 'Single Channel Remote (Step Control)', rrpPrice: 1000 },
+      { key: 'dual', label: 'Double Channel Remote (Step Control)', rrpPrice: 1500 },
+    ];
+  }
+  return [
+    { key: 'single', label: 'Single Channel Remote', rrpPrice: 1600 },
+    { key: 'dual', label: 'Dual Channel Remote', rrpPrice: 2400 },
+    { key: 'multi', label: 'Multi-Channel Remote', rrpPrice: 4000 },
+  ];
+}
+
+export function getRemoteRrpPrice(remoteType?: RemoteType, motorType?: MotorType): number {
+  if (!remoteType || remoteType === 'none' || motorType === '4_wire') return 0;
+  if (motorType === '3_wire_step') {
+    if (remoteType === 'single') return 1000;
+    if (remoteType === 'dual') return 1500;
+    return 1500;
+  }
+  if (remoteType === 'single') return 1600;
+  if (remoteType === 'dual') return 2400;
+  if (remoteType === 'multi') return 4000;
+  return 0;
+}
+
+export function parseMotorTypeFromSpecs(specsText?: string): MotorType | undefined {
+  if (!specsText) return undefined;
+  const lower = specsText.toLowerCase();
+  if (lower.includes('step control') || lower.includes('3-wire step')) return '3_wire_step';
+  if (lower.includes('5-wire') && (lower.includes('wi-fi') || lower.includes('wifi'))) return '5_wire_wifi';
+  if (lower.includes('5-wire')) return '5_wire';
+  if (lower.includes('4-wire')) return '4_wire';
+  if (lower.includes('3-wire')) return '3_wire';
+  return undefined;
+}
+
+export function resolveMotorDpFromItem(item: {
+  productId?: string;
+  shadeType?: string;
+  motorType?: MotorType;
+  motorRrpPrice?: number;
+  customSpecsText?: string;
+}): number {
+  const motorType = item.motorType || parseMotorTypeFromSpecs(item.customSpecsText);
+  if (motorType) {
+    return getMotorDpPrice(item.productId || item.shadeType, motorType);
+  }
+  if (typeof item.motorRrpPrice === 'number' && Number.isFinite(item.motorRrpPrice) && item.motorRrpPrice > 0) {
+    // Guard against legacy pre-DP stored gross RRP values (12000/14000)
+    if (item.motorRrpPrice === 14000) return 7000;
+    if (item.motorRrpPrice === 12000) return 6000;
+    return item.motorRrpPrice;
+  }
+  return getMotorDpPrice(item.productId || item.shadeType, undefined);
+}
+
+export function resolveMotorRrpFromItem(item: {
+  productId?: string;
+  shadeType?: string;
+  motorType?: MotorType;
+  motorRrpPrice?: number;
+  customSpecsText?: string;
+}): number {
+  return resolveMotorDpFromItem(item);
+}
+
+export function buildBlindSpecsText(params: {
+  isWooden?: boolean;
+  woodenSlatSize?: WoodenSlatSize;
+  bracketType?: BracketClampType;
+  controlSide: 'Left' | 'Right' | 'Motorized';
+  productIdOrCategory?: string;
+  motorType?: MotorType;
+  remoteType?: RemoteType;
+  withPelmet?: boolean;
+  widthInches?: number;
+}): string {
+  const parts: string[] = [];
+  if (params.isWooden) {
+    if (params.woodenSlatSize) parts.push(`Slat: ${params.woodenSlatSize}`);
+    if (params.bracketType) parts.push(`Bracket: ${params.bracketType}`);
+  }
+  if (params.controlSide === 'Motorized') {
+    const motorOpt = getMotorOption(params.productIdOrCategory, params.motorType);
+    parts.push(
+      motorOpt.requiresRemote
+        ? `Motor: ${motorOpt.label} (₹${motorOpt.dpPrice.toLocaleString('en-IN')} DP)`
+        : `Motor: ${motorOpt.label} (₹${motorOpt.dpPrice.toLocaleString('en-IN')} DP · No Remote)`
+    );
+    if (motorOpt.isStepControl && params.remoteType && params.remoteType !== 'none') {
+      const remotePrice = getRemoteRrpPrice(params.remoteType, motorOpt.key);
+      const rLabel = params.remoteType === 'dual' ? 'Double Channel' : 'Single Channel';
+      parts.push(`Step Remote: ${rLabel} (₹${remotePrice.toLocaleString('en-IN')})`);
+    }
+    if (params.isWooden && params.withPelmet && (params.widthInches || 0) > 0) {
+      const rft = Number(((params.widthInches || 0) / 12).toFixed(2));
+      const pCost = Number((rft * MOTORIZED_PELMET_RATE_PER_RUNNING_FT).toFixed(0));
+      parts.push(`Motor Pelmet: ${rft} r.ft × ₹${MOTORIZED_PELMET_RATE_PER_RUNNING_FT} (+₹${pCost})`);
+    }
+  }
+  return parts.join(' · ');
+}
+
+export function isWoodenBlindProduct(productIdOrCategory?: string): boolean {
+  return (productIdOrCategory || '').toLowerCase().includes('wooden');
+}
+
 export function calculatePelmetAddonPrice(
   product: ShadeProduct,
   widthInches: number,
@@ -210,13 +396,10 @@ export function calculatePelmetAddonPrice(
   controlSide: 'Left' | 'Right' | 'Motorized' = 'Right'
 ): number {
   if (!withPelmet) return 0;
-  if (
-    product.pelmetRatePerRunningFtWidth &&
-    product.pelmetRatePerRunningFtWidth > 0 &&
-    controlSide === 'Motorized'
-  ) {
+  if (controlSide === 'Motorized' && isWoodenBlindProduct(product.id || product.category)) {
     const runningFtWidth = Math.max(0, widthInches / 12);
-    return Number((runningFtWidth * product.pelmetRatePerRunningFtWidth).toFixed(2));
+    const rate = product.pelmetRatePerRunningFtWidth ?? MOTORIZED_PELMET_RATE_PER_RUNNING_FT;
+    return Number((runningFtWidth * rate).toFixed(2));
   }
   const minSqFt = getMinChargeableSqFt(product);
   const areaSqFt = Number(Math.max(0, (widthInches * heightInches) / 144).toFixed(2));
@@ -227,23 +410,34 @@ export function calculatePelmetAddonPrice(
   return product.pelmetPricePerUnit;
 }
 
-export function getRemoteRrpPrice(remoteType?: 'none' | 'single' | 'dual' | 'multi'): number {
-  if (remoteType === 'single') return 1600;
-  if (remoteType === 'dual') return 2400;
-  if (remoteType === 'multi') return 4000;
-  return 0;
-}
-
-export function calculateUnitWholesalePrice(
+export function calculateUnitPriceBreakdown(
   product: ShadeProduct,
   material: ShadeMaterial | undefined,
   widthInches: number,
   heightInches: number,
   withPelmet: boolean,
   controlSide: 'Left' | 'Right' | 'Motorized',
-  remoteType?: 'none' | 'single' | 'dual' | 'multi'
-): number {
-  if (!material) return 0;
+  remoteType: RemoteType | undefined,
+  motorType: MotorType | undefined,
+  discountPercent: number
+): {
+  blindRrpUnitPrice: number;
+  motorDpPrice: number;
+  remoteRrpPrice: number;
+  motorGrossRrp: number;
+  rrpUnitPrice: number;
+  unitWholesalePrice: number;
+} {
+  if (!material) {
+    return {
+      blindRrpUnitPrice: 0,
+      motorDpPrice: 0,
+      remoteRrpPrice: 0,
+      motorGrossRrp: 0,
+      rrpUnitPrice: 0,
+      unitWholesalePrice: 0,
+    };
+  }
   const minSqFt = getMinChargeableSqFt(product);
   const areaSqFt = Number(Math.max(0, (widthInches * heightInches) / 144).toFixed(2));
   const billableSqFt = Math.max(minSqFt, areaSqFt);
@@ -255,9 +449,49 @@ export function calculateUnitWholesalePrice(
     withPelmet,
     controlSide
   );
-  const motorAdder = controlSide === 'Motorized' ? product.motorPricePerUnit : 0;
-  const remoteAdder = controlSide === 'Motorized' ? getRemoteRrpPrice(remoteType) : 0;
-  return Number((fabricBase + pelmetAdder + motorAdder + remoteAdder).toFixed(2));
+  const blindRrpUnitPrice = Number((fabricBase + pelmetAdder).toFixed(2));
+  const effectiveMotor = controlSide === 'Motorized' ? getMotorOption(product.id || product.category, motorType) : null;
+  const motorDpPrice = effectiveMotor ? effectiveMotor.dpPrice : 0;
+  const remoteRrpPrice = effectiveMotor && effectiveMotor.requiresRemote
+    ? getRemoteRrpPrice(remoteType, effectiveMotor.key)
+    : 0;
+  const motorGrossRrp = getMotorGrossRrpForDiscount(motorDpPrice, discountPercent);
+  const rrpUnitPrice = Number((blindRrpUnitPrice + remoteRrpPrice + motorGrossRrp).toFixed(2));
+  const unitWholesalePrice = Number(
+    (applyTradeDiscount(blindRrpUnitPrice + remoteRrpPrice, discountPercent) + motorDpPrice).toFixed(2)
+  );
+  return {
+    blindRrpUnitPrice,
+    motorDpPrice,
+    remoteRrpPrice,
+    motorGrossRrp,
+    rrpUnitPrice,
+    unitWholesalePrice,
+  };
+}
+
+export function calculateUnitWholesalePrice(
+  product: ShadeProduct,
+  material: ShadeMaterial | undefined,
+  widthInches: number,
+  heightInches: number,
+  withPelmet: boolean,
+  controlSide: 'Left' | 'Right' | 'Motorized',
+  remoteType?: RemoteType,
+  motorType?: MotorType,
+  discountPercent = 0
+): number {
+  return calculateUnitPriceBreakdown(
+    product,
+    material,
+    widthInches,
+    heightInches,
+    withPelmet,
+    controlSide,
+    remoteType,
+    motorType,
+    discountPercent
+  ).rrpUnitPrice;
 }
 
 export function getDefaultDiscountForDealerCode(dealerCode: string): number {
@@ -408,20 +642,24 @@ export function calculateLineGst(params: {
   controlSide: 'Left' | 'Right' | 'Motorized';
   unitWholesalePrice: number;
   motorRrpPrice: number;
+  /** Net Dealer Price (DP) for the motor — NOT discounted by discountPercent. */
+  motorDpPrice?: number;
   discountPercent: number;
   quantity: number;
-  remoteType?: 'none' | 'single' | 'dual' | 'multi';
+  remoteType?: RemoteType;
+  motorType?: MotorType;
   gstSlab?: GstSlab;
 }): LineGstBreakdown {
   const safeQty = Math.max(0, Number.isFinite(params.quantity) ? params.quantity : 0);
   const safeUnitPrice = Math.max(0, Number.isFinite(params.unitWholesalePrice) ? params.unitWholesalePrice : 0);
-  const remoteRrp = getRemoteRrpPrice(params.remoteType);
-  const totalMotorAndRemoteRrp = params.controlSide === 'Motorized' ? params.motorRrpPrice + remoteRrp : 0;
-  const discountedMotor =
+  const remoteRrp = getRemoteRrpPrice(params.remoteType, params.motorType);
+  const motorNet =
     params.controlSide === 'Motorized'
-      ? Math.min(safeUnitPrice, applyTradeDiscount(totalMotorAndRemoteRrp, params.discountPercent))
+      ? typeof params.motorDpPrice === 'number' && Number.isFinite(params.motorDpPrice)
+        ? Math.min(safeUnitPrice, Math.max(0, params.motorDpPrice) + applyTradeDiscount(remoteRrp, params.discountPercent))
+        : Math.min(safeUnitPrice, applyTradeDiscount(params.motorRrpPrice + remoteRrp, params.discountPercent))
       : 0;
-  const motorUnitPrice = Number(discountedMotor.toFixed(2));
+  const motorUnitPrice = Number(motorNet.toFixed(2));
   const blindUnitPrice = Number(Math.max(0, safeUnitPrice - motorUnitPrice).toFixed(2));
 
   let blindGstRate: 5 | 9 | 18;

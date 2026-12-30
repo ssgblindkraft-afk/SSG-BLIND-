@@ -1,11 +1,14 @@
 import { GST_SLAB_THRESHOLD_INR } from '../data/catalog';
 import type {
+  BracketClampType,
   ConfiguredLineItem,
   DriveType,
   MechanismSide,
+  MotorType,
   RemoteType,
   SplitParts,
   UnitSystem,
+  WoodenSlatSize,
 } from '../types';
 
 const DRAFT_ITEMS_PREFIX = 'ssg_draft_po_items_v1:';
@@ -35,8 +38,11 @@ export interface StoredQuickOrderRow {
   width: string;
   height: string;
   driveType: DriveType;
+  motorType?: MotorType;
   remoteType: RemoteType;
   mechanismSide: MechanismSide;
+  woodenSlatSize?: WoodenSlatSize;
+  bracketType?: BracketClampType;
   splitParts: SplitParts;
   quantity: number;
   roomTag: string;

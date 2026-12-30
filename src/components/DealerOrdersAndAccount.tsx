@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  FileText,
   Link2,
   Lock,
   Mail,
@@ -58,6 +59,7 @@ import type {
   DealerAccount,
   DispatchPhotoRecord,
   NotificationRecord,
+  OrderArtworkFileRecord,
   OrderAttachmentRecord,
   OrderItemRecord,
   OrderRecord,
@@ -68,7 +70,22 @@ import { formatCurrency, formatTimestamp, formatTimestampDetailed, formatWholeCu
 import { saveDealerSavedAddresses } from '../utils/dealerAddressActions';
 import { downloadPrintableOrderHtml } from '../utils/printOrder';
 import { compressImageFileToDataUrl } from '../utils/shadeImageLookup';
-import { downloadDataUrlFile, getSafeExternalUrl, isCustomArtworkOrder } from '../utils/artworkShare';
+import {
+  DESIGN_FILE_ACCEPT,
+  MAX_ARTWORK_FILE_BYTES,
+  downloadDataUrlFile,
+  formatFileSizeBytes,
+  getAttachmentFileMeta,
+  getSafeExternalUrl,
+  isCustomArtworkOrder,
+  isSupportedArtworkFile,
+  readDesignFileToDataUrl,
+} from '../utils/artworkShare';
+import {
+  downloadOrderArtworkFile,
+  fetchOrderArtworkFiles,
+  uploadOrderArtworkFile,
+} from '../services/artworkUpload';
 import { type EditableBuyerDetails, getInitialBuyerDetails, ProformaInvoiceSheet } from './ProformaInvoiceSheet';
 import { EditSubmittedOrderModal } from './EditSubmittedOrderModal';
 import { AccountStatusText, OrderStatusText } from './StatusIndicator';
@@ -109,6 +126,7 @@ export function DealerOrdersAndAccount({
   const [loadingItems, setLoadingItems] = useState(false);
   const [buyerDraft, setBuyerDraft] = useState<EditableBuyerDetails | null>(null);
   const [orderAttachment, setOrderAttachment] = useState<OrderAttachmentRecord | null>(null);
+  const [artworkFiles, setArtworkFiles] = useState<OrderArtworkFileRecord[]>([]);
   const [loadingAttachment, setLoadingAttachment] = useState(false);
   const [dispatchPhoto, setDispatchPhoto] = useState<DispatchPhotoRecord | null>(null);
   const [loadingDispatchPhoto, setLoadingDispatchPhoto] = useState(false);
@@ -276,6 +294,9 @@ export function DealerOrdersAndAccount({
               .then((att) => setOrderAttachment(att))
               .catch(() => null)
           : Promise.resolve(),
+        fetchOrderArtworkFiles(order.id, token || null)
+          .then((list) => setArtworkFiles(list))
+          .catch(() => setArtworkFiles([])),
         order.hasDispatchPhoto
           ? fetchDispatchPhoto(order.id, token || null)
               .then((dp) => setDispatchPhoto(dp))
@@ -371,25 +392,67 @@ export function DealerOrdersAndAccount({
     setUploadingPhoto(true);
     try {
       const file = files[0];
-      const imageDataUrl = await compressImageFileToDataUrl(file, 960, 0.75);
-      const saved = await saveOrderAttachment({
-        orderId: inspectedOrder.id,
-        dealerId: dealer.uid,
-        imageDataUrl,
-        fileName: file.name,
-        token: token || null,
-      });
-      setOrderAttachment(saved);
-      const updatedOrder: OrderRecord = {
-        ...inspectedOrder,
-        hasAttachmentPhoto: true,
-        attachmentStatus: 'pending',
-      };
-      setInspectedOrder(updatedOrder);
-      setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
-      showSsgToast({ message: 'Photo attached to order!', tone: 'success' });
+      const isArtwork = isCustomArtworkOrder(inspectedItems, file.name);
+      if (isArtwork) {
+        const check = isSupportedArtworkFile(file);
+        if (!check.ok) {
+          throw new Error(
+            'Unsupported format. Allowed: JPG, PNG, WebP, GIF, BMP, AVIF, PDF, CDR, AI, EPS, SVG, ZIP.'
+          );
+        }
+        if (file.size > MAX_ARTWORK_FILE_BYTES) {
+          throw new Error(
+            `This file is ${formatFileSizeBytes(file.size)}. Maximum allowed size is 50 MB per file.`
+          );
+        }
+        // Always upload full-quality file (up to 50 MB) to server storage
+        const uploadedRecord = await uploadOrderArtworkFile(inspectedOrder.id, file, token || null);
+        setArtworkFiles((prev) => [...prev, uploadedRecord]);
+
+        // Also keep compact compressed preview in Firestore when available
+        const previewDataUrl = await readDesignFileToDataUrl(file, 960, 0.75).catch(() => '');
+        if (previewDataUrl) {
+          const saved = await saveOrderAttachment({
+            orderId: inspectedOrder.id,
+            dealerId: dealer.uid,
+            imageDataUrl: previewDataUrl,
+            fileName: file.name,
+            token: token || null,
+          }).catch(() => null);
+          if (saved) setOrderAttachment(saved);
+        }
+        const updatedOrder: OrderRecord = {
+          ...inspectedOrder,
+          hasAttachmentPhoto: true,
+          attachmentStatus: 'pending',
+        };
+        setInspectedOrder(updatedOrder);
+        setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+        showSsgToast({
+          message: `${uploadedRecord.ext.toUpperCase()} file (${formatFileSizeBytes(file.size)}) attached!`,
+          tone: 'success',
+        });
+      } else {
+        const imageDataUrl = await compressImageFileToDataUrl(file, 960, 0.75);
+        const saved = await saveOrderAttachment({
+          orderId: inspectedOrder.id,
+          dealerId: dealer.uid,
+          imageDataUrl,
+          fileName: file.name,
+          token: token || null,
+        });
+        setOrderAttachment(saved);
+        const updatedOrder: OrderRecord = {
+          ...inspectedOrder,
+          hasAttachmentPhoto: true,
+          attachmentStatus: 'pending',
+        };
+        setInspectedOrder(updatedOrder);
+        setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+        showSsgToast({ message: 'Photo attached to order!', tone: 'success' });
+      }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to upload order photo.');
+      setActionError(err instanceof Error ? err.message : 'Unable to upload order attachment.');
     } finally {
       setUploadingPhoto(false);
     }
@@ -1892,17 +1955,19 @@ export function DealerOrdersAndAccount({
                       <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#1D4ED8] dark:text-blue-300 bg-white dark:bg-slate-900 hover:bg-[#EFF6FF] dark:hover:bg-slate-800 border border-[#BFDBFE] dark:border-blue-800 rounded-lg cursor-pointer">
                         <Upload className="w-3.5 h-3.5" />
                         <span>
-                          {uploadingPhoto
-                            ? 'Uploading...'
-                            : inspectedOrder.hasAttachmentPhoto
-                              ? 'Upload / Replace Photo'
-                              : isArtwork
-                                ? 'Attach Artwork Photo'
-                                : 'Attach Handwritten Photo'}
+                            {uploadingPhoto
+                              ? 'Uploading...'
+                              : inspectedOrder.hasAttachmentPhoto
+                                ? isArtwork
+                                  ? 'Replace File'
+                                  : 'Upload / Replace Photo'
+                                : isArtwork
+                                  ? 'Attach Photo / PDF / CDR'
+                                  : 'Attach Handwritten Photo'}
                         </span>
                         <input
                           type="file"
-                          accept="image/*"
+                          accept={isArtwork ? DESIGN_FILE_ACCEPT : 'image/*'}
                           disabled={uploadingPhoto}
                           onChange={(e) => {
                             void handleUploadOrderPhoto(e.target.files);
@@ -1973,37 +2038,93 @@ export function DealerOrdersAndAccount({
 
                     {loadingAttachment ? (
                       <div className="h-24 bg-white border border-[#E2E5E9] rounded-lg animate-pulse" />
-                    ) : orderAttachment?.imageDataUrl ? (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <img
-                          src={orderAttachment.imageDataUrl}
-                          alt={orderAttachment.fileName || 'Order attachment photo'}
-                          className="max-h-48 rounded-lg border border-[#CBD5E1] bg-white object-contain"
-                        />
-                        <div className="text-xs text-[#475569] space-y-1.5">
-                          <p className="font-mono font-semibold text-[#0F172A] break-all">{orderAttachment.fileName}</p>
-                          <p>Uploaded: {formatTimestamp(orderAttachment.updatedAt)}</p>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadDataUrlFile(
-                                orderAttachment.imageDataUrl,
-                                orderAttachment.fileName || `${inspectedOrder.orderNumber}-artwork.jpg`
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] bg-white hover:bg-[#E2E8F0] border border-[#CBD5E1] rounded-md cursor-pointer"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>Download Photo</span>
-                          </button>
+                    ) : orderAttachment?.imageDataUrl ? (() => {
+                      const attMeta = getAttachmentFileMeta(orderAttachment.imageDataUrl, orderAttachment.fileName);
+                      return (
+                        <div className="flex flex-wrap items-center gap-3">
+                          {attMeta.isImage ? (
+                            <img
+                              src={orderAttachment.imageDataUrl}
+                              alt={orderAttachment.fileName || 'Order attachment photo'}
+                              className="max-h-48 rounded-lg border border-[#CBD5E1] bg-white object-contain"
+                            />
+                          ) : (
+                            <div className="h-24 w-24 rounded-xl border-2 border-[#BFDBFE] bg-[#EFF6FF] flex flex-col items-center justify-center shrink-0">
+                              <FileText className="w-8 h-8 text-[#1D4ED8]" />
+                              <span className="text-[11px] font-extrabold text-[#1E3A8A] tracking-wider uppercase mt-1">
+                                {attMeta.badgeLabel}
+                              </span>
+                            </div>
+                          )}
+                          <div className="text-xs text-[#475569] space-y-1.5">
+                            <p className="font-mono font-semibold text-[#0F172A] break-all">
+                              {orderAttachment.fileName} ({attMeta.sizeKb} KB)
+                            </p>
+                            <p>Uploaded: {formatTimestamp(orderAttachment.updatedAt)}</p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadDataUrlFile(
+                                  orderAttachment.imageDataUrl,
+                                  orderAttachment.fileName || `${inspectedOrder.orderNumber}-artwork.${attMeta.ext}`
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] bg-white hover:bg-[#E2E8F0] border border-[#CBD5E1] rounded-md cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>{attMeta.isImage ? 'Download Photo' : `Download ${attMeta.badgeLabel} File`}</span>
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ) : (
+                      );
+                    })() : artworkFiles.length === 0 ? (
                       <p className="text-xs text-[#64748B]">
                         {isArtwork
-                          ? 'No artwork photo attached yet. You can upload your design image here for printing.'
+                          ? 'No artwork file attached yet. Upload JPG, PNG, WebP, GIF, PDF, CDR, AI, EPS, SVG, or ZIP (up to 50 MB per file; auto-compressed after 30 days).'
                           : 'No handwritten notebook photo attached yet. You can attach one if you want Admin to verify measurements.'}
                       </p>
+                    ) : null}
+
+                    {artworkFiles.length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-[#CBD5E1]">
+                        <span className="text-[11px] font-bold text-[#0F172A] dark:text-slate-100 block">
+                          Uploaded Full-Quality Files ({artworkFiles.length}) · Auto-compressed after 30 days
+                        </span>
+                        <div className="space-y-1.5">
+                          {artworkFiles.map((af) => (
+                            <div
+                              key={af.id}
+                              className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 rounded-lg text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="px-1.5 py-0.5 text-[10px] font-extrabold uppercase rounded bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] shrink-0">
+                                  {af.ext}
+                                </span>
+                                <span className="font-mono font-semibold text-[#0F172A] dark:text-white truncate">
+                                  {af.fileName}
+                                </span>
+                                <span className="text-[11px] font-mono text-[#64748B] shrink-0">
+                                  {af.isGzipped
+                                    ? `${formatFileSizeBytes(af.storedSizeBytes)} (Compressed · Orig ${formatFileSizeBytes(af.originalSizeBytes)})`
+                                    : formatFileSizeBytes(af.originalSizeBytes)}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void downloadOrderArtworkFile(af, token || null).catch((err) =>
+                                    setActionError(err instanceof Error ? err.message : 'Download failed.')
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] bg-[#F8FAFC] hover:bg-[#E2E8F0] border border-[#CBD5E1] rounded-md cursor-pointer shrink-0"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>Download</span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     )}
 
                     {designLinkItems.length > 0 && (

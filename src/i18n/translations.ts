@@ -42,6 +42,7 @@ export interface TranslationPack {
   submittedBannerSuffix: string;
   dismiss: string;
   footerLeft: string;
+  partnerTag: string;
   footerRight: string;
   // Catalog
   catHeaderEyebrow: string;
@@ -523,6 +524,7 @@ const enIN: TranslationPack = {
   submittedBannerSuffix: 'submitted successfully. Track order progress below.',
   dismiss: 'Dismiss',
   footerLeft: 'SSG Window Blinds — Satisfies Your Taste',
+  partnerTag: 'Partner Gujarat',
   footerRight: 'Premium Blinds · Custom Made Window Blinds',
   catHeaderEyebrow: 'SSG Window Blinds Catalogue · Premium Blinds',
   catHeaderTitle: 'Product Catalogue by Blind Type',
@@ -579,9 +581,9 @@ const enIN: TranslationPack = {
     'wooden-blind': {
       name: 'Wooden Blind',
       shortDesc:
-        '50mm Wooden Ready Blinds across Faux Wood, Embossed Wood, Hand Scrubbed & Painted Wood (SSG 8001–8035).',
+        '50mm Wooden Blinds across Faux Wood, Embossed Wood, Hand Scrubbed & Painted Wood (SSG 8001–8035). Manual or Motorized with Ceiling/Wall clamp.',
       leadTimeDays: '8–11 working days',
-      pelmetName: '50mm Timber Pelmet Valance (Motor Pelmet ₹650/running ft width)',
+      pelmetName: 'Matching Timber Pelmet Valance (Motor Pelmet ₹325/running ft + GST)',
       noPelmetLabel: 'Exposed Steel Trapezoid Headrail',
     },
     'roman-blind': {
@@ -616,13 +618,13 @@ const enIN: TranslationPack = {
   cfgRrpDisclaimer:
     'Minimum chargeable size is 12 sq ft per blind. Rates and applicable trade discounts will calculate once the updated catalogue is uploaded.',
   cfgWoodenRrpDisclaimer:
-    'Wooden Ready Blinds Price List w.e.f. 01.05.2026 (RRP). Min 12 sq ft/blind; Step-control motor ₹16,000/pc; Wooden motor pelmet ₹650/running ft width; Measurement & fitting ₹600/blind; Motorised fitting ₹1,000/pc; Packing, forwarding, remote & GST extra. Trade discounts to be applied later.',
+    'Wooden Blinds (50mm Slat · Ceiling or Wall Clamp). Min 12 sq ft/blind; Motors (DP): 3-Wire ₹7,000 (+remote), 4-Wire ₹7,000 (no remote), 5-Wire ₹8,000 (+remote), 5-Wire Wi-Fi ₹9,000 (+remote), 3-Wire Step Control ₹8,000 (+Step Remote ₹1,000/₹1,500); Motorized Pelmet ₹325/r.ft (+GST).',
   cfgZebraRrpDisclaimer:
-    'Zebra Ready / Jacquard / Third Wave Price List w.e.f. 01.05.2026 (RRP). Min 12 sq ft/blind; Zebra motor (SSG35RL-6/28) ₹12,000/pc; Measurement & fitting ₹400/blind; Motorised fitting ₹1,000/pc; Packing, forwarding, remote & GST extra. Trade discounts to be applied later.',
+    'Zebra Blinds (Xera / Jacquard / Third Wave). Min 12 sq ft/blind; Motors (DP): 3-Wire ₹6,000 (+remote), 4-Wire ₹6,000 (no remote), 5-Wire ₹7,500 (+remote), 5-Wire Wi-Fi ₹8,000 (+remote), 3-Wire Step Control ₹7,000 (+Step Remote ₹1,000/₹1,500).',
   cfgRollerRrpDisclaimer:
-    'Roller Basic & Souvenir 1.0–4.0 Price List w.e.f. 01.05.2026 (RRP). Min 12 sq ft/blind; Roller pelmet +₹60/sq ft; Bottom fabric pasting ₹10+/sq ft (soft compatible fabrics); Roller motor (SSG35RL-6/28) ₹12,000/pc; Measurement & fitting ₹400/blind; Motorised fitting ₹1,000/pc; Packing, remote & GST extra.',
+    'Roller Basic & Souvenir 1.0–4.0. Min 12 sq ft/blind; Pelmet +₹60/sq ft; Motors (DP): 3-Wire ₹6,000 (+remote), 4-Wire ₹6,000 (no remote), 5-Wire ₹7,500 (+remote), 5-Wire Wi-Fi ₹8,000 (+remote).',
   cfgRomanRrpDisclaimer:
-    'Roman (Souvenir Roller & Souvenir 2.0 Black Out) Price List w.e.f. 01.05.2026 (RRP). Min 12 sq ft/blind; Motor ₹12,000/pc; Measurement & fitting ₹400/blind; Motorised fitting ₹1,000/pc; Packing, remote & GST extra. Trade discounts to be applied later.',
+    'Roman (Souvenir Roller & Souvenir 2.0 Black Out). Min 12 sq ft/blind; Motors (DP): 3-Wire ₹6,000 (+remote), 4-Wire ₹6,000 (no remote), 5-Wire ₹7,500 (+remote), 5-Wire Wi-Fi ₹8,000 (+remote).',
   cfgShadeSystem: 'Blind System',
   cfgRoomTag: 'Blind Location (Optional)',
   cfgRoomTagPlaceholder: 'e.g., Bedroom, Hall, Near Stairs (optional)',
@@ -1081,6 +1083,7 @@ const gu: TranslationPack = {
   submittedBannerSuffix: 'સફળતાપૂર્વક સબમિટ થઈ ગયો છે. નીચે સ્ટેટસ ટ્રેક કરો.',
   dismiss: 'બંધ કરો',
   footerLeft: 'SSG વિન્ડો બ્લાઇન્ડ્સ — સેટિસ્ફાય યોર ટેસ્ટ',
+  partnerTag: 'પાર્ટનર ગુજરાત',
   footerRight: 'પ્રીમિયમ બ્લાઇન્ડ્સ · કસ્ટમ વિન્ડો બ્લાઇન્ડ્સ',
   catHeaderEyebrow: 'SSG વિન્ડો બ્લાઇન્ડ્સ કેટલોગ · પ્રીમિયમ બ્લાઇન્ડ્સ',
   catHeaderTitle: 'બ્લાઇન્ડના પ્રકાર મુજબ પ્રોડક્ટ કેટલોગ',
@@ -1137,9 +1140,9 @@ const gu: TranslationPack = {
     'wooden-blind': {
       name: 'વુડન બ્લાઇન્ડ',
       shortDesc:
-        '50mm વુડન રેડી બ્લાઇન્ડ્સ: ફોક્સ વુડ, એમ્બોસ્ડ વુડ, હેન્ડ સ્ક્રબ્ડ અને પેઇન્ટેડ વુડ (SSG 8001–8035).',
+        '50mm વુડન બ્લાઇન્ડ્સ: ફોક્સ વુડ, એમ્બોસ્ડ વુડ, હેન્ડ સ્ક્રબ્ડ અને પેઇન્ટેડ વુડ (SSG 8001–8035). સીલિંગ/વોલ ક્લેમ્પ વિકલ્પ.',
       leadTimeDays: '8–11 કામકાજના દિવસો',
-      pelmetName: '50mm ટિમ્બર પેલમેટ (મોટર પેલમેટ ₹650/રનિંગ ફૂટ પહોળાઈ)',
+      pelmetName: 'મેચિંગ ટિમ્બર પેલમેટ (મોટર પેલમેટ ₹325/રનિંગ ફૂટ + GST)',
       noPelmetLabel: 'ખુલ્લું સ્ટીલ ટ્રેપેઝોઇડ હેડરેલ',
     },
     'roman-blind': {
@@ -1174,13 +1177,13 @@ const gu: TranslationPack = {
   cfgRrpDisclaimer:
     'દરેક બ્લાઇન્ડ માટે ન્યૂનતમ બિલેબલ સાઇઝ 12 ચો. ફૂટ છે. નવું કેટલોગ અપલોડ થતાં જ દરો અને ડિસ્કાઉન્ટની ગણતરી શરૂ થશે.',
   cfgWoodenRrpDisclaimer:
-    'વુડન રેડી બ્લાઇન્ડ્સ પ્રાઇસ લિસ્ટ (તા. 01.05.2026 થી, RRP). ન્યૂનતમ 12 ચો. ફૂટ/બ્લાઇન્ડ; સ્ટેપ-કંટ્રોલ મોટર ₹16,000; વુડન મોટર પેલમેટ ₹650/રનિંગ ફૂટ; માપ અને ફિટિંગ ₹600/બ્લાઇન્ડ; મોટરાઇઝ્ડ ફિટિંગ ₹1,000; પેકિંગ, રિમોટ અને GST અલગ.',
+    'વુડન બ્લાઇન્ડ્સ (50mm સ્લેટ · સીલિંગ/વોલ ક્લેમ્પ). ન્યૂનતમ 12 ચો. ફૂટ; મોટર્સ (DP): 3-વાયર ₹7,000 (+રિમોટ), 4-વાયર ₹7,000 (રિમોટ વગર), 5-વાયર ₹8,000 (+રિમોટ), 5-વાયર Wi-Fi ₹9,000 (+રિમોટ), 3-વાયર સ્ટેપ કંટ્રોલ ₹8,000 (+સ્ટેપ રિમોટ ₹1,000/₹1,500); મોટર પેલમેટ ₹325/રનિંગ ફૂટ (+GST).',
   cfgZebraRrpDisclaimer:
-    'ઝેબ્રા રેડી / જેકાર્ડ / થર્ડ વેવ પ્રાઇસ લિસ્ટ (તા. 01.05.2026 થી, RRP). ન્યૂનતમ 12 ચો. ફૂટ/બ્લાઇન્ડ; ઝેબ્રા મોટર (SSG35RL-6/28) ₹12,000; માપ અને ફિટિંગ ₹400/બ્લાઇન્ડ; મોટરાઇઝ્ડ ફિટિંગ ₹1,000; પેકિંગ, રિમોટ અને GST અલગ.',
+    'ઝેબ્રા બ્લાઇન્ડ્સ. ન્યૂનતમ 12 ચો. ફૂટ; મોટર્સ (DP): 3-વાયર ₹6,000 (+રિમોટ), 4-વાયર ₹6,000 (રિમોટ વગર), 5-વાયર ₹7,500 (+રિમોટ), 5-વાયર Wi-Fi ₹8,000 (+રિમોટ), 3-વાયર સ્ટેપ કંટ્રોલ ₹7,000 (+સ્ટેપ રિમોટ ₹1,000/₹1,500).',
   cfgRollerRrpDisclaimer:
-    'રોલર બેઝિક અને સુવેનિયર 1.0–4.0 પ્રાઇસ લિસ્ટ (તા. 01.05.2026 થી, RRP). ન્યૂનતમ 12 ચો. ફૂટ/બ્લાઇન્ડ; રોલર પેલમેટ +₹60/ચો. ફૂટ; બોટમ પેસ્ટિંગ ₹10+/ચો. ફૂટ; રોલર મોટર (SSG35RL-6/28) ₹12,000; માપ અને ફિટિંગ ₹400/બ્લાઇન્ડ; મોટરાઇઝ્ડ ફિટિંગ ₹1,000; પેકિંગ, રિમોટ અને GST અલગ.',
+    'રોલર બેઝિક અને સુવેનિયર 1.0–4.0. ન્યૂનતમ 12 ચો. ફૂટ; પેલમેટ +₹60/ચો. ફૂટ; મોટર્સ (DP): 3-વાયર ₹6,000 (+રિમોટ), 4-વાયર ₹6,000 (રિમોટ વગર), 5-વાયર ₹7,500 (+રિમોટ), 5-વાયર Wi-Fi ₹8,000 (+રિમોટ).',
   cfgRomanRrpDisclaimer:
-    'રોમન (સુવેનિયર રોલર અને સુવેનિયર 2.0 બ્લેક આઉટ) પ્રાઇસ લિસ્ટ (તા. 01.05.2026 થી, RRP). ન્યૂનતમ 12 ચો. ફૂટ/બ્લાઇન્ડ; મોટર ₹12,000; માપ અને ફિટિંગ ₹400/બ્લાઇન્ડ; મોટરાઇઝ્ડ ફિટિંગ ₹1,000; પેકિંગ, રિમોટ અને GST અલગ.',
+    'રોમન બ્લાઇન્ડ્સ. ન્યૂનતમ 12 ચો. ફૂટ; મોટર્સ (DP): 3-વાયર ₹6,000 (+રિમોટ), 4-વાયર ₹6,000 (રિમોટ વગર), 5-વાયર ₹7,500 (+રિમોટ), 5-વાયર Wi-Fi ₹8,000 (+રિમોટ).',
   cfgShadeSystem: 'બ્લાઇન્ડ સિસ્ટમ',
   cfgRoomTag: 'બ્લાઇન્ડ લોકેશન (વૈકલ્પિક)',
   cfgRoomTagPlaceholder: 'દા.ત., બેડરૂમ, હોલ, સીડી પાસે (વૈકલ્પિક)',

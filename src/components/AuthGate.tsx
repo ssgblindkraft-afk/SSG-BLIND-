@@ -1261,8 +1261,14 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
             <span className="text-base sm:text-xl font-extrabold tracking-tight text-white block leading-tight">
               {t.brandName}
             </span>
-            <span className="text-[10px] sm:text-[11px] font-bold text-blue-300 tracking-wide uppercase">
-              Satisfies Your Taste · Premium Blinds
+            <span className="block leading-tight mt-0.5">
+              <span className="text-[11px] sm:text-xs font-semibold text-blue-200">
+                Satisfies Your Taste
+              </span>
+              <span className="mx-1.5 text-white/30">·</span>
+              <span className="text-[10px] sm:text-[11px] font-medium text-slate-300/85">
+                {t.partnerTag}
+              </span>
             </span>
           </div>
         </div>
@@ -1290,6 +1296,9 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
                 ? 'Plant Command & Dispatch Console'
                 : 'SSG Window Blinds — Satisfies Your Taste'}
             </h1>
+            <p className="text-xs font-medium text-slate-300/90">
+              {t.partnerTag}
+            </p>
             <p className="text-sm sm:text-base text-slate-200 leading-relaxed font-medium max-w-lg">
               {portalView === 'admin'
                 ? 'Manage incoming dealer orders, GST-ready Proforma Invoices, production status, shade photos, and size stickers in one secure workspace.'
@@ -2302,6 +2311,8 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
 
       {/* Footer */}
       <footer className="relative z-10 max-w-5xl w-full mx-auto flex flex-wrap items-center justify-center gap-3 text-center text-xs text-white/80 py-2 font-medium">
+        <span className="text-[11px] font-medium text-white/75">{t.partnerTag}</span>
+        <span>·</span>
         <span>{t.footerRight}</span>
         <span>·</span>
         <a

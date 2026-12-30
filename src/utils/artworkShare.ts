@@ -1,5 +1,6 @@
 import type { OrderItemRecord, OrderRecord } from '../types';
 import { saveOrDownloadDataUrl } from './nativeFiles';
+import { compressImageFileToDataUrl } from './shadeImageLookup';
 
 /**
  * Only allow http(s) URLs to prevent javascript: or data: link injection.
@@ -20,6 +21,175 @@ export function getSafeExternalUrl(raw?: string | null): string | null {
   }
 }
 
+
+export const DESIGN_FILE_ACCEPT =
+  'image/*,.pdf,.cdr,.ai,.eps,.svg,.zip,application/pdf,application/x-cdr,application/vnd.corel-draw,application/postscript,image/svg+xml,application/zip';
+
+export const DESIGN_FILE_MAX_DATA_URL_LEN = 250000;
+export const MAX_ARTWORK_FILE_BYTES = 50 * 1024 * 1024; // 50 MB per file
+
+const pendingArtworkFileMap = new Map<string, File>();
+
+export function storePendingArtworkFile(file: File): string {
+  const id = `pf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  pendingArtworkFileMap.set(id, file);
+  return id;
+}
+
+export function getPendingArtworkFile(id?: string | null): File | null {
+  if (!id) return null;
+  return pendingArtworkFileMap.get(id) || null;
+}
+
+export function removePendingArtworkFile(id?: string | null): void {
+  if (!id) return;
+  pendingArtworkFileMap.delete(id);
+}
+
+export function formatFileSizeBytes(bytes?: number | null): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+export function isSupportedArtworkFile(file: File): { ok: boolean; ext: string; isRasterImage: boolean } {
+  const lowerName = (file.name || '').toLowerCase();
+  const extMatch = lowerName.match(/\.([a-z0-9]+)$/);
+  const ext = extMatch ? extMatch[1] : '';
+  const isRasterImage =
+    ((file.type || '').startsWith('image/') && file.type !== 'image/svg+xml' && ext !== 'svg') ||
+    ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'].includes(ext);
+  const allowedDesignExts = ['pdf', 'cdr', 'ai', 'eps', 'svg', 'zip'];
+  return {
+    ok: isRasterImage || allowedDesignExts.includes(ext),
+    ext: ext || (isRasterImage ? 'jpg' : ''),
+    isRasterImage,
+  };
+}
+
+const ALLOWED_EXTENSION_MIMES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+  pdf: 'application/pdf',
+  cdr: 'application/x-cdr',
+  ai: 'application/postscript',
+  eps: 'application/postscript',
+  svg: 'image/svg+xml',
+  zip: 'application/zip',
+};
+
+export interface AttachmentFileMeta {
+  kind: 'image' | 'pdf' | 'cdr' | 'vector' | 'archive';
+  ext: string;
+  badgeLabel: string;
+  mime: string;
+  isImage: boolean;
+  sizeKb: number;
+}
+
+export function isImageDataUrl(dataUrl?: string | null): boolean {
+  if (!dataUrl) return false;
+  return /^data:image\/(?!svg\+xml)[a-z0-9.+-]+;base64,/i.test(dataUrl);
+}
+
+export function getAttachmentFileMeta(dataUrl?: string | null, fileName?: string | null): AttachmentFileMeta {
+  const safeName = (fileName || '').toLowerCase();
+  const extMatch = safeName.match(/\.([a-z0-9]+)$/);
+  const extFromName = extMatch ? extMatch[1] : '';
+  const mimeMatch = (dataUrl || '').match(/^data:([^;]+);base64/i);
+  const rawMime = (mimeMatch ? mimeMatch[1] : '').toLowerCase();
+
+  let ext = extFromName;
+  if (!ext || !(ext in ALLOWED_EXTENSION_MIMES)) {
+    if (rawMime === 'application/pdf') ext = 'pdf';
+    else if (rawMime === 'application/x-cdr' || rawMime === 'application/vnd.corel-draw') ext = 'cdr';
+    else if (rawMime === 'application/postscript') ext = 'ai';
+    else if (rawMime === 'image/svg+xml') ext = 'svg';
+    else if (rawMime === 'application/zip' || rawMime === 'application/x-zip-compressed') ext = 'zip';
+    else if (rawMime.includes('png')) ext = 'png';
+    else if (rawMime.includes('webp')) ext = 'webp';
+    else if (rawMime.includes('gif')) ext = 'gif';
+    else if (rawMime.includes('bmp')) ext = 'bmp';
+    else ext = 'jpg';
+  }
+
+  const mime = ALLOWED_EXTENSION_MIMES[ext] || rawMime || 'application/octet-stream';
+  const kind: AttachmentFileMeta['kind'] =
+    ext === 'pdf'
+      ? 'pdf'
+      : ext === 'cdr'
+        ? 'cdr'
+        : ext === 'ai' || ext === 'eps' || ext === 'svg'
+          ? 'vector'
+          : ext === 'zip'
+            ? 'archive'
+            : 'image';
+
+  const commaIdx = (dataUrl || '').indexOf(',');
+  const base64Len = commaIdx >= 0 ? (dataUrl || '').length - commaIdx - 1 : 0;
+  const sizeKb = Math.max(1, Math.round((base64Len * 3) / 4 / 1024));
+
+  return {
+    kind,
+    ext,
+    badgeLabel: ext.toUpperCase(),
+    mime,
+    isImage: kind === 'image' && isImageDataUrl(dataUrl),
+    sizeKb,
+  };
+}
+
+/**
+ * Validate a picked artwork file (up to 50 MB).
+ * Raster images also generate a compact thumbnail data URL for instant preview & permanent backup.
+ */
+export async function readDesignFileToDataUrl(
+  file: File,
+  maxImgDim = 900,
+  quality = 0.78,
+  maxDataUrlLen = DESIGN_FILE_MAX_DATA_URL_LEN
+): Promise<string> {
+  const check = isSupportedArtworkFile(file);
+  if (!check.ok) {
+    throw new Error(
+      'Unsupported file format. Please upload JPG, PNG, WebP, GIF, BMP, AVIF, PDF, CDR, AI, EPS, SVG, or ZIP.'
+    );
+  }
+  if (file.size > MAX_ARTWORK_FILE_BYTES) {
+    const fileMb = (file.size / (1024 * 1024)).toFixed(2);
+    throw new Error(`This file is ${fileMb} MB. Maximum allowed size is 50 MB per file.`);
+  }
+
+  if (check.isRasterImage) {
+    return compressImageFileToDataUrl(file, maxImgDim, quality, Math.min(95000, maxDataUrlLen));
+  }
+
+  // Non-image design files under ~180 KB can also keep a compact base64 preview copy
+  const maxRawBytes = Math.floor((maxDataUrlLen * 3) / 4) - 2048;
+  if (file.size <= maxRawBytes) {
+    const rawDataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') resolve(reader.result);
+        else reject(new Error('Could not read file data.'));
+      };
+      reader.onerror = () => reject(new Error('Could not read file.'));
+      reader.readAsDataURL(file);
+    });
+    const commaIdx = rawDataUrl.indexOf(',');
+    const base64Part = commaIdx >= 0 ? rawDataUrl.slice(commaIdx + 1) : '';
+    const targetMime = ALLOWED_EXTENSION_MIMES[check.ext] || 'application/octet-stream';
+    return `data:${targetMime};base64,${base64Part}`;
+  }
+
+  return '';
+}
+
 /**
  * Convert a base64 data URL (e.g. from orderAttachments) into a File object
  * suitable for navigator.share({ files: [file] }).
@@ -28,35 +198,31 @@ export function dataUrlToFile(dataUrl: string, fileName: string): File | null {
   try {
     const parts = dataUrl.split(',');
     if (parts.length !== 2) return null;
-    const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
-    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const meta = getAttachmentFileMeta(dataUrl, fileName);
     const binary = atob(parts[1]);
     const len = binary.length;
     const bytes = new Uint8Array(len);
     for (let i = 0; i < len; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
-    const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
-    const safeName = (fileName || 'custom-artwork').replace(/[^a-zA-Z0-9._-]+/g, '-');
-    const finalName = /\.(png|jpe?g|webp)$/i.test(safeName) ? safeName : `${safeName}.${ext}`;
-    return new File([bytes], finalName, { type: mime });
+    const safeName = (fileName || `custom-artwork.${meta.ext}`).replace(/[^a-zA-Z0-9._-]+/g, '-');
+    const finalName = /\.[a-z0-9]+$/i.test(safeName) ? safeName : `${safeName}.${meta.ext}`;
+    return new File([bytes], finalName, { type: meta.mime });
   } catch {
     return null;
   }
 }
 
 /**
- * Trigger a browser download of a data URL image without popups.
+ * Trigger a browser download of a data URL image or design file (PDF/CDR/AI/EPS/SVG/ZIP) without popups.
  */
 export function downloadDataUrlFile(dataUrl: string, fileName: string): void {
-  const safeName = (fileName || 'custom-artwork.jpg').replace(/[^a-zA-Z0-9._-]+/g, '-');
-  const finalName = /\.(png|jpe?g|webp)$/i.test(safeName) ? safeName : `${safeName}.jpg`;
-  const mime = finalName.endsWith('.png')
-    ? 'image/png'
-    : finalName.endsWith('.webp')
-      ? 'image/webp'
-      : 'image/jpeg';
-  void saveOrDownloadDataUrl(dataUrl, finalName, mime, true);
+  const meta = getAttachmentFileMeta(dataUrl, fileName);
+  const safeName = (fileName || `custom-artwork.${meta.ext}`).replace(/[^a-zA-Z0-9._-]+/g, '-');
+  const finalName = /\.(png|jpe?g|webp|gif|bmp|avif|pdf|cdr|ai|eps|svg|zip)$/i.test(safeName)
+    ? safeName
+    : `${safeName}.${meta.ext}`;
+  void saveOrDownloadDataUrl(dataUrl, finalName, meta.mime, true);
 }
 
 /**

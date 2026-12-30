@@ -19,6 +19,55 @@ const DEFAULT_INFO: AndroidAppDistributionInfo = {
   updatedAt: '',
 };
 
+const GITHUB_REPO_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\//i;
+
+function parseVersionNumber(label?: string | null): number {
+  if (!label) return 0;
+  const buildMatch = /build\s*#(\d+)/i.exec(label);
+  if (buildMatch?.[1]) return Number(buildMatch[1]) || 0;
+  const minorMatch = /\bv?\d+\.(\d+)\b/i.exec(label);
+  if (minorMatch?.[1]) return Number(minorMatch[1]) || 0;
+  return 0;
+}
+
+async function fetchLatestGithubVersion(
+  apkUrl: string
+): Promise<{ versionLabel: string; sizeBytes: number; updatedAt: string } | null> {
+  const match = GITHUB_REPO_RE.exec(apkUrl);
+  if (!match) return null;
+  const owner = match[1];
+  const repo = match[2];
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      body?: string;
+      published_at?: string;
+      assets?: Array<{ name?: string; size?: number }>;
+    };
+    const body = data.body || '';
+    const versionCode = parseVersionNumber(body);
+    const labelMatch = /\b(v\d+\.\d+)\b/i.exec(body);
+    const versionLabel = labelMatch?.[1] || (versionCode > 0 ? `v1.${versionCode}` : '');
+    if (!versionLabel) return null;
+    const apkAsset = data.assets?.find((a) => /\.apk$/i.test(a.name || '')) || data.assets?.[0];
+    return {
+      versionLabel,
+      sizeBytes: Number(apkAsset?.size || 0),
+      updatedAt: data.published_at || '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function useAndroidAppDistribution() {
   const [info, setInfo] = useState<AndroidAppDistributionInfo>(DEFAULT_INFO);
   const [loading, setLoading] = useState(true);
@@ -30,6 +79,7 @@ export function useAndroidAppDistribution() {
       const [srvResult, fsResult] = await Promise.all([
         fetch(resolveApiUrl('/api/public/android-app'), {
           headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          cache: 'no-store',
         })
           .then(async (r) => (r.ok ? ((await r.json()) as Partial<AndroidAppDistributionInfo>) : null))
           .catch(() => null),
@@ -68,17 +118,33 @@ export function useAndroidAppDistribution() {
         chosenVersion = DEFAULT_ANDROID_APK_VERSION;
       }
 
+      const finalUrl = chosenUrl || DEFAULT_ANDROID_APK_URL;
+      const ghRelease = await fetchLatestGithubVersion(finalUrl);
+      let finalVersion = chosenVersion || DEFAULT_ANDROID_APK_VERSION;
+      let finalSize = Number(srvResult?.uploadedFileSizeBytes || 0);
+      let finalUpdatedAt = chosenUpdatedAt;
+
+      if (ghRelease && parseVersionNumber(ghRelease.versionLabel) >= parseVersionNumber(finalVersion)) {
+        finalVersion = ghRelease.versionLabel;
+        if (!srvResult?.hasUploadedApk && ghRelease.sizeBytes > 0) {
+          finalSize = ghRelease.sizeBytes;
+        }
+        if (ghRelease.updatedAt) {
+          finalUpdatedAt = ghRelease.updatedAt;
+        }
+      }
+
       const resolvedHref =
-        resolveCustomerDownloadHref(chosenUrl) ||
+        resolveCustomerDownloadHref(finalUrl) ||
         resolveCustomerDownloadHref(DEFAULT_ANDROID_APK_URL);
       setInfo({
-        apkUrl: chosenUrl || DEFAULT_ANDROID_APK_URL,
+        apkUrl: finalUrl,
         downloadUrl: resolvedHref,
-        versionLabel: chosenVersion || DEFAULT_ANDROID_APK_VERSION,
+        versionLabel: finalVersion,
         notes: chosenNotes,
         hasUploadedApk: Boolean(srvResult?.hasUploadedApk),
-        uploadedFileSizeBytes: Number(srvResult?.uploadedFileSizeBytes || 0),
-        updatedAt: chosenUpdatedAt,
+        uploadedFileSizeBytes: finalSize,
+        updatedAt: finalUpdatedAt,
       });
     } finally {
       setLoading(false);

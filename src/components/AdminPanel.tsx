@@ -94,6 +94,7 @@ import type {
   CustomerLeadStatus,
   DispatchPhotoRecord,
   GstSlab,
+  OrderArtworkFileRecord,
   OrderAttachmentRecord,
   OrderItemRecord,
   OrderRecord,
@@ -115,13 +116,20 @@ import {
   copyImageDataUrlToClipboard,
   dataUrlToFile,
   downloadDataUrlFile,
+  getAttachmentFileMeta,
   getSafeExternalUrl,
   isCustomArtworkOrder,
   loadDesignDeptWhatsApp,
   openExternalLinkSafe,
   parseDesignDeptWhatsAppTarget,
   saveDesignDeptWhatsApp,
+  formatFileSizeBytes,
 } from '../utils/artworkShare';
+import {
+  compressOrderArtworkFileNow,
+  downloadOrderArtworkFile,
+  fetchOrderArtworkFiles,
+} from '../services/artworkUpload';
 import {
   compressImageFileToDataUrl,
   matchFilenameToShadeCode,
@@ -441,6 +449,8 @@ export function AdminPanel({
   >('idle');
   const [discountApplyError, setDiscountApplyError] = useState('');
   const [orderAttachment, setOrderAttachment] = useState<OrderAttachmentRecord | null>(null);
+  const [artworkFiles, setArtworkFiles] = useState<OrderArtworkFileRecord[]>([]);
+  const [compressingFileId, setCompressingFileId] = useState<string | null>(null);
   const [loadingAttachment, setLoadingAttachment] = useState(false);
   const [attachmentNote, setAttachmentNote] = useState('');
   const [reviewingAttachment, setReviewingAttachment] = useState(false);
@@ -886,6 +896,9 @@ export function AdminPanel({
                 .then((att) => setOrderAttachment(att))
                 .catch(() => null)
             : Promise.resolve(),
+          fetchOrderArtworkFiles(order.id, token)
+            .then((list) => setArtworkFiles(list))
+            .catch(() => setArtworkFiles([])),
           order.hasDispatchPhoto
             ? fetchDispatchPhoto(order.id, token)
                 .then((dp) => {
@@ -1182,12 +1195,15 @@ export function AdminPanel({
     }
 
     // On desktop browsers (WhatsApp wa.me links cannot attach files directly):
-    // Copy the actual image into clipboard (while page still has focus), then open WhatsApp with the caption pre-filled.
-    const copiedImage = await copyImageDataUrlToClipboard(orderAttachment.imageDataUrl);
+    // Copy images to clipboard; for PDF/CDR/AI/EPS/SVG/ZIP files, download the file cleanly so Admin can attach it.
+    const attMeta = getAttachmentFileMeta(orderAttachment.imageDataUrl, orderAttachment.fileName);
+    const copiedImage = attMeta.isImage
+      ? await copyImageDataUrlToClipboard(orderAttachment.imageDataUrl)
+      : false;
     if (!copiedImage) {
       downloadDataUrlFile(
         orderAttachment.imageDataUrl,
-        orderAttachment.fileName || `${selectedOrder.orderNumber}-artwork.jpg`
+        orderAttachment.fileName || `${selectedOrder.orderNumber}-artwork.${attMeta.ext}`
       );
     }
     const waTarget = parseDesignDeptWhatsAppTarget(designDeptWaRaw);
@@ -1196,13 +1212,13 @@ export function AdminPanel({
       setShareFeedback(
         copiedImage
           ? 'Design Group khul raha hai — photo copied hai! Group me Ctrl+V se photo paste karein, phir "Copy Text" dabake details paste karein.'
-          : 'Design Group khul raha hai — photo download ho gaya hai! Group me photo attach karein aur "Copy Text" paste karein.'
+          : `Design Group khul raha hai — ${attMeta.badgeLabel} file download ho gayi hai! Group me file attach karein aur "Copy Text" paste karein.`
       );
     } else if (waTarget?.kind === 'phone') {
       setShareFeedback(
         copiedImage
           ? `${waTarget.label} chat khul rahi hai — bas Ctrl+V press karein, photo + details saath me send ho jayengi.`
-          : `${waTarget.label} chat khul rahi hai — photo download ho gaya hai, attach karke send karein.`
+          : `${waTarget.label} chat khul rahi hai — ${attMeta.badgeLabel} file download ho gayi hai, attach karke send karein.`
       );
     } else {
       setShareFeedback(
@@ -5171,57 +5187,71 @@ export function AdminPanel({
                         <div className="h-24 bg-white/80 border border-[#E2E6ED] rounded-lg flex items-center justify-center">
                           <ElasticDots tone="blue" label="Loading photo..." />
                         </div>
-                      ) : orderAttachment?.imageDataUrl ? (
-                        <div className="flex flex-col sm:flex-row items-start gap-4">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setZoomPhoto({
-                                code: `${selectedOrder.orderNumber} · ${isArtwork ? 'Custom Artwork' : 'Handwritten Sheet'}`,
-                                url: orderAttachment.imageDataUrl,
-                                label: orderAttachment.fileName,
-                              })
-                            }
-                            className="relative group w-36 h-36 rounded-lg overflow-hidden border-2 border-[#CBD5E1] bg-white shrink-0 cursor-pointer"
-                          >
-                            <img
-                              src={orderAttachment.imageDataUrl}
-                              alt={isArtwork ? 'Custom blind artwork preview' : 'Customer handwritten measurement sheet'}
-                              className="w-full h-full object-cover"
-                            />
-                            <span className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                              <ZoomIn className="w-5 h-5 text-white" />
-                            </span>
-                          </button>
-
-                          <div className="flex-1 w-full space-y-3">
-                            <div className="flex flex-wrap items-center gap-2">
+                      ) : orderAttachment?.imageDataUrl ? (() => {
+                        const attMeta = getAttachmentFileMeta(orderAttachment.imageDataUrl, orderAttachment.fileName);
+                        return (
+                          <div className="flex flex-col sm:flex-row items-start gap-4">
+                            {attMeta.isImage ? (
                               <button
                                 type="button"
                                 onClick={() =>
-                                  downloadDataUrlFile(
-                                    orderAttachment.imageDataUrl,
-                                    orderAttachment.fileName || `${selectedOrder.orderNumber}-artwork.jpg`
-                                  )
+                                  setZoomPhoto({
+                                    code: `${selectedOrder.orderNumber} · ${isArtwork ? 'Custom Artwork' : 'Handwritten Sheet'}`,
+                                    url: orderAttachment.imageDataUrl,
+                                    label: orderAttachment.fileName,
+                                  })
                                 }
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0F172A] bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] rounded-lg cursor-pointer"
+                                className="relative group w-36 h-36 rounded-lg overflow-hidden border-2 border-[#CBD5E1] bg-white shrink-0 cursor-pointer"
                               >
-                                <Download className="w-3.5 h-3.5" />
-                                <span>Download Photo</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleSendOnWhatsApp(whatsAppHref)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg cursor-pointer"
-                              >
-                                <MessageCircle className="w-3.5 h-3.5" />
-                                <span>
-                                  {waTarget?.kind === 'group'
-                                    ? 'Share to Design Group'
-                                    : 'Share to Design Dept'}
+                                <img
+                                  src={orderAttachment.imageDataUrl}
+                                  alt={isArtwork ? 'Custom blind artwork preview' : 'Customer handwritten measurement sheet'}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                  <ZoomIn className="w-5 h-5 text-white" />
                                 </span>
                               </button>
-                            </div>
+                            ) : (
+                              <div className="w-36 h-36 rounded-lg border-2 border-[#BFDBFE] bg-[#EFF6FF] flex flex-col items-center justify-center p-2 text-center shrink-0">
+                                <FileText className="w-10 h-10 text-[#1D4ED8]" />
+                                <span className="mt-1.5 text-sm font-extrabold text-[#1E3A8A] tracking-wider uppercase">
+                                  {attMeta.badgeLabel}
+                                </span>
+                                <span className="mt-0.5 text-[10px] font-mono text-[#334155]">
+                                  {attMeta.sizeKb} KB
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="flex-1 w-full space-y-3">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    downloadDataUrlFile(
+                                      orderAttachment.imageDataUrl,
+                                      orderAttachment.fileName || `${selectedOrder.orderNumber}-artwork.${attMeta.ext}`
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0F172A] bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] rounded-lg cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>{attMeta.isImage ? 'Download Photo' : `Download ${attMeta.badgeLabel} File`}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSendOnWhatsApp(whatsAppHref)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg cursor-pointer"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>
+                                    {waTarget?.kind === 'group'
+                                      ? 'Share to Design Group'
+                                      : 'Share to Design Dept'}
+                                  </span>
+                                </button>
+                              </div>
 
                             {isArtwork && (
                               <div className="p-2.5 bg-white border border-[#FCD34D] rounded-lg flex items-start justify-between gap-2">
@@ -5335,13 +5365,94 @@ export function AdminPanel({
                                 <span>Ask for Clear Photo / Excel</span>
                               </button>
                             </div>
+                            </div>
                           </div>
-                        </div>
-                      ) : (
+                        );
+                      })() : artworkFiles.length === 0 ? (
                         <p className="text-xs text-[#92400E]">
                           Photo attachment metadata present, unable to load image preview.
                         </p>
-                      )
+                      ) : null
+                    )}
+
+                    {/* Full-Resolution Uploaded Artwork Files (up to 50 MB/file, auto-compressed after 30 days) */}
+                    {artworkFiles.length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-[#FDE68A]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#92400E]">
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>Full-Quality Uploaded Files ({artworkFiles.length})</span>
+                          </span>
+                          <span className="text-[10px] font-medium text-[#78350F]">
+                            Max 50 MB/file · Auto-compressed after 30 days
+                          </span>
+                        </div>
+                        <div className="space-y-2">
+                          {artworkFiles.map((af) => (
+                            <div
+                              key={af.id}
+                              className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-white border border-[#FDE68A] rounded-lg text-xs"
+                            >
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                <span className="px-1.5 py-0.5 text-[10px] font-extrabold uppercase rounded bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] shrink-0">
+                                  {af.ext}
+                                </span>
+                                <span className="font-mono font-semibold text-[#0F172A] truncate max-w-[260px]">
+                                  {af.fileName}
+                                </span>
+                                {af.isGzipped ? (
+                                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] rounded shrink-0">
+                                    Compressed {formatFileSizeBytes(af.storedSizeBytes)} (Orig {formatFileSizeBytes(af.originalSizeBytes)})
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] font-mono text-[#475569] shrink-0">
+                                    {formatFileSizeBytes(af.originalSizeBytes)} · Original
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void downloadOrderArtworkFile(af, token).catch((err) =>
+                                      setShareFeedback(err instanceof Error ? err.message : 'Download failed.')
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] bg-[#F8FAFC] hover:bg-[#E2E8F0] border border-[#CBD5E1] rounded-md cursor-pointer"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>Download</span>
+                                </button>
+                                {!af.isGzipped && (
+                                  <button
+                                    type="button"
+                                    disabled={compressingFileId === af.id}
+                                    onClick={() => {
+                                      setCompressingFileId(af.id);
+                                      void compressOrderArtworkFileNow(selectedOrder.id, af.id, token)
+                                        .then((updated) => {
+                                          setArtworkFiles((prev) =>
+                                            prev.map((x) => (x.id === updated.id ? updated : x))
+                                          );
+                                          setShareFeedback(
+                                            `Compressed ${updated.fileName}: ${formatFileSizeBytes(updated.originalSizeBytes)} → ${formatFileSizeBytes(updated.storedSizeBytes)}`
+                                          );
+                                        })
+                                        .catch((err) =>
+                                          setShareFeedback(err instanceof Error ? err.message : 'Compression failed.')
+                                        )
+                                        .finally(() => setCompressingFileId(null));
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-md cursor-pointer disabled:opacity-50"
+                                  >
+                                    <span>{compressingFileId === af.id ? 'Compressing...' : 'Compress'}</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     )}
 
                     {/* High-res Artwork Links per line item */}

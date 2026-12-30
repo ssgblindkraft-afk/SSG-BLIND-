@@ -16,6 +16,9 @@ const STORE_PATH = path.resolve(DATA_DIR, 'ssg_store.json');
 const SHADE_IMAGES_DIR = path.resolve(DATA_DIR, 'shade_images');
 const APK_DIR = path.resolve(DATA_DIR, 'apk');
 const APK_FILE_PATH = path.resolve(APK_DIR, 'ssg-window-blinds.apk');
+const ARTWORK_DIR = path.resolve(DATA_DIR, 'order_artwork');
+const MAX_ARTWORK_BYTES = 50 * 1024 * 1024; // 50 MB per file
+const ARTWORK_COMPRESS_AFTER_MS = 30 * 24 * 60 * 60 * 1000; // Auto-compress after 30 days (1 month)
 const SESSION_SECRET_PATH = path.resolve(DATA_DIR, '.session_secret');
 
 const ENV_OR_CONFIG_PROJECT_ID = (() => {
@@ -502,6 +505,22 @@ interface StoredOrderAttachment {
   updatedAt: string;
 }
 
+interface StoredOrderArtworkFile {
+  id: string;
+  orderId: string;
+  dealerId: string;
+  fileName: string;
+  ext: string;
+  mime: string;
+  originalSizeBytes: number;
+  storedSizeBytes: number;
+  diskFile: string;
+  isGzipped: boolean;
+  isImage: boolean;
+  compressedAt?: string;
+  uploadedAt: string;
+}
+
 interface StoredCustomProductFieldOption {
   label: string;
   extraPrice: number;
@@ -557,6 +576,7 @@ interface StoreData {
   orders: StoredOrder[];
   notifications: StoredNotification[];
   orderAttachments?: Record<string, StoredOrderAttachment>;
+  orderArtworkFiles?: Record<string, StoredOrderArtworkFile[]>;
   dispatchPhotos?: Record<string, {
     orderId: string;
     dealerId: string;
@@ -5048,8 +5068,12 @@ async function startServer() {
     }
     const imageDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl.trim() : '';
     const fileName = cleanStr(req.body?.fileName, 120) || 'handwritten-order.jpg';
-    if (!imageDataUrl || imageDataUrl.length > 260000 || !imageDataUrl.startsWith('data:image/')) {
-      res.status(400).json({ error: 'Please upload a compressed image under 240 KB.' });
+    const allowedAttachmentPrefix =
+      /^data:(image\/[a-z0-9.+-]+|application\/(pdf|x-cdr|vnd\.corel-draw|postscript|zip|x-zip-compressed|octet-stream));base64,/i;
+    if (!imageDataUrl || imageDataUrl.length > 260000 || !allowedAttachmentPrefix.test(imageDataUrl)) {
+      res.status(400).json({
+        error: 'Please upload an image or PDF/CDR/AI/EPS/SVG/ZIP file under 180 KB.',
+      });
       return;
     }
     const now = new Date().toISOString();
@@ -7048,6 +7072,314 @@ async function startServer() {
       saveStore(store);
     }
     res.json(buildAndroidAppPayload(store));
+  });
+
+  // ---------------------------------------------------------------------------
+  // Order Full-Resolution Artwork Files (up to 50 MB/file, auto-compressed after 30 days)
+  // ---------------------------------------------------------------------------
+  const ARTWORK_MIME_BY_EXT: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    bmp: 'image/bmp',
+    avif: 'image/avif',
+    pdf: 'application/pdf',
+    cdr: 'application/x-cdr',
+    ai: 'application/postscript',
+    eps: 'application/postscript',
+    svg: 'image/svg+xml',
+    zip: 'application/zip',
+  };
+
+  function safeArtworkDiskPath(diskFile: string): string | null {
+    const base = path.basename(diskFile || '');
+    if (!base || base !== diskFile) return null;
+    const full = path.resolve(ARTWORK_DIR, base);
+    if (!full.startsWith(ARTWORK_DIR + path.sep)) return null;
+    return full;
+  }
+
+  function compressArtworkEntry(entry: StoredOrderArtworkFile): boolean {
+    if (entry.isGzipped) return false;
+    const rawPath = safeArtworkDiskPath(entry.diskFile);
+    if (!rawPath || !fs.existsSync(rawPath)) return false;
+    const rawBuf = fs.readFileSync(rawPath);
+    const gzBuf = zlib.gzipSync(rawBuf, { level: 9 });
+    const gzName = entry.diskFile.endsWith('.gz') ? entry.diskFile : `${entry.diskFile}.gz`;
+    const gzPath = safeArtworkDiskPath(gzName);
+    if (!gzPath) return false;
+    fs.writeFileSync(gzPath, gzBuf);
+    if (gzPath !== rawPath && fs.existsSync(rawPath)) {
+      fs.unlinkSync(rawPath);
+    }
+    entry.diskFile = gzName;
+    entry.storedSizeBytes = gzBuf.length;
+    entry.isGzipped = true;
+    entry.compressedAt = new Date().toISOString();
+    return true;
+  }
+
+  function compressOldArtworkFiles(): number {
+    try {
+      const store = loadStore();
+      const map = store.orderArtworkFiles;
+      if (!map) return 0;
+      const now = Date.now();
+      let changed = 0;
+      for (const orderId of Object.keys(map)) {
+        const list = map[orderId];
+        if (!Array.isArray(list)) continue;
+        for (const entry of list) {
+          if (entry.isGzipped) continue;
+          const uploadedMs = Date.parse(entry.uploadedAt || '');
+          if (!Number.isFinite(uploadedMs)) continue;
+          if (now - uploadedMs >= ARTWORK_COMPRESS_AFTER_MS) {
+            try {
+              if (compressArtworkEntry(entry)) changed++;
+            } catch (err) {
+              console.warn('Artwork auto-compress skipped for', entry.id, err);
+            }
+          }
+        }
+      }
+      if (changed > 0) {
+        saveStore(store);
+        console.log(`[artwork] Auto-compressed ${changed} file(s) older than 30 days.`);
+      }
+      return changed;
+    } catch (err) {
+      console.warn('[artwork] Auto-compress sweep failed:', err);
+      return 0;
+    }
+  }
+
+  // Run auto-compression on startup (delayed slightly) and every 6 hours
+  setTimeout(() => {
+    compressOldArtworkFiles();
+  }, 8000).unref();
+  setInterval(() => {
+    compressOldArtworkFiles();
+  }, 6 * 60 * 60 * 1000).unref();
+
+  function formatArtworkFilePublic(entry: StoredOrderArtworkFile) {
+    return {
+      id: entry.id,
+      orderId: entry.orderId,
+      dealerId: entry.dealerId,
+      fileName: entry.fileName,
+      ext: entry.ext,
+      mime: entry.mime,
+      originalSizeBytes: entry.originalSizeBytes,
+      storedSizeBytes: entry.storedSizeBytes,
+      isGzipped: entry.isGzipped,
+      isImage: entry.isImage,
+      compressedAt: entry.compressedAt,
+      uploadedAt: entry.uploadedAt,
+      downloadUrl: `/api/orders/${encodeURIComponent(entry.orderId)}/artwork-files/${encodeURIComponent(entry.id)}/download`,
+    };
+  }
+
+  app.post(
+    '/api/orders/:orderId/artwork-files',
+    requireAuth,
+    express.raw({
+      type: '*/*',
+      limit: '50mb',
+    }),
+    (req: AuthedRequest, res: Response) => {
+      const orderId = cleanStr(req.params.orderId, 128);
+      if (!orderId || !/^[a-zA-Z0-9_-]+$/.test(orderId)) {
+        res.status(400).json({ error: 'Invalid order ID.' });
+        return;
+      }
+      const store = loadStore();
+      const order = store.orders.find((o) => o.id === orderId);
+      if (order && req.session!.role !== 'admin' && order.dealerId !== req.session!.uid) {
+        res.status(403).json({ error: 'Access denied.' });
+        return;
+      }
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        res.status(400).json({ error: 'Empty or invalid file upload.' });
+        return;
+      }
+      if (body.length > MAX_ARTWORK_BYTES) {
+        res.status(413).json({ error: 'File exceeds the 50 MB per-file limit.' });
+        return;
+      }
+
+      let rawFileName = 'artwork.bin';
+      try {
+        const hdr = String(req.headers['x-file-name'] || '');
+        if (hdr) rawFileName = decodeURIComponent(hdr);
+      } catch {
+        rawFileName = String(req.headers['x-file-name'] || 'artwork.bin');
+      }
+      const cleanName = cleanStr(path.basename(rawFileName).replace(/[^a-zA-Z0-9._ -]+/g, '-'), 120) || 'artwork.jpg';
+      const extMatch = cleanName.toLowerCase().match(/\.([a-z0-9]+)$/);
+      const ext = extMatch ? extMatch[1] : '';
+      if (!ext || !(ext in ARTWORK_MIME_BY_EXT)) {
+        res.status(400).json({
+          error: 'Unsupported format. Allowed: JPG, PNG, WebP, GIF, BMP, AVIF, PDF, CDR, AI, EPS, SVG, ZIP.',
+        });
+        return;
+      }
+
+      if (!fs.existsSync(ARTWORK_DIR)) {
+        fs.mkdirSync(ARTWORK_DIR, { recursive: true });
+      }
+      const fileId = `art_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+      const diskFile = `${fileId}.${ext}`;
+      const fullPath = safeArtworkDiskPath(diskFile);
+      if (!fullPath) {
+        res.status(500).json({ error: 'Unable to prepare artwork storage path.' });
+        return;
+      }
+      fs.writeFileSync(fullPath, body);
+
+      const entry: StoredOrderArtworkFile = {
+        id: fileId,
+        orderId,
+        dealerId: order?.dealerId || req.session!.uid,
+        fileName: cleanName,
+        ext,
+        mime: ARTWORK_MIME_BY_EXT[ext],
+        originalSizeBytes: body.length,
+        storedSizeBytes: body.length,
+        diskFile,
+        isGzipped: false,
+        isImage: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'].includes(ext),
+        uploadedAt: new Date().toISOString(),
+      };
+      if (!store.orderArtworkFiles) store.orderArtworkFiles = {};
+      if (!Array.isArray(store.orderArtworkFiles[orderId])) {
+        store.orderArtworkFiles[orderId] = [];
+      }
+      store.orderArtworkFiles[orderId].push(entry);
+      if (order) {
+        order.hasAttachmentPhoto = true;
+        if (!order.attachmentStatus || order.attachmentStatus === 'none') {
+          order.attachmentStatus = 'pending';
+        }
+        order.updatedAt = entry.uploadedAt;
+      }
+      saveStore(store);
+      res.status(201).json({ file: formatArtworkFilePublic(entry) });
+    }
+  );
+
+  // Return clean JSON error if a file exceeds 50 MB on the artwork upload route
+  app.use((err: { type?: string; status?: number }, req: Request, res: Response, next: NextFunction) => {
+    if (
+      err &&
+      (err.type === 'entity.too.large' || err.status === 413) &&
+      req.path.includes('/artwork-files')
+    ) {
+      res.status(413).json({ error: 'File exceeds the 50 MB per-file limit.' });
+      return;
+    }
+    next(err);
+  });
+
+  app.get('/api/orders/:orderId/artwork-files', requireAuth, (req: AuthedRequest, res: Response) => {
+    const orderId = cleanStr(req.params.orderId, 128);
+    const store = loadStore();
+    const order = store.orders.find((o) => o.id === orderId);
+    const list = store.orderArtworkFiles?.[orderId] || [];
+    const ownerDealerId = order?.dealerId || list[0]?.dealerId;
+    if (ownerDealerId && req.session!.role !== 'admin' && ownerDealerId !== req.session!.uid) {
+      res.status(403).json({ error: 'Access denied.' });
+      return;
+    }
+    res.json({ files: list.map(formatArtworkFilePublic) });
+  });
+
+  app.get('/api/orders/:orderId/artwork-files/:fileId/download', requireAuth, (req: AuthedRequest, res: Response) => {
+    const orderId = cleanStr(req.params.orderId, 128);
+    const fileId = cleanStr(req.params.fileId, 128);
+    const store = loadStore();
+    const order = store.orders.find((o) => o.id === orderId);
+    const list = store.orderArtworkFiles?.[orderId] || [];
+    const entry = list.find((f) => f.id === fileId);
+    if (!entry) {
+      res.status(404).json({ error: 'Artwork file not found.' });
+      return;
+    }
+    const ownerDealerId = order?.dealerId || entry.dealerId;
+    if (req.session!.role !== 'admin' && ownerDealerId !== req.session!.uid) {
+      res.status(403).json({ error: 'Access denied.' });
+      return;
+    }
+    const fullPath = safeArtworkDiskPath(entry.diskFile);
+    if (!fullPath || !fs.existsSync(fullPath)) {
+      res.status(404).json({ error: 'Stored artwork file is missing from server storage.' });
+      return;
+    }
+    try {
+      const diskBuf = fs.readFileSync(fullPath);
+      const outBuf = entry.isGzipped ? zlib.gunzipSync(diskBuf) : diskBuf;
+      res.setHeader('Content-Type', entry.mime || 'application/octet-stream');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${entry.fileName.replace(/["\\\r\n]/g, '_')}"`
+      );
+      res.setHeader('Content-Length', String(outBuf.length));
+      res.send(outBuf);
+    } catch {
+      res.status(500).json({ error: 'Failed to read or decompress artwork file.' });
+    }
+  });
+
+  app.post('/api/admin/orders/:orderId/artwork-files/:fileId/compress', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const orderId = cleanStr(req.params.orderId, 128);
+    const fileId = cleanStr(req.params.fileId, 128);
+    const store = loadStore();
+    const list = store.orderArtworkFiles?.[orderId] || [];
+    const entry = list.find((f) => f.id === fileId);
+    if (!entry) {
+      res.status(404).json({ error: 'Artwork file not found.' });
+      return;
+    }
+    try {
+      compressArtworkEntry(entry);
+      saveStore(store);
+      res.json({ file: formatArtworkFilePublic(entry) });
+    } catch {
+      res.status(500).json({ error: 'Compression failed.' });
+    }
+  });
+
+  app.delete('/api/orders/:orderId/artwork-files/:fileId', requireAuth, (req: AuthedRequest, res: Response) => {
+    const orderId = cleanStr(req.params.orderId, 128);
+    const fileId = cleanStr(req.params.fileId, 128);
+    const store = loadStore();
+    const order = store.orders.find((o) => o.id === orderId);
+    const list = store.orderArtworkFiles?.[orderId] || [];
+    const idx = list.findIndex((f) => f.id === fileId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Artwork file not found.' });
+      return;
+    }
+    const entry = list[idx];
+    const ownerDealerId = order?.dealerId || entry.dealerId;
+    if (req.session!.role !== 'admin' && ownerDealerId !== req.session!.uid) {
+      res.status(403).json({ error: 'Access denied.' });
+      return;
+    }
+    const fullPath = safeArtworkDiskPath(entry.diskFile);
+    if (fullPath && fs.existsSync(fullPath)) {
+      try {
+        fs.unlinkSync(fullPath);
+      } catch {
+        // Ignore unlink errors
+      }
+    }
+    list.splice(idx, 1);
+    saveStore(store);
+    res.json({ ok: true });
   });
 
   // Vite / Static Frontend Hosting

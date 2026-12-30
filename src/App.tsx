@@ -36,6 +36,7 @@ import {
   fetchDealerInviteByEmail,
   claimDealerFromInvite,
   isBootstrappedAdminEmail,
+  fetchAllowedAdminEmails,
   purgePreResetAccountsFromFirestore,
   reconcileServerAndFirestoreDealer,
 } from './services/firestoreData';
@@ -49,12 +50,16 @@ import {
   calculateLineGst,
   calculateLineWeight,
   getDefaultDiscountForDealerCode,
-  getGstSlabLabel,
+  getMotorGrossRrpForDiscount,
+  parseMotorTypeFromSpecs,
+  resolveMotorDpFromItem,
 } from './data/catalog';
 import { DEFAULT_CATALOGUE_SHADE_IMAGES } from './data/cataloguePhotos';
 import { STANDARD_CATALOG_PRODUCT_IDS } from './data/customProductTemplates';
 import { I18nProvider, LanguageSwitcher, useI18n } from './i18n/I18nContext';
 import type {
+  AdminEmailEntry,
+  AdminPhoneEntry,
   ConfiguredLineItem,
   CustomProductDefinition,
   DealerAccount,
@@ -78,7 +83,7 @@ import {
   loadDraftPoItems,
   saveDraftPoItems,
 } from './utils/draftStorage';
-import { formatAllowedCatalogsSummary, isCatalogAllowed } from './utils/catalogAccess';
+import { isCatalogAllowed } from './utils/catalogAccess';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
 import { DealerCatalog } from './components/DealerCatalog';
@@ -202,6 +207,7 @@ function PlatformApp() {
   const [newOrderAlerts, setNewOrderAlerts] = useState<OrderRecord[]>([]);
   const [externalOrderToOpen, setExternalOrderToOpen] = useState<OrderRecord | null>(null);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
+  const [adminPositionLabel, setAdminPositionLabel] = useState<string>('');
 
   useEffect(() => {
     if (session?.role !== 'admin') return;
@@ -214,6 +220,86 @@ function PlatformApp() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [session?.role]);
+
+  useEffect(() => {
+    if (!session || session.role !== 'admin') {
+      setAdminPositionLabel('');
+      return;
+    }
+    let active = true;
+    const cleanPosition = (rawLabel?: string, isBootstrap = false): string => {
+      const trimmed = (rawLabel || '').trim();
+      if (!trimmed) return isBootstrap ? 'Owner / Primary Admin' : '';
+      if (isBootstrap) {
+        return trimmed.replace(/\s*\([^)]*\)\s*$/, '').trim() || 'Owner / Primary Admin';
+      }
+      return trimmed;
+    };
+
+    const resolveLabel = async () => {
+      const loginEmail = (session.adminEmail || '').trim().toLowerCase();
+      const loginPhone = (session.phone || '').replace(/\D/g, '').slice(-10);
+
+      if (loginPhone) {
+        try {
+          const res = await apiRequest<{ phones: AdminPhoneEntry[] }>(
+            '/api/admin/allowed-phones',
+            session.token
+          );
+          const match = (res?.phones || []).find(
+            (p) => (p.phone || '').replace(/\D/g, '').slice(-10) === loginPhone
+          );
+          if (active && match?.label) {
+            setAdminPositionLabel(cleanPosition(match.label, false));
+            return;
+          }
+        } catch {
+          // Fall through to default label
+        }
+      }
+
+      if (loginEmail) {
+        try {
+          const fsEmails = await fetchAllowedAdminEmails();
+          const match = fsEmails.find(
+            (e) => (e.email || '').trim().toLowerCase() === loginEmail
+          );
+          if (active && match) {
+            setAdminPositionLabel(cleanPosition(match.label, match.source === 'bootstrap'));
+            return;
+          }
+        } catch {
+          // Fallback to Express allowlist
+        }
+        try {
+          const res = await apiRequest<{ emails: AdminEmailEntry[] }>(
+            '/api/admin/allowed-emails',
+            session.token
+          );
+          const match = (res?.emails || []).find(
+            (e) => (e.email || '').trim().toLowerCase() === loginEmail
+          );
+          if (active && match) {
+            setAdminPositionLabel(cleanPosition(match.label, match.source === 'bootstrap'));
+            return;
+          }
+        } catch {
+          // Fall through to bootstrap check
+        }
+        if (active && isBootstrappedAdminEmail(loginEmail)) {
+          setAdminPositionLabel('Owner / Primary Admin');
+          return;
+        }
+      }
+
+      if (active) setAdminPositionLabel('');
+    };
+
+    void resolveLabel();
+    return () => {
+      active = false;
+    };
+  }, [session?.role, session?.adminEmail, session?.phone, session?.token]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getAdminSoundEnabled());
   const [browserNotifPermission, setBrowserNotifPermission] = useState<
     NotificationPermission | 'unsupported'
@@ -1083,12 +1169,19 @@ function PlatformApp() {
           'wooden-blind',
           'roman-blind',
         ].includes(item.productId);
-        const prod = SHADE_CATALOG.find((p) => p.id === item.productId);
-        const motorRrp =
-          prod?.motorPricePerUnit ??
-          (item.shadeType.toLowerCase().includes('wooden') ? 14000 : 12000);
-        const rrpUnit = item.rrpUnitPrice ?? item.unitWholesalePrice;
-        const nextUnitWholesale = applyTradeDiscount(rrpUnit, watchedDiscountPercent);
+        const motorType = item.motorType || parseMotorTypeFromSpecs(item.customSpecsText);
+        const motorDp = item.controlSide === 'Motorized' ? resolveMotorDpFromItem(item) : 0;
+        const rawRrpUnit = item.rrpUnitPrice ?? item.unitWholesalePrice;
+        const prevDiscount = typeof item.discountPercent === 'number' ? item.discountPercent : watchedDiscountPercent;
+        const blindAndRemoteRrp = item.controlSide === 'Motorized' && motorDp > 0
+          ? Math.max(0, rawRrpUnit - getMotorGrossRrpForDiscount(motorDp, prevDiscount))
+          : rawRrpUnit;
+        const rrpUnit = item.controlSide === 'Motorized' && motorDp > 0
+          ? Number((blindAndRemoteRrp + getMotorGrossRrpForDiscount(motorDp, watchedDiscountPercent)).toFixed(2))
+          : rawRrpUnit;
+        const nextUnitWholesale = item.controlSide === 'Motorized' && motorDp > 0
+          ? Number((applyTradeDiscount(blindAndRemoteRrp, watchedDiscountPercent) + motorDp).toFixed(2))
+          : applyTradeDiscount(rawRrpUnit, watchedDiscountPercent);
         const nextLineTotal = Number((nextUnitWholesale * item.quantity).toFixed(2));
         const isCustomBlind =
           item.productId === 'customized-printed-blind' ||
@@ -1105,10 +1198,12 @@ function PlatformApp() {
           shadeType: item.shadeType,
           controlSide: item.controlSide,
           unitWholesalePrice: nextUnitWholesale,
-          motorRrpPrice: motorRrp,
+          motorRrpPrice: motorDp,
+          motorDpPrice: motorDp,
           discountPercent: watchedDiscountPercent,
           quantity: item.quantity,
           remoteType: item.controlSide === 'Motorized' ? item.remoteType : 'none',
+          motorType,
           gstSlab: effectiveItemSlab,
         });
 
@@ -1336,15 +1431,24 @@ function PlatformApp() {
           'wooden-blind',
           'roman-blind',
         ].includes(item.productId);
-        const prod = SHADE_CATALOG.find((p) => p.id === item.productId);
-        const motorRrp = prod?.motorPricePerUnit ?? (item.shadeType.toLowerCase().includes('wooden') ? 14000 : 12000);
+        const motorType = item.motorType || parseMotorTypeFromSpecs(item.customSpecsText);
+        const motorDp = item.controlSide === 'Motorized' ? resolveMotorDpFromItem(item) : 0;
         const discountPct = session?.dealer
           ? typeof session.dealer.discountPercent === 'number'
             ? session.dealer.discountPercent
             : getDefaultDiscountForDealerCode(session.dealer.dealerCode)
           : (item.discountPercent ?? 0);
-        const rrpUnit = item.rrpUnitPrice ?? item.unitWholesalePrice;
-        const unitWholesale = applyTradeDiscount(rrpUnit, discountPct);
+        const rawRrpUnit = item.rrpUnitPrice ?? item.unitWholesalePrice;
+        const prevDiscount = typeof item.discountPercent === 'number' ? item.discountPercent : discountPct;
+        const blindAndRemoteRrp = item.controlSide === 'Motorized' && motorDp > 0
+          ? Math.max(0, rawRrpUnit - getMotorGrossRrpForDiscount(motorDp, prevDiscount))
+          : rawRrpUnit;
+        const rrpUnit = item.controlSide === 'Motorized' && motorDp > 0
+          ? Number((blindAndRemoteRrp + getMotorGrossRrpForDiscount(motorDp, discountPct)).toFixed(2))
+          : rawRrpUnit;
+        const unitWholesale = item.controlSide === 'Motorized' && motorDp > 0
+          ? Number((applyTradeDiscount(blindAndRemoteRrp, discountPct) + motorDp).toFixed(2))
+          : applyTradeDiscount(rawRrpUnit, discountPct);
         const lineTotal = Number((unitWholesale * qty).toFixed(2));
         const dealerSlab: GstSlab = session?.dealer?.gstSlab || 'auto';
         const isCustomBlind =
@@ -1362,10 +1466,12 @@ function PlatformApp() {
           shadeType: item.shadeType,
           controlSide: item.controlSide,
           unitWholesalePrice: unitWholesale,
-          motorRrpPrice: motorRrp,
+          motorRrpPrice: motorDp,
+          motorDpPrice: motorDp,
           discountPercent: discountPct,
           quantity: qty,
           remoteType: item.controlSide === 'Motorized' ? item.remoteType : 'none',
+          motorType,
           gstSlab: effectiveItemSlab,
         });
         const wt = calculateLineWeight(
@@ -1441,6 +1547,9 @@ function PlatformApp() {
           </h1>
           <p className="mt-1.5 text-[11px] sm:text-xs font-bold tracking-[0.26em] uppercase text-[#F59E0B]">
             Satisfies Your Taste
+          </p>
+          <p className="mt-1 text-[10px] sm:text-[11px] font-medium text-slate-300/85">
+            {t.partnerTag}
           </p>
 
           {/* 07 — Tilted Orbit loading indicator */}
@@ -1563,7 +1672,7 @@ function PlatformApp() {
               if (workspaceRole === 'admin') setAdminSection('orders');
               else setDealerView('quick-order');
             }}
-            className="inline-flex items-center gap-2 text-[14px] sm:text-[15px] lg:text-base font-bold tracking-tight text-white min-w-0 shrink cursor-pointer hover:opacity-95 transition-opacity"
+            className="inline-flex items-center gap-2 text-white min-w-0 shrink cursor-pointer hover:opacity-95 transition-opacity"
           >
             <img
               src={COMPANY_LOGO_URL}
@@ -1571,8 +1680,14 @@ function PlatformApp() {
               referrerPolicy="no-referrer"
               className="h-7 w-7 sm:h-9 sm:w-9 rounded-lg sm:rounded-xl bg-white object-contain p-0.5 ring-1 ring-white/30 shadow-sm shrink-0"
             />
-            <span className="sm:hidden truncate whitespace-nowrap">SSG Blinds</span>
-            <span className="hidden sm:inline truncate whitespace-nowrap">{t.brandName}</span>
+            <span className="flex flex-col items-start min-w-0 leading-tight">
+              <span className="text-[15px] sm:text-[17px] lg:text-[18px] font-extrabold tracking-tight text-white truncate whitespace-nowrap">
+                {t.brandName}
+              </span>
+              <span className="text-[9.5px] sm:text-[11px] font-medium text-slate-300/90 truncate whitespace-nowrap">
+                {t.partnerTag}
+              </span>
+            </span>
           </button>
 
           {workspaceRole === 'admin' && isAdmin ? (
@@ -1638,7 +1753,7 @@ function PlatformApp() {
               <PWAInstallButton />
             </div>
             <LanguageSwitcher darkSurface />
-            {workspaceRole === 'dealer' && activeDealer ? (
+            {workspaceRole === 'dealer' && activeDealer && (
               <button
                 type="button"
                 onClick={() => setDraftDrawerOpen(true)}
@@ -1647,15 +1762,6 @@ function PlatformApp() {
                 <span className="sm:hidden">PO ({draftItems.length})</span>
                 <span className="hidden sm:inline">{t.draftPoBtn(draftItems.length, totalDraftUnits)}</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white/95 bg-white/[0.08] hover:bg-white/[0.16] border border-white/18 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5 shrink-0" />
-                <span>{t.signOut}</span>
-              </button>
             )}
           </div>
         </div>
@@ -1663,66 +1769,33 @@ function PlatformApp() {
 
       <div className="relative z-20 bg-white/86 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 shadow-[0_2px_12px_rgba(15,23,42,0.05)] no-print transition-colors">
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 py-1.5 sm:py-2">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            {/* Desktop / tablet metadata line — hidden on compact mobile so top chrome stays 2 sleek lines total */}
-            <div className="hidden sm:flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[#475569] dark:text-slate-300 min-w-0">
-              <span className="font-semibold text-[#0F172A] dark:text-white truncate">
-                {workspaceRole === 'admin'
-                  ? t.plantOperationsAdmin
-                  : activeDealer?.companyName || t.dealerPortal}
-              </span>
-              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-              <span className="font-mono text-[11px] text-[#334155] dark:text-slate-300 tabular-nums">
-                {workspaceRole === 'admin'
-                  ? session.phone
-                    ? `+91 ${session.phone}`
-                    : session.adminEmail
-                  : `${t.codePrefix}: ${activeDealer?.dealerCode}${
-                      session.phone ? ` · +91 ${session.phone}` : ''
-                    }`}
-              </span>
-              {activeDealer && workspaceRole === 'dealer' && (
+          <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 sm:gap-3 text-xs">
+            {/* Clean identity label: Admin position only OR Dealer AMD Code + Business Name only */}
+            <div className="hidden sm:flex items-center gap-x-2 text-[#475569] dark:text-slate-300 min-w-0 whitespace-nowrap shrink">
+              {workspaceRole === 'admin' ? (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F172A] dark:text-white truncate max-w-[260px]">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
+                  <span className="truncate">{adminPositionLabel || t.plantOperationsAdmin}</span>
+                </span>
+              ) : (
                 <>
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                  <span className="font-mono text-[11px] capitalize text-[#15803D] dark:text-emerald-400 font-semibold">
-                    {activeDealer.accountStatus}
-                  </span>
-                  {activeDiscountPercent > 0 && (
-                    <>
-                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                      <span className="font-mono text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 tabular-nums">
-                        {t.discountBadgeShort(activeDiscountPercent)}
-                      </span>
-                    </>
+                  {activeDealer?.dealerCode && (
+                    <span className="font-mono text-[11px] font-bold text-[#1D4ED8] dark:text-blue-400 tabular-nums shrink-0">
+                      {activeDealer.dealerCode}
+                    </span>
                   )}
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                  <span className="font-mono text-[11px] font-medium text-[#334155] dark:text-slate-300 tabular-nums">
-                    {getGstSlabLabel(activeDealer.gstSlab)}
-                  </span>
-                  {Array.isArray(activeDealer.allowedCatalogs) && !isAdmin && (
-                    <>
-                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                      <span className="font-mono text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 whitespace-nowrap">
-                        Catalogs:{' '}
-                        {formatAllowedCatalogsSummary(activeDealer.allowedCatalogs, customProducts)}
-                      </span>
-                    </>
+                  {activeDealer?.dealerCode && activeDealer?.companyName && (
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700 shrink-0">·</span>
                   )}
-                </>
-              )}
-              {isAdmin && lastSyncLabel && (
-                <>
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#15803D] dark:text-emerald-400 tabular-nums">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
-                    <span>Synced {lastSyncLabel}</span>
+                  <span className="font-semibold text-[#0F172A] dark:text-white truncate max-w-[240px] lg:max-w-[300px]">
+                    {activeDealer?.companyName || t.dealerPortal}
                   </span>
                 </>
               )}
             </div>
 
-            {/* Single-line action toolbar (never wraps to 3–5 rows on phone!) */}
-            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto ssg-no-scrollbar w-full sm:w-auto sm:justify-end">
+            {/* Action toolbar (never overlaps left identity label on desktop; scrolls cleanly only on narrow phone) */}
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto sm:overflow-visible sm:flex-wrap xl:flex-nowrap ssg-no-scrollbar w-full sm:w-auto sm:justify-end shrink-0">
               {isAdmin && (
                 <>
                   <button
@@ -1824,16 +1897,6 @@ function PlatformApp() {
                       <span className="hidden sm:inline">{t.dealerPortal}</span>
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    title={t.signOut}
-                    aria-label={t.signOut}
-                    className="sm:hidden inline-flex items-center justify-center h-8 w-8 rounded-full text-red-600 dark:text-red-400 bg-red-50/90 dark:bg-red-950/50 hover:bg-red-100 border border-red-200/80 dark:border-red-900/60 cursor-pointer shrink-0 transition-colors"
-                  >
-                    <LogOut className="w-3.5 h-3.5 shrink-0" />
-                  </button>
                 </>
               )}
 
@@ -1841,7 +1904,7 @@ function PlatformApp() {
                 <>
                   <span className="sm:hidden text-[11px] font-mono font-semibold text-[#0F172A] dark:text-slate-100 truncate mr-auto">
                     {activeDealer?.dealerCode}
-                    {activeDiscountPercent > 0 ? ` · ${activeDiscountPercent}% Off` : ''}
+                    {activeDealer?.companyName ? ` · ${activeDealer.companyName}` : ''}
                   </span>
                   <button
                     type="button"
@@ -1854,7 +1917,7 @@ function PlatformApp() {
                 </>
               )}
 
-              <div className="hidden sm:inline-flex shrink-0">
+              <div className="inline-flex shrink-0">
                 <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
               </div>
             </div>
@@ -2062,10 +2125,22 @@ function PlatformApp() {
               referrerPolicy="no-referrer"
               className="h-6 w-6 rounded bg-white object-contain p-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
             />
-            <span className="font-semibold text-[#0F172A] dark:text-slate-100">{t.footerLeft}</span>
+            <div className="flex flex-col leading-snug">
+              <span className="text-[13px] sm:text-sm font-bold text-[#0F172A] dark:text-white">
+                {t.footerLeft}
+              </span>
+              <span className="text-[11px] font-medium text-[#475569] dark:text-slate-400">
+                {t.partnerTag}
+              </span>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <AndroidAppDownloadCard showAlwaysWhenApkAvailable variant="inline" />
+            {isAdmin && lastSyncLabel && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[#15803D] dark:text-emerald-400 tabular-nums shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
+                <span>Synced {lastSyncLabel}</span>
+              </span>
+            )}
             <a
               href={COMPANY_WEBSITE_URL}
               target="_blank"
@@ -2075,7 +2150,17 @@ function PlatformApp() {
               <Globe className="w-3.5 h-3.5 shrink-0" />
               <span>ssgblindkraft.com</span>
             </a>
-            <span className="font-mono text-[#334155] dark:text-slate-400">SSG Window Blinds · {t.footerRight}</span>
+            <span className="font-mono text-[#334155] dark:text-slate-400">{t.footerRight}</span>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/50 border border-red-200 dark:border-red-900/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.signOut}</span>
+              </button>
+            )}
           </div>
         </div>
       </footer>
