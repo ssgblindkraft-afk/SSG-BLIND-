@@ -7,7 +7,7 @@ export const LIVE_PUBLIC_APP_URL =
 export const DEFAULT_ANDROID_APK_URL =
   'https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk';
 
-export const DEFAULT_ANDROID_APK_VERSION = 'v1.5';
+export const DEFAULT_ANDROID_APK_VERSION = 'v1.11';
 export const DEFAULT_ANDROID_APK_SIZE_LABEL = '23.2 MB';
 
 export interface AndroidAppDistributionInfo {
