@@ -103,6 +103,7 @@ import type {
 } from '../types';
 import { ACCOUNT_STATUS_META, ORDER_STATUS_META, formatCurrency, formatTimestamp, formatWholeCurrency } from '../utils/formatters';
 import { useDebouncedValue } from '../utils/useDebouncedValue';
+import { LiveClock } from './LiveClock';
 import {
   exportAdminBackupJson,
   exportDealersCsv,
@@ -2324,13 +2325,19 @@ export function AdminPanel({
               </h1>
               <p className="text-xs text-[#475569] dark:text-slate-400 mt-0.5">
                 {t.admOrdersDesc}
-                {lastSyncedAt
-                  ? ` · Live synced ${new Date(lastSyncedAt).toLocaleTimeString('en-IN', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      second: '2-digit',
-                    })}`
-                  : ''}
+                <span
+                  title={
+                    lastSyncedAt
+                      ? `Last server sync: ${new Date(lastSyncedAt).toLocaleTimeString('en-IN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })}`
+                      : 'Auto-sync active'
+                  }
+                >
+                  {' '}· Live <LiveClock className="font-mono tabular-nums" />
+                </span>
               </p>
             </div>
 

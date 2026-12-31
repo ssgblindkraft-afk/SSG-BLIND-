@@ -106,6 +106,7 @@ import { AdminCommandPalette } from './components/AdminCommandPalette';
 import { TiltedOrbitLoader } from './components/MotionPrimitives';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastHost, showSsgToast } from './components/ToastBar';
+import { LiveClock } from './components/LiveClock';
 
 type DealerView = 'quick-order' | 'catalog' | 'configurator' | 'orders' | 'account';
 type WorkspaceRole = 'dealer' | 'admin';
@@ -999,11 +1000,10 @@ function PlatformApp() {
 
     void startFirestoreAdminListeners();
 
-    // Immediate & background refresh for Express OTP signups, requests & orders
-    // (relaxed to 8s when Firestore real-time listeners are active to keep server snappy)
+    // Continuous background refresh every 5s so orders & dealers always stay up to date
     void pollServerDealers();
     void pollServerOrdersAlways();
-    const syncIntervalMs = auth.currentUser ? 8000 : 4000;
+    const syncIntervalMs = 5000;
     const fastSyncTimer = setInterval(() => {
       void pollServerDealers();
       void pollServerOrdersAlways();
@@ -1272,17 +1272,24 @@ function PlatformApp() {
   const handleManualRefreshAll = useCallback(async () => {
     setAdminSyncBusy(true);
     try {
-      const [fsDealers, srvRes] = await Promise.all([
+      const [fsDealers, srvDealersRes, srvOrdersRes] = await Promise.all([
         auth.currentUser ? fetchAllDealers().catch(() => firestoreDealersRef.current) : Promise.resolve([]),
         session?.token
           ? apiRequest<{ dealers: DealerAccount[] }>('/api/admin/dealers', session.token).catch(() => null)
+          : Promise.resolve(null),
+        session?.token
+          ? apiRequest<{ orders: OrderRecord[] }>('/api/admin/orders', session.token).catch(() => null)
           : Promise.resolve(null),
       ]);
       if (Array.isArray(fsDealers)) {
         firestoreDealersRef.current = fsDealers;
       }
-      if (srvRes && Array.isArray(srvRes.dealers)) {
-        serverDealersRef.current = srvRes.dealers;
+      if (srvDealersRes && Array.isArray(srvDealersRes.dealers)) {
+        serverDealersRef.current = srvDealersRes.dealers;
+      }
+      if (srvOrdersRes && Array.isArray(srvOrdersRes.orders)) {
+        serverOrdersRef.current = srvOrdersRes.orders;
+        setAdminOrders(mergeOrdersLists(firestoreOrdersRef.current, serverOrdersRef.current));
       }
       const merged = mergeDealersLists(firestoreDealersRef.current, serverDealersRef.current);
       setAdminDealers(merged);
@@ -2135,10 +2142,15 @@ function PlatformApp() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            {isAdmin && lastSyncLabel && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[#15803D] dark:text-emerald-400 tabular-nums shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
-                <span>Synced {lastSyncLabel}</span>
+            {isAdmin && (
+              <span
+                title={lastSyncLabel ? `Last server sync: ${lastSyncLabel}` : 'Auto-sync active'}
+                className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[#15803D] dark:text-emerald-400 tabular-nums shrink-0"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-pulse" />
+                <span>
+                  Live <LiveClock />
+                </span>
               </span>
             )}
             <a
