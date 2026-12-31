@@ -6,12 +6,14 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Crop,
   Download,
   ExternalLink,
   Eye,
+  FileSpreadsheet,
   FileText,
   Image as ImageIcon,
   IndianRupee,
@@ -110,6 +112,7 @@ import {
   exportOrdersCsv,
 } from '../utils/backupExport';
 import { buildPrintableOrderHtml, downloadPrintableOrderHtml, triggerOrderPrint } from '../utils/printOrder';
+import { downloadProformaExcel, downloadProformaPdf } from '../utils/exportProforma';
 import {
   buildDesignDeptItemShareText,
   buildDesignDeptShareText,
@@ -429,6 +432,8 @@ export function AdminPanel({
   const [printBlockedNotice, setPrintBlockedNotice] = useState(false);
   const [buyerDraft, setBuyerDraft] = useState<EditableBuyerDetails | null>(null);
   const [stickerModalOpen, setStickerModalOpen] = useState(false);
+  const [piDownloadMenuOpen, setPiDownloadMenuOpen] = useState(false);
+  const [downloadingPiFormat, setDownloadingPiFormat] = useState<'pdf' | 'excel' | 'html' | null>(null);
 
   const [nextStatus, setNextStatus] = useState<OrderStatus>('in_production');
   const [dispatchCarrier, setDispatchCarrier] = useState('');
@@ -2053,8 +2058,8 @@ export function AdminPanel({
     return { submitted, inProd, dispatched, pipeline };
   }, [orders]);
 
-  const debouncedOrderSearch = useDebouncedValue(orderSearch, 150);
-  const debouncedCatPhotoSearch = useDebouncedValue(catPhotoSearch, 150);
+  const debouncedOrderSearch = useDebouncedValue(orderSearch, 300);
+  const debouncedCatPhotoSearch = useDebouncedValue(catPhotoSearch, 300);
 
   useEffect(() => {
     setVisibleOrdersCount(25);
@@ -4935,27 +4940,15 @@ export function AdminPanel({
                   </button>
                   <button
                     type="button"
-                    disabled={loadingItems}
-                    onClick={() =>
-                      downloadPrintableOrderHtml({
-                        order: selectedOrder,
-                        items: orderItems,
-                        companyName: selectedOrder.dealerCompany,
-                        dealerCode: selectedOrder.dealerCode || '',
-                        dealer: matchedDealer,
-                        buyerOverride: buyerDraft ?? undefined,
-                        transportSettings,
-                        lang,
-                        dispatchLabel: dispatchText,
-                        notes: orderNotes,
-                      })
-                    }
-                    title="Download Proforma Invoice (HTML/PDF)"
+                    disabled={loadingItems || downloadingPiFormat !== null}
+                    onClick={() => setPiDownloadMenuOpen(true)}
+                    title="Download Proforma Invoice (PDF or Excel)"
                     className="inline-flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] disabled:opacity-50 border border-[#BFDBFE] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span className="sm:hidden">PDF</span>
-                    <span className="hidden sm:inline">HTML/PDF</span>
+                    <span className="sm:hidden">Download</span>
+                    <span className="hidden sm:inline">Download PI</span>
+                    <ChevronDown className="w-3 h-3" />
                   </button>
                   <button
                     type="button"
@@ -4990,28 +4983,207 @@ export function AdminPanel({
             {printBlockedNotice && (
               <div className="mx-6 mt-4 p-3 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-xs text-[#92400E] flex flex-wrap items-center justify-between gap-2 no-print">
                 <span>
-                  Preview iframe blocks direct <code>window.print()</code>. Open this app in a full browser tab to print directly, or click <strong>HTML/PDF</strong> to download &amp; print.
+                  Preview iframe blocks direct <code>window.print()</code>. Download directly as <strong>PDF</strong> or editable <strong>Excel</strong> below.
                 </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadPrintableOrderHtml({
-                      order: selectedOrder,
-                      items: orderItems,
-                      companyName: selectedOrder.dealerCompany,
-                      dealerCode: selectedOrder.dealerCode || '',
-                      dealer: matchedDealer,
-                      buyerOverride: buyerDraft ?? undefined,
-                      transportSettings,
-                      lang,
-                      dispatchLabel: dispatchText,
-                      notes: orderNotes,
-                    })
-                  }
-                  className="px-2.5 py-1 font-semibold bg-white border border-[#F59E0B] rounded text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDownloadingPiFormat('pdf');
+                      void downloadProformaPdf({
+                        order: selectedOrder,
+                        items: orderItems,
+                        companyName: selectedOrder.dealerCompany,
+                        dealerCode: selectedOrder.dealerCode || '',
+                        dealer: matchedDealer,
+                        buyerOverride: buyerDraft ?? undefined,
+                        transportSettings,
+                        lang,
+                        dispatchLabel: dispatchText,
+                        notes: orderNotes,
+                      }).finally(() => setDownloadingPiFormat(null));
+                    }}
+                    className="px-2.5 py-1 font-semibold bg-[#1D4ED8] text-white rounded hover:bg-[#1E40AF] cursor-pointer"
+                  >
+                    Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDownloadingPiFormat('excel');
+                      void downloadProformaExcel({
+                        order: selectedOrder,
+                        items: orderItems,
+                        companyName: selectedOrder.dealerCompany,
+                        dealerCode: selectedOrder.dealerCode || '',
+                        dealer: matchedDealer,
+                        buyerOverride: buyerDraft ?? undefined,
+                        transportSettings,
+                        lang,
+                        dispatchLabel: dispatchText,
+                        notes: orderNotes,
+                      }).finally(() => setDownloadingPiFormat(null));
+                    }}
+                    className="px-2.5 py-1 font-semibold bg-[#15803D] text-white rounded hover:bg-[#166534] cursor-pointer"
+                  >
+                    Download Excel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {piDownloadMenuOpen && (
+              <div
+                className="fixed inset-0 z-[70] bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4 no-print"
+                onClick={() => {
+                  if (!downloadingPiFormat) setPiDownloadMenuOpen(false);
+                }}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Download Proforma Invoice"
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
                 >
-                  Download Proforma Invoice
-                </button>
+                  <div className="px-5 py-3.5 bg-[#0F172A] text-white flex items-center justify-between">
+                    <div>
+                      <div className="text-sm font-bold">Download Proforma Invoice (PI)</div>
+                      <div className="text-[11px] font-mono text-slate-300 mt-0.5">
+                        {selectedOrder.orderNumber} · {selectedOrder.dealerCompany}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPiDownloadMenuOpen(false)}
+                      disabled={downloadingPiFormat !== null}
+                      aria-label="Close"
+                      className="p-1 text-slate-300 hover:text-white rounded cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="p-4 space-y-2.5">
+                    <button
+                      type="button"
+                      disabled={downloadingPiFormat !== null}
+                      onClick={() => {
+                        setDownloadingPiFormat('pdf');
+                        void downloadProformaPdf({
+                          order: selectedOrder,
+                          items: orderItems,
+                          companyName: selectedOrder.dealerCompany,
+                          dealerCode: selectedOrder.dealerCode || '',
+                          dealer: matchedDealer,
+                          buyerOverride: buyerDraft ?? undefined,
+                          transportSettings,
+                          lang,
+                          dispatchLabel: dispatchText,
+                          notes: orderNotes,
+                        })
+                          .then(() => {
+                            setPiDownloadMenuOpen(false);
+                            showSsgToast({ message: 'PI PDF downloaded', tone: 'success' });
+                          })
+                          .catch((err) => {
+                            showSsgToast({
+                              message: err instanceof Error ? err.message : 'PDF download failed',
+                              tone: 'warning',
+                            });
+                          })
+                          .finally(() => setDownloadingPiFormat(null));
+                      }}
+                      className="w-full p-3.5 rounded-xl border-2 border-[#BFDBFE] bg-[#EFF6FF] hover:bg-[#DBEAFE] disabled:opacity-60 flex items-center gap-3 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="w-10 h-10 rounded-lg bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
+                        <FileText className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-[#0F172A]">
+                          {downloadingPiFormat === 'pdf' ? 'Generating PDF…' : 'Download as PDF (.pdf)'}
+                        </div>
+                        <div className="text-[11px] text-[#334155]">
+                          Ready-to-send A4 PDF for direct customer PI confirmation
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={downloadingPiFormat !== null}
+                      onClick={() => {
+                        setDownloadingPiFormat('excel');
+                        void downloadProformaExcel({
+                          order: selectedOrder,
+                          items: orderItems,
+                          companyName: selectedOrder.dealerCompany,
+                          dealerCode: selectedOrder.dealerCode || '',
+                          dealer: matchedDealer,
+                          buyerOverride: buyerDraft ?? undefined,
+                          transportSettings,
+                          lang,
+                          dispatchLabel: dispatchText,
+                          notes: orderNotes,
+                        })
+                          .then(() => {
+                            setPiDownloadMenuOpen(false);
+                            showSsgToast({ message: 'PI Excel (.xlsx) downloaded', tone: 'success' });
+                          })
+                          .catch((err) => {
+                            showSsgToast({
+                              message: err instanceof Error ? err.message : 'Excel download failed',
+                              tone: 'warning',
+                            });
+                          })
+                          .finally(() => setDownloadingPiFormat(null));
+                      }}
+                      className="w-full p-3.5 rounded-xl border-2 border-[#BBF7D0] bg-[#F0FDF4] hover:bg-[#DCFCE7] disabled:opacity-60 flex items-center gap-3 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="w-10 h-10 rounded-lg bg-[#15803D] text-white flex items-center justify-center shrink-0">
+                        <FileSpreadsheet className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-[#0F172A]">
+                          {downloadingPiFormat === 'excel' ? 'Generating Excel…' : 'Download as Excel (.xlsx)'}
+                        </div>
+                        <div className="text-[11px] text-[#334155]">
+                          Editable sheet with auto-calculating formulas for corrections
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4 text-[#15803D] shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={downloadingPiFormat !== null}
+                      onClick={() => {
+                        setDownloadingPiFormat('html');
+                        void downloadPrintableOrderHtml({
+                          order: selectedOrder,
+                          items: orderItems,
+                          companyName: selectedOrder.dealerCompany,
+                          dealerCode: selectedOrder.dealerCode || '',
+                          dealer: matchedDealer,
+                          buyerOverride: buyerDraft ?? undefined,
+                          transportSettings,
+                          lang,
+                          dispatchLabel: dispatchText,
+                          notes: orderNotes,
+                        })
+                          .then(() => {
+                            setPiDownloadMenuOpen(false);
+                          })
+                          .finally(() => setDownloadingPiFormat(null));
+                      }}
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-[#475569] dark:text-slate-200 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>Browser Print File (.html)</span>
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 

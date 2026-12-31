@@ -61,7 +61,7 @@ export function DealerCatalog({
   const { t } = useI18n();
   const [selectedCategory, setSelectedCategory] = useState<ShadeCategory | 'All' | 'Custom'>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const debouncedSearch = useDebouncedValue(searchQuery, 150);
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const permittedStandardCatalogs = useMemo(

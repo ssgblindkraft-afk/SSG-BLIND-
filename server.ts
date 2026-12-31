@@ -936,11 +936,45 @@ function getDefaultDiscountForDealerCode(dealerCode: string): number {
   return 0;
 }
 
+const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
+
 function saveStore(store: StoreData) {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
+  const serialized = JSON.stringify(store, null, 2);
+  const tmpPath = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, serialized, 'utf8');
+  fs.renameSync(tmpPath, STORE_PATH);
+}
+
+function createDailyStoreBackup() {
+  try {
+    if (!fs.existsSync(STORE_PATH)) return;
+    if (!fs.existsSync(BACKUPS_DIR)) {
+      fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+    }
+    const dayKey = new Date().toISOString().slice(0, 10);
+    const backupFile = path.join(BACKUPS_DIR, `store-${dayKey}.json`);
+    if (!fs.existsSync(backupFile)) {
+      fs.copyFileSync(STORE_PATH, backupFile);
+    }
+    // Keep only the 14 most recent daily backups
+    const files = fs
+      .readdirSync(BACKUPS_DIR)
+      .filter((f) => /^store-\d{4}-\d{2}-\d{2}\.json$/.test(f))
+      .sort()
+      .reverse();
+    for (const old of files.slice(14)) {
+      try {
+        fs.unlinkSync(path.join(BACKUPS_DIR, old));
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  } catch (err) {
+    console.warn('Daily backup skipped:', err instanceof Error ? err.message : String(err));
+  }
 }
 
 function sanitizeDealer(d: StoredDealer) {
@@ -2146,7 +2180,10 @@ function generateId(prefix: string): string {
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  createDailyStoreBackup();
+  setInterval(createDailyStoreBackup, 24 * 60 * 60 * 1000).unref?.();
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const origin = (req.headers.origin || '').trim();
@@ -2171,7 +2208,7 @@ async function startServer() {
       );
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Requested-With, X-SSG-Session-Envelope'
+        'Content-Type, Authorization, X-Requested-With, X-SSG-Session-Envelope, Idempotency-Key'
       );
     }
     if (req.method === 'OPTIONS') {
@@ -2181,9 +2218,26 @@ async function startServer() {
     next();
   });
 
+  // Rolling API latency & error metrics (last 200 requests, zero PII)
+  const latencySamples: number[] = [];
+  const statusSamples: number[] = [];
+  const MAX_METRIC_SAMPLES = 200;
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, service: 'ssg-window-blinds', timestamp: new Date().toISOString() });
+    const sorted = [...latencySamples].sort((a, b) => a - b);
+    const sampleCount = sorted.length;
+    const p95Ms = sampleCount > 0 ? sorted[Math.min(sampleCount - 1, Math.floor(sampleCount * 0.95))] : 0;
+    const avgMs =
+      sampleCount > 0 ? Math.round(sorted.reduce((sum, v) => sum + v, 0) / sampleCount) : 0;
+    const errCount = statusSamples.filter((s) => s >= 500).length;
+    const errorRatePct = sampleCount > 0 ? Number(((errCount / sampleCount) * 100).toFixed(2)) : 0;
+    res.json({
+      ok: true,
+      service: 'ssg-window-blinds',
+      timestamp: new Date().toISOString(),
+      metrics: { sampleCount, avgMs, p95Ms, errorRatePct },
+    });
   });
 
   // Security headers (iframe-safe: omits X-Frame-Options so embedded preview works)
@@ -2207,6 +2261,14 @@ async function startServer() {
     const startMs = Date.now();
     res.on('finish', () => {
       const durationMs = Date.now() - startMs;
+      if (req.path !== '/api/health') {
+        latencySamples.push(durationMs);
+        statusSamples.push(res.statusCode);
+        if (latencySamples.length > MAX_METRIC_SAMPLES) {
+          latencySamples.shift();
+          statusSamples.shift();
+        }
+      }
       if (res.statusCode >= 400 || durationMs >= 1000) {
         console.log(
           JSON.stringify({

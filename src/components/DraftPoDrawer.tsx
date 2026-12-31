@@ -98,6 +98,7 @@ export function DraftPoDrawer({
   const [saveSiteMode, setSaveSiteMode] = useState(false);
   const [newSiteLabel, setNewSiteLabel] = useState('');
   const [savingSiteAddr, setSavingSiteAddr] = useState(false);
+  const submitIdempotencyRef = useRef<{ sig: string; key: string } | null>(null);
   const [siteSavedToast, setSiteSavedToast] = useState(false);
   const hydratedMetaUidRef = useRef<string | null>(null);
   const prevSavedMetaUidRef = useRef<string>('');
@@ -341,12 +342,24 @@ export function DraftPoDrawer({
       }
 
       if (!orderNumber) {
+        const draftSig = `${dealer.uid}|${poNumber.trim()}|${items.map((i) => `${i.localId}:${i.quantity}:${i.lineTotal}`).join(',')}`;
+        if (!submitIdempotencyRef.current || submitIdempotencyRef.current.sig !== draftSig) {
+          const newKey =
+            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? crypto.randomUUID()
+              : `po-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+          submitIdempotencyRef.current = { sig: draftSig, key: newKey };
+        }
+        const idempotencyKey = submitIdempotencyRef.current.key;
+
         const srvRes = await apiRequest<{ order: OrderRecord; dealer: DealerAccount }>(
           '/api/dealer/orders',
           token || null,
           {
             method: 'POST',
+            headers: { 'Idempotency-Key': idempotencyKey },
             body: JSON.stringify({
+              idempotencyKey,
               poNumber: poNumber.trim(),
               projectRef: projectRef.trim(),
               requestedDeliveryDate: requestedDeliveryDate.trim(),
@@ -389,6 +402,7 @@ export function DraftPoDrawer({
       }
 
       saveDraftPoMeta(dealer.uid, null);
+      submitIdempotencyRef.current = null;
       setPoNumber(`PO-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
       setProjectRef('');
       setRequestedDeliveryDate('');
