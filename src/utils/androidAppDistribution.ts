@@ -109,6 +109,11 @@ export function normalizeDirectApkUrl(rawUrl: string): string {
 export function resolveCustomerDownloadHref(rawUrl: string): string {
   const normalized = normalizeDirectApkUrl(rawUrl);
   if (!normalized) return '';
+  // If hosted externally (GitHub Releases, Google Drive, Dropbox, CDN), link directly
+  // so 1-click download works identically on static domains like ssgblindkraft.com (Vercel)
+  if (/^https:\/\//i.test(normalized)) {
+    return normalized;
+  }
   return resolveApiUrl('/api/public/android-app/download');
 }
 

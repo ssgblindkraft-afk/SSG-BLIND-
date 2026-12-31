@@ -182,7 +182,7 @@ export function AndroidAppDownloadCard({
       return (
         <a
           href={downloadUrl}
-          download="SSG-BLINDS.apk"
+          {...(downloadUrl.startsWith('/') ? { download: 'SSG-BLINDS.apk' } : { rel: 'noopener noreferrer' })}
           title={ariaTitle}
           aria-label={ariaTitle}
           className="group w-full flex items-center justify-between gap-2.5 rounded-xl bg-gradient-to-r from-[#F8FAFC] via-[#EFF6FF] to-[#F8FAFC] hover:from-[#EFF6FF] hover:to-[#E0E7FF]/70 text-[#0F172A] px-3 py-2 border border-[#CBD5E1] hover:border-[#93C5FD] shadow-xs transition-all duration-150 cursor-pointer no-print"
@@ -226,7 +226,7 @@ export function AndroidAppDownloadCard({
       return (
         <a
           href={downloadUrl}
-          download="SSG-BLINDS.apk"
+          {...(downloadUrl.startsWith('/') ? { download: 'SSG-BLINDS.apk' } : { rel: 'noopener noreferrer' })}
           title={ariaTitle}
           aria-label={ariaTitle}
           className="group inline-flex items-center gap-2 rounded-lg bg-white hover:bg-[#EFF6FF] text-[#0F172A] px-2.5 py-1.5 shadow-sm border border-[#CBD5E1] hover:border-[#93C5FD] transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 no-print"
@@ -255,7 +255,7 @@ export function AndroidAppDownloadCard({
     return (
       <a
         href={downloadUrl}
-        download="SSG-BLINDS.apk"
+        {...(downloadUrl.startsWith('/') ? { download: 'SSG-BLINDS.apk' } : { rel: 'noopener noreferrer' })}
         title={ariaTitle}
         aria-label={ariaTitle}
         className="group inline-flex items-center gap-2 rounded-lg bg-white hover:bg-[#EFF6FF] text-[#0F172A] pl-2 pr-3 py-1.5 shadow-sm border border-[#CBD5E1] hover:border-[#93C5FD] transition-all duration-150 cursor-pointer no-print"
