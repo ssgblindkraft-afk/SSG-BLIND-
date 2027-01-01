@@ -113,38 +113,43 @@ async function authFetchWithRetry(
   retries = 1
 ): Promise<Response> {
   let lastErr: unknown;
-  const altUrls: string[] = [url];
-  if (url.includes('ais-dev-')) {
-    altUrls.push(url.replace('ais-dev-', 'ais-pre-'));
-  } else if (url.includes('ais-pre-')) {
-    altUrls.push(url.replace('ais-pre-', 'ais-dev-'));
-  }
-  for (const targetUrl of altUrls) {
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const res = await fetch(targetUrl, {
-          ...init,
-          signal: controller.signal,
-        });
-        if (attempt < retries && (res.status === 502 || res.status === 503 || res.status === 504)) {
-          await new Promise((r) => window.setTimeout(r, 450));
-          continue;
-        }
-        return res;
-      } catch (err) {
-        lastErr = err;
-        if (attempt < retries) {
-          await new Promise((r) => window.setTimeout(r, 450));
-          continue;
-        }
-      } finally {
-        window.clearTimeout(timer);
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        ...init,
+        signal: controller.signal,
+      });
+      if (attempt < retries && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        await new Promise((r) => window.setTimeout(r, 450));
+        continue;
       }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => window.setTimeout(r, 450));
+        continue;
+      }
+    } finally {
+      window.clearTimeout(timer);
     }
   }
   throw lastErr;
+}
+
+function isJsonResponse(res: Response): boolean {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  return ct.includes('application/json');
+}
+
+function normalizePhone10Local(raw: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  return '';
 }
 
 function formatFriendlyAuthError(err: unknown, fallback: string): string {
@@ -329,7 +334,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
             ]);
             if (!active) return;
             let expressAdminToken = idToken;
-            if (syncRes && syncRes.ok) {
+            if (syncRes && syncRes.ok && isJsonResponse(syncRes)) {
               const syncData = await syncRes.json().catch(() => null);
               if (syncData?.token) expressAdminToken = syncData.token;
             }
@@ -352,7 +357,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
                 8000,
                 1
               )
-                .then(async (r) => (r.ok ? r.json() : null))
+                .then(async (r) => (r.ok && isJsonResponse(r) ? r.json() : null))
                 .catch(() => null),
               9000,
               null
@@ -441,9 +446,12 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
             null
           );
           if (!active) return;
-          if (res && res.ok) {
+          if (res && res.ok && isJsonResponse(res)) {
             const data = await res.json().catch(() => ({}));
-            if (data.status === 'approved' && data.dealer) {
+            if (
+              (data.status === 'approved' || data.status === 'authenticated') &&
+              data.dealer
+            ) {
               savePendingStatusToken(null);
               onDealerLogin(
                 data.token,
@@ -494,26 +502,47 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
     };
   }, [onAdminLogin, onDealerLogin]);
 
-  // Fast sub-second polling approval status when pending (300ms)
+  // Background approval status check when pending (Firestore listener handles instant updates)
   useEffect(() => {
     if (step !== 'pending') return;
     let active = true;
     const checkApproval = async () => {
       try {
         if (!active) return;
-        let checkToken = pendingStatusToken;
-        if (!checkToken && auth.currentUser) {
-          checkToken = await auth.currentUser.getIdToken().catch(() => '');
+        const fbUser = auth.currentUser;
+        if (fbUser) {
+          const fsProfile = await fetchDealerProfile(fbUser.uid).catch(() => null);
+          if (!active) return;
+          if (fsProfile && fsProfile.accountStatus === 'approved') {
+            savePendingStatusToken(null);
+            const idToken = await fbUser.getIdToken().catch(() => '');
+            onDealerLogin(idToken, fsProfile, fsProfile.phone, fsProfile.email);
+            return;
+          }
+          if (fsProfile && fsProfile.accountStatus === 'suspended') {
+            savePendingStatusToken(null);
+            setAuthError('Your account request was declined by SSG Admin.');
+            setStep('google');
+            setPendingDealer(null);
+            setPendingStatusToken('');
+            return;
+          }
         }
+        const checkToken = pendingStatusToken;
         if (!checkToken || !active) return;
         const res = await fetch(
           resolveApiUrl(
             `/api/auth/dealer/approval-status?token=${encodeURIComponent(checkToken)}`
           )
         );
+        if (!active || !isJsonResponse(res)) return;
         const data = await res.json().catch(() => ({}));
         if (!active) return;
-        if (res.ok && data.status === 'approved' && data.dealer) {
+        if (
+          res.ok &&
+          (data.status === 'approved' || data.status === 'authenticated') &&
+          data.dealer
+        ) {
           savePendingStatusToken(null);
           onDealerLogin(
             data.token,
@@ -533,7 +562,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         // ignore transient network errors during background poll
       }
     };
-    const timer = setInterval(checkApproval, 300);
+    const timer = setInterval(checkApproval, 5000);
     void checkApproval();
     return () => {
       active = false;
@@ -560,8 +589,14 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         if (res.status === 401) {
           sawUnauthorized = true;
         }
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.status === 'approved' && data.dealer) {
+        const isJson = isJsonResponse(res);
+        const data = isJson ? await res.json().catch(() => ({})) : {};
+        if (
+          isJson &&
+          res.ok &&
+          (data.status === 'approved' || data.status === 'authenticated') &&
+          data.dealer
+        ) {
           savePendingStatusToken(null);
           onDealerLogin(
             data.token,
@@ -675,6 +710,12 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         15000,
         1
       );
+      const jsonOk = isJsonResponse(res);
+      if (res.status === 404 || res.status === 405 || !jsonOk) {
+        throw new Error(
+          'Email / Mobile OTP login is not available on this web domain. Please switch to Google Sign-In above — it works instantly.'
+        );
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || 'Could not send OTP.');
@@ -785,6 +826,11 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         15000,
         1
       );
+      if (!isJsonResponse(res)) {
+        throw new Error(
+          'Email/Mobile OTP service is unavailable on this website domain. Please use Google Sign-In instead.'
+        );
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || 'Unable to resend OTP.');
@@ -822,6 +868,11 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         12000,
         1
       );
+      if (!isJsonResponse(res)) {
+        throw new Error(
+          'OTP verification service is unavailable on this website domain. Please use Google Sign-In instead.'
+        );
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || 'Invalid OTP code.');
@@ -885,63 +936,153 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
     }
   }
 
-  // Complete Dealer Firm Signup with Mandatory Phone, GST, Address
+  // Complete Dealer Firm Signup with Mandatory Phone (works seamlessly via Express API or directly via Firestore)
   async function handleCompleteFirmSignup(e: React.FormEvent) {
     e.preventDefault();
     setAuthError('');
     setLoading(true);
 
     try {
-      let authBearer = onboardingToken;
-      if (!authBearer && auth.currentUser) {
-        authBearer = await auth.currentUser.getIdToken().catch(() => '');
-      }
-      const res = await authFetchWithRetry(
-        resolveApiUrl('/api/auth/dealer/complete-firm-login'),
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            ...(authBearer ? { Authorization: `Bearer ${authBearer}` } : {}),
-          },
-          credentials: 'include',
-          body: JSON.stringify({
-            dealerCode: dealerCode.trim().toUpperCase(),
-            firmName: firmName.trim(),
-            contactName: contactName.trim(),
-            email: verifiedEmail.trim().toLowerCase(),
-            phone: phoneInput.trim(),
-          }),
-        },
-        15000,
-        1
-      );
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || 'Unable to submit firm registration.');
-      }
-
       const fbUser = auth.currentUser;
-      if (data.status === 'approved' && data.dealer) {
-        let finalDealer: DealerAccount = data.dealer;
-        if (fbUser) {
-          let fsDealer = await fetchDealerProfile(fbUser.uid).catch(() => null);
-          if (!fsDealer && (verifiedEmail || fbUser.email)) {
-            const invite = await fetchDealerInviteByEmail(
-              verifiedEmail || fbUser.email || ''
+      const cleanCode = dealerCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const cleanFirm = firmName.trim();
+      const cleanContact = contactName.trim() || fbUser?.displayName || cleanFirm;
+      const cleanEmail = (verifiedEmail || fbUser?.email || '').trim().toLowerCase();
+      const normalizedPhone = normalizePhone10Local(phoneInput);
+
+      if (cleanCode.length < 3) {
+        throw new Error('Unique Code must be at least 3 characters (e.g. AMD125).');
+      }
+      if (cleanFirm.length < 2) {
+        throw new Error('Please enter your Firm / Business Name.');
+      }
+      if (!normalizedPhone) {
+        throw new Error('Please enter a valid 10-digit Mobile Number.');
+      }
+
+      // If signed in with Firebase Google Auth, check existing profile / admin invite first
+      if (fbUser) {
+        let existingFsDealer = await fetchDealerProfile(fbUser.uid).catch(() => null);
+        if (!existingFsDealer && cleanEmail) {
+          const invite = await fetchDealerInviteByEmail(cleanEmail).catch(() => null);
+          if (invite) {
+            existingFsDealer = await claimDealerFromInvite(
+              fbUser.uid,
+              cleanEmail,
+              cleanContact,
+              invite
             ).catch(() => null);
-            if (invite) {
-              fsDealer = await claimDealerFromInvite(
-                fbUser.uid,
-                verifiedEmail || fbUser.email || '',
-                contactName.trim() || fbUser.displayName || invite.companyName,
-                invite
-              ).catch(() => null);
-            }
           }
-          finalDealer = reconcileServerAndFirestoreDealer(fsDealer, data.dealer) || data.dealer;
+        }
+        if (existingFsDealer) {
+          if (existingFsDealer.accountStatus === 'suspended') {
+            savePendingStatusToken(null);
+            setAuthError('This customer account has been suspended by Admin.');
+            await signOut(auth).catch(() => {});
+            return;
+          }
+          if (existingFsDealer.accountStatus === 'approved') {
+            const idToken = await fbUser.getIdToken(false).catch(() => '');
+            savePendingStatusToken(null);
+            onDealerLogin(
+              idToken,
+              existingFsDealer,
+              existingFsDealer.phone,
+              existingFsDealer.email || cleanEmail
+            );
+            return;
+          }
+        }
+      }
+
+      // Attempt Express backend registration (optional fallback to direct Firestore when hosted statically e.g. Vercel)
+      let authBearer = onboardingToken;
+      if (!authBearer && fbUser) {
+        authBearer = await fbUser.getIdToken().catch(() => '');
+      }
+
+      let expressHandled = false;
+      let expressData: {
+        status?: string;
+        token?: string;
+        sessionEnvelope?: string;
+        pendingStatusToken?: string;
+        dealer?: DealerAccount;
+        dealerCode?: string;
+        companyName?: string;
+        email?: string;
+        phone?: string;
+        gstNo?: string;
+        address?: string;
+        error?: string;
+      } = {};
+
+      try {
+        const res = await authFetchWithRetry(
+          resolveApiUrl('/api/auth/dealer/complete-firm-login'),
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+              ...(authBearer ? { Authorization: `Bearer ${authBearer}` } : {}),
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+              dealerCode: cleanCode,
+              firmName: cleanFirm,
+              contactName: cleanContact,
+              email: cleanEmail,
+              phone: normalizedPhone,
+            }),
+          },
+          8000,
+          0
+        );
+
+        const jsonOk = isJsonResponse(res);
+        if (jsonOk) {
+          expressData = await res.json().catch(() => ({}));
+          if (res.ok) {
+            expressHandled = true;
+          } else if (res.status === 400 || res.status === 403 || res.status === 409) {
+            // Surface real business validation errors directly from Express
+            throw new Error(expressData?.error || 'Unable to submit firm registration.');
+          }
+        } else if (!fbUser) {
+          throw new Error(
+            'Registration server is unavailable on this web domain. Please sign in with Google Sign-In above.'
+          );
+        }
+      } catch (apiErr) {
+        // Re-throw explicit business errors; fall back to Firestore for network/405/static hosting when Firebase user exists
+        if (
+          !fbUser ||
+          (apiErr instanceof Error &&
+            !(
+              apiErr.message.includes('Failed to fetch') ||
+              apiErr.message.includes('NetworkError') ||
+              apiErr.message.includes('aborted') ||
+              apiErr.message.includes('AbortError') ||
+              apiErr.message.includes('unavailable on this web domain')
+            ) &&
+            apiErr.name !== 'AbortError' &&
+            apiErr.name !== 'TypeError')
+        ) {
+          throw apiErr;
+        }
+      }
+
+      if (
+        expressHandled &&
+        (expressData.status === 'approved' || expressData.status === 'authenticated') &&
+        expressData.dealer
+      ) {
+        let finalDealer: DealerAccount = expressData.dealer;
+        if (fbUser) {
+          const fsDealer = await fetchDealerProfile(fbUser.uid).catch(() => null);
+          finalDealer =
+            reconcileServerAndFirestoreDealer(fsDealer, expressData.dealer) || expressData.dealer;
         }
         if (finalDealer.accountStatus === 'suspended') {
           savePendingStatusToken(null);
@@ -951,46 +1092,60 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         }
         savePendingStatusToken(null);
         onDealerLogin(
-          data.token,
+          expressData.token || (fbUser ? await fbUser.getIdToken(false).catch(() => '') : ''),
           finalDealer,
           finalDealer.phone,
           finalDealer.email,
-          data.sessionEnvelope
+          expressData.sessionEnvelope
         );
-      } else {
-        if (fbUser) {
-          await submitNewDealerSignup({
-            uid: fbUser.uid,
-            email: verifiedEmail || fbUser.email || '',
-            contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
-            dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
-            companyName: firmName.trim(),
-            phone: phoneInput.trim(),
-          }).catch((err) => {
-            console.warn('Firestore signup mirror warning:', err);
-          });
-          void upsertCustomerLead({
-            uid: fbUser.uid,
-            email: verifiedEmail || fbUser.email || '',
-            phone: phoneInput.trim(),
-            contactName: contactName.trim() || fbUser.displayName || firmName.trim(),
-            companyName: firmName.trim(),
-            dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
-            source: 'firm_setup',
-            status: 'registered',
-          });
+        return;
+      }
+
+      // Persist directly in Firestore whenever signed into Firebase Auth (works on ssgblindkraft.com, APK, and AI Studio!)
+      let fsCreatedDealer: DealerAccount | null = null;
+      if (fbUser) {
+        fsCreatedDealer = await submitNewDealerSignup({
+          uid: fbUser.uid,
+          email: cleanEmail || fbUser.email || '',
+          contactName: cleanContact,
+          dealerCode: expressData.dealerCode || cleanCode,
+          companyName: cleanFirm,
+          phone: normalizedPhone,
+        });
+        void upsertCustomerLead({
+          uid: fbUser.uid,
+          email: cleanEmail || fbUser.email || '',
+          phone: normalizedPhone,
+          contactName: cleanContact,
+          companyName: cleanFirm,
+          dealerCode: expressData.dealerCode || cleanCode,
+          source: 'firm_setup',
+          status: 'registered',
+        });
+        if (fsCreatedDealer.accountStatus === 'approved') {
+          const idToken = await fbUser.getIdToken(false).catch(() => '');
+          savePendingStatusToken(null);
+          onDealerLogin(idToken, fsCreatedDealer, fsCreatedDealer.phone, fsCreatedDealer.email);
+          return;
         }
-        const pendingObj: DealerAccount = data.dealer || {
-          uid: fbUser?.uid || `dealer-${data.dealerCode || dealerCode.trim().toUpperCase()}`,
-          dealerCode: data.dealerCode || dealerCode.trim().toUpperCase(),
-          companyName: data.companyName || firmName.trim(),
-          contactName: contactName.trim() || firmName.trim(),
-          email: data.email || verifiedEmail,
-          phone: data.phone || phoneInput.trim(),
+      } else if (!expressHandled) {
+        throw new Error(
+          'Unable to submit registration right now. Please sign in with Google Sign-In above.'
+        );
+      }
+
+      const pendingObj: DealerAccount = fsCreatedDealer ||
+        expressData.dealer || {
+          uid: fbUser?.uid || `dealer-${expressData.dealerCode || cleanCode}`,
+          dealerCode: expressData.dealerCode || cleanCode,
+          companyName: expressData.companyName || cleanFirm,
+          contactName: cleanContact,
+          email: expressData.email || cleanEmail,
+          phone: expressData.phone || normalizedPhone,
           authorizedPhones: [],
           authorizedEmails: [],
-          tradeLicenseId: data.gstNo || '',
-          shippingAddress: data.address || '',
+          tradeLicenseId: expressData.gstNo || '',
+          shippingAddress: expressData.address || '',
           accountStatus: 'review',
           paymentTerms: 'Prepaid',
           creditLimit: 0,
@@ -1000,15 +1155,16 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
-        setPendingDealer(pendingObj);
-        if (data.pendingStatusToken) {
-          setPendingStatusToken(data.pendingStatusToken);
-          savePendingStatusToken(data.pendingStatusToken);
-        }
-        setStep('pending');
+      setPendingDealer(pendingObj);
+      if (expressData.pendingStatusToken) {
+        setPendingStatusToken(expressData.pendingStatusToken);
+        savePendingStatusToken(expressData.pendingStatusToken);
       }
+      setStep('pending');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Registration failed.');
+      setAuthError(
+        formatFriendlyAuthError(err, 'Unable to submit firm registration. Please try again.')
+      );
     } finally {
       setLoading(false);
     }
@@ -1164,6 +1320,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
           1
         )
           .then(async (r) => {
+            if (!isJsonResponse(r)) return null;
             const body = await r.json().catch(() => ({}));
             if (r.status === 403 && body?.error) {
               return { status: 'suspended', error: body.error };

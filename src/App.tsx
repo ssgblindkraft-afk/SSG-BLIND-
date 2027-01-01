@@ -491,7 +491,11 @@ function PlatformApp() {
           if (cancelled) return;
 
           let expressAdminToken = idToken;
-          if (syncRes && syncRes.ok) {
+          if (
+            syncRes &&
+            syncRes.ok &&
+            (syncRes.headers.get('content-type') || '').toLowerCase().includes('application/json')
+          ) {
             const syncData = await syncRes.json().catch(() => null);
             if (syncData?.token) expressAdminToken = syncData.token;
           }
@@ -517,7 +521,12 @@ function PlatformApp() {
                 credentials: 'include',
                 body: JSON.stringify({ idToken }),
               })
-                .then(async (r) => (r.ok ? r.json() : null))
+                .then(async (r) =>
+                  r.ok &&
+                  (r.headers.get('content-type') || '').toLowerCase().includes('application/json')
+                    ? r.json()
+                    : null
+                )
                 .catch(() => null),
               8000,
               null

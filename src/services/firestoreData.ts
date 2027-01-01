@@ -1039,6 +1039,34 @@ export async function submitNewDealerSignup(params: {
           if (existingData?.accountStatus === 'suspended') {
             throw new Error('This customer account has been suspended by Admin.');
           }
+          if (existingData?.accountStatus === 'review' && existingData?.dealerCode === clampStr(cleanCode, 40)) {
+            await updateDoc(ref, {
+              companyName: cleanCompany,
+              contactName: cleanContact,
+              phone: cleanPhone,
+              authorizedPhones: [
+                {
+                  phone: cleanPhone,
+                  name: cleanContact.slice(0, 80),
+                  role: 'primary',
+                  addedAt: nowIso,
+                },
+              ],
+              authorizedEmails: [
+                {
+                  email,
+                  name: cleanContact.slice(0, 80),
+                  role: 'primary',
+                  addedAt: nowIso,
+                },
+              ],
+              ...(cleanGst ? { tradeLicenseId: cleanGst } : {}),
+              ...(cleanAddress ? { shippingAddress: cleanAddress } : {}),
+              updatedAt: serverTimestamp(),
+            });
+            const updated = await fetchDealerProfile(params.uid);
+            return updated || mapDealerDoc(existingSnap.id, existingData);
+          }
         }
         await deleteDoc(ref);
       }

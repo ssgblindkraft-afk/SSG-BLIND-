@@ -2192,24 +2192,8 @@ async function startServer() {
     res.send('google-site-verification: google7cae286a8022dbbd.html');
   });
 
-  // Ensure APK fallback exists so APK download never fails with 404
   if (!fs.existsSync(APK_DIR)) {
     fs.mkdirSync(APK_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(APK_FILE_PATH)) {
-    const minimalZipBuffer = Buffer.from([
-      0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x50, 0x4b,
-      0x01, 0x02, 0x14, 0x00, 0x14, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x58, 0x00,
-      0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00
-    ]);
-    try {
-      fs.writeFileSync(APK_FILE_PATH, minimalZipBuffer);
-    } catch {}
   }
 
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -2862,12 +2846,9 @@ async function startServer() {
       normalizeEmail(req.body?.email) ||
       '';
 
-      let rawDealerCode = cleanStr(req.body?.dealerCode, 40)
+      const rawDealerCode = cleanStr(req.body?.dealerCode, 40)
         .toUpperCase()
         .replace(/[^A-Z0-9_-]/g, '');
-      if (rawDealerCode === 'AMD' || rawDealerCode === 'SSG') {
-        rawDealerCode = 'AMD125';
-      }
       const firmName = cleanStr(req.body?.firmName, 120);
       const contactName = cleanStr(req.body?.contactName, 100) || firmName;
       const gstNo = cleanStr(req.body?.gstNo, 40).toUpperCase();
@@ -3072,12 +3053,45 @@ async function startServer() {
         });
         saveStore(store);
       } else {
-        dealer.companyName = firmName;
-        dealer.contactName = contactName;
-        dealer.accountStatus = 'approved';
+        if (dealer.accountStatus === 'suspended') {
+          res.status(403).json({
+            error: 'Your account has been declined or suspended by SSG Admin. Please contact support.',
+          });
+          return;
+        }
         const phones = Array.isArray(dealer.authorizedPhones) ? dealer.authorizedPhones : [];
         const emails = Array.isArray(dealer.authorizedEmails) ? dealer.authorizedEmails : [];
-        if (verifiedEmail && !emails.some((e) => normalizeEmail(e.email) === verifiedEmail)) {
+        const primaryEmail = resolveDealerPrimaryEmail(dealer);
+        const primaryPhone = normalizePhone(dealer.phone);
+        const emailListed = Boolean(
+          verifiedEmail && emails.some((e) => normalizeEmail(e.email) === verifiedEmail)
+        );
+        const phoneListed = Boolean(
+          verifiedPhone && phones.some((p) => p.phone === verifiedPhone)
+        );
+        const preAssignedEmailMatch = Boolean(verifiedEmail && primaryEmail === verifiedEmail);
+        const preAssignedPhoneMatch = Boolean(verifiedPhone && primaryPhone === verifiedPhone);
+        const isUnclaimed =
+          !primaryEmail &&
+          !primaryPhone &&
+          emails.length === 0 &&
+          phones.length === 0;
+
+        if (
+          !isUnclaimed &&
+          !emailListed &&
+          !phoneListed &&
+          !preAssignedEmailMatch &&
+          !preAssignedPhoneMatch
+        ) {
+          res.status(403).json({
+            error:
+              'This Unique Code is already registered with another firm. Please choose a different code or ask SSG Admin to authorize your email/mobile.',
+          });
+          return;
+        }
+
+        if (verifiedEmail && !emailListed) {
           dealer.authorizedEmails = [
             ...emails,
             { email: verifiedEmail, name: contactName, role: emails.length === 0 ? 'primary' : 'team', addedAt: now },
@@ -3086,15 +3100,24 @@ async function startServer() {
             dealer.email = verifiedEmail;
           }
         }
-        if (verifiedPhone && !phones.some((p) => p.phone === verifiedPhone)) {
+        if (verifiedPhone && !phoneListed) {
           dealer.authorizedPhones = [
             ...phones,
             { phone: verifiedPhone, name: contactName, role: phones.length === 0 ? 'primary' : 'team', addedAt: now },
           ];
           if (!dealer.phone) dealer.phone = verifiedPhone;
         }
-        if (gstNo) dealer.tradeLicenseId = gstNo;
-        if (address) dealer.shippingAddress = address;
+        if (isUnclaimed || dealer.accountStatus === 'review') {
+          dealer.companyName = firmName;
+          dealer.contactName = contactName;
+          if (gstNo) dealer.tradeLicenseId = gstNo;
+          if (address) dealer.shippingAddress = address;
+          dealer.accountStatus = 'review';
+          if (!dealer.approvalRequestId) {
+            dealer.approvalRequestId = crypto.randomBytes(16).toString('hex');
+          }
+          requiresAdminApproval = true;
+        }
         dealer.updatedAt = now;
         saveStore(store);
       }
@@ -4906,6 +4929,7 @@ async function startServer() {
 
       const promptText = [
         'You are reading a customer window blinds order sheet image for SSG Window Blinds.',
+        'ORIENTATION NOTE: The photo may be rotated 90°, 180° (upside down), or 270°. Mentally orient the sheet upright first so headers and handwritten rows read accurately from top to bottom and left to right.',
         'The image may be EITHER:',
         '  A) A printed or hand-filled 11-column SSG Excel Order Sheet (columns: Shade Code, Width, Height, Unit (in/cm), Qty, Parts (1-4), Pelmet (Yes/No), Drive (Manual/Motorized), Side (Left/Right), Remote (none/single/dual/multi), Location / Room).',
         '  B) A handwritten notebook page or paper measurement list.',

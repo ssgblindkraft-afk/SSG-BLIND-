@@ -1,8 +1,6 @@
 import { Capacitor } from '@capacitor/core';
-import { resolveApiUrl } from '../api';
 
-export const LIVE_PUBLIC_APP_URL =
-  'https://ais-dev-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app';
+export const LIVE_PUBLIC_APP_URL = 'https://ssgblindkraft.com';
 
 export const DEFAULT_ANDROID_APK_URL =
   'https://github.com/ssgblindkraft-afk/SSG-BLIND-/releases/latest/download/SSG-BLINDS.apk';

@@ -890,12 +890,18 @@ export function QuickOrderSheet({
         }). Review rows directly in the sheet and click Submit to PO.`,
       });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const isStaticApiMissing =
+        msg.includes('405') ||
+        msg.includes('404') ||
+        msg.toLowerCase().includes('not available on this domain') ||
+        msg.toLowerCase().includes('endpoint unavailable');
       setAiStatus({
         type: 'err',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Auto-read could not complete. Please retry with a clearer photo or enter rows below.',
+        text: isStaticApiMissing
+          ? 'Photo auto-read AI needs the live backend server (not available on this static domain). Please upload the filled .xlsx / .csv Excel file directly (works instantly!) or enter rows in the sheet below.'
+          : msg ||
+            'Auto-read could not complete. Please retry with a clearer photo or enter rows below.',
       });
     } finally {
       setAiExtracting(false);

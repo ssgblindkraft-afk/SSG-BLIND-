@@ -2,11 +2,17 @@ import { Capacitor } from '@capacitor/core';
 
 const SESSION_ENVELOPE_STORAGE_KEY = 'ssg_session_envelope';
 const DEFAULT_NATIVE_API_ORIGIN =
-  'https://ais-dev-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app';
+  'https://ais-pre-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app';
 
 export function resolveApiUrl(path: string): string {
   if (!path.startsWith('/')) {
     return path;
+  }
+  const envBase = ((import.meta.env?.VITE_API_BASE_URL as string | undefined) || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (envBase) {
+    return `${envBase}${path}`;
   }
   const isNative =
     typeof window !== 'undefined' &&
@@ -14,12 +20,7 @@ export function resolveApiUrl(path: string): string {
   if (!isNative) {
     return path;
   }
-  const configuredBase = (
-    (import.meta.env?.VITE_API_BASE_URL as string | undefined) || DEFAULT_NATIVE_API_ORIGIN
-  )
-    .trim()
-    .replace(/\/+$/, '');
-  return configuredBase ? `${configuredBase}${path}` : path;
+  return `${DEFAULT_NATIVE_API_ORIGIN}${path}`;
 }
 
 export function getStoredSessionEnvelope(): string | null {
@@ -107,12 +108,23 @@ export async function apiRequest<T>(
     }
   }
 
-  const data = await res.json().catch(() => ({}));
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const isJson = contentType.includes('application/json');
+  const data = isJson ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/api/auth/') && unauthorizedHandler) {
       unauthorizedHandler();
     }
+    if (res.status === 405 || res.status === 404) {
+      throw new ApiError(
+        data?.error || `Server endpoint unavailable (${res.status}).`,
+        res.status
+      );
+    }
     throw new ApiError(data?.error || `Request failed (${res.status})`, res.status);
+  }
+  if (!isJson) {
+    throw new ApiError('Server API is not available on this domain.', 405);
   }
   return data as T;
 }
