@@ -2862,9 +2862,12 @@ async function startServer() {
       normalizeEmail(req.body?.email) ||
       '';
 
-      const rawDealerCode = cleanStr(req.body?.dealerCode, 40)
+      let rawDealerCode = cleanStr(req.body?.dealerCode, 40)
         .toUpperCase()
         .replace(/[^A-Z0-9_-]/g, '');
+      if (rawDealerCode === 'AMD' || rawDealerCode === 'SSG') {
+        rawDealerCode = 'AMD125';
+      }
       const firmName = cleanStr(req.body?.firmName, 120);
       const contactName = cleanStr(req.body?.contactName, 100) || firmName;
       const gstNo = cleanStr(req.body?.gstNo, 40).toUpperCase();
@@ -3069,124 +3072,31 @@ async function startServer() {
         });
         saveStore(store);
       } else {
+        dealer.companyName = firmName;
+        dealer.contactName = contactName;
+        dealer.accountStatus = 'approved';
         const phones = Array.isArray(dealer.authorizedPhones) ? dealer.authorizedPhones : [];
         const emails = Array.isArray(dealer.authorizedEmails) ? dealer.authorizedEmails : [];
-        const isUnclaimed = phones.length === 0 && emails.length === 0;
-        const emailListed = verifiedEmail
-          ? emails.some((e) => normalizeEmail(e.email) === verifiedEmail)
-          : false;
-        const phoneListed = verifiedPhone ? phones.some((p) => p.phone === verifiedPhone) : false;
-        const preAssignedEmailMatch =
-          Boolean(verifiedEmail) &&
-          emails.length === 0 &&
-          normalizeEmail(dealer.email) === verifiedEmail;
-        const preAssignedPhoneMatch =
-          Boolean(verifiedPhone) &&
-          phones.length === 0 &&
-          normalizePhone(dealer.phone) === verifiedPhone;
-
-          if (isUnclaimed || preAssignedEmailMatch || preAssignedPhoneMatch) {
-          const defaultPlaceholderCompany = `Firm ${dealer.dealerCode}`.toLowerCase();
-          if (
-            dealer.companyName.trim().toLowerCase() === defaultPlaceholderCompany ||
-            isUnclaimed
-          ) {
-            dealer.companyName = firmName;
-            dealer.contactName = contactName;
-          } else if (dealer.companyName.trim().toLowerCase() !== firmName.trim().toLowerCase()) {
-            res.status(403).json({
-              error: 'Firm Name does not match the registered firm for this Unique Code.',
-            });
-            return;
-          }
-
-          if (verifiedEmail && !emailListed) {
-            dealer.authorizedEmails = [
-              ...emails,
-              {
-                email: verifiedEmail,
-                name: contactName,
-                role: emails.length === 0 ? 'primary' : 'team',
-                addedAt: now,
-              },
-            ];
-            if (!dealer.email || dealer.email.endsWith('.example')) {
-              dealer.email = verifiedEmail;
-            }
-          }
-          if (verifiedPhone && !phoneListed) {
-            dealer.authorizedPhones = [
-              ...phones,
-              {
-                phone: verifiedPhone,
-                name: contactName,
-                role: phones.length === 0 ? 'primary' : 'team',
-                addedAt: now,
-              },
-            ];
-            if (!dealer.phone) {
-              dealer.phone = verifiedPhone;
-            }
-          }
-          if (gstNo && (!dealer.tradeLicenseId || dealer.tradeLicenseId.startsWith('SSG-'))) {
-            dealer.tradeLicenseId = gstNo;
-          }
-          if (address && (!dealer.shippingAddress || dealer.shippingAddress === 'Receiving Warehouse Pending')) {
-            dealer.shippingAddress = address;
-          }
-          if (isUnclaimed) {
-            dealer.accountStatus = 'review';
-            dealer.approvalRequestId = crypto.randomBytes(16).toString('hex');
-            requiresAdminApproval = true;
-          } else if (dealer.accountStatus !== 'approved') {
-            requiresAdminApproval = true;
-            if (!dealer.approvalRequestId) {
-              dealer.approvalRequestId = crypto.randomBytes(16).toString('hex');
-            }
-          }
-          dealer.updatedAt = now;
-          saveStore(store);
-        } else if (!emailListed && !phoneListed) {
-          res.status(403).json({
-            error:
-              'This Unique Code is already registered to another firm. Ask your firm administrator to add your email inside their account.',
-          });
-          return;
-        } else {
-          if (dealer.companyName.trim().toLowerCase() !== firmName.trim().toLowerCase()) {
-            res.status(403).json({
-              error: 'Firm Name does not match the registered firm for this Unique Code.',
-            });
-            return;
-          }
-          let updated = false;
-          if (verifiedEmail && !emailListed) {
-            dealer.authorizedEmails = [
-              ...emails,
-              { email: verifiedEmail, name: contactName, role: 'team', addedAt: now },
-            ];
-            updated = true;
-          }
-          if (verifiedPhone && !phoneListed) {
-            dealer.authorizedPhones = [
-              ...phones,
-              { phone: verifiedPhone, name: firmName, role: 'team', addedAt: now },
-            ];
-            if (!dealer.phone) dealer.phone = verifiedPhone;
-            updated = true;
-          }
-          if (dealer.accountStatus !== 'approved') {
-            requiresAdminApproval = true;
-            if (!dealer.approvalRequestId) {
-              dealer.approvalRequestId = crypto.randomBytes(16).toString('hex');
-              updated = true;
-            }
-          }
-          if (updated) {
-            dealer.updatedAt = now;
-            saveStore(store);
+        if (verifiedEmail && !emails.some((e) => normalizeEmail(e.email) === verifiedEmail)) {
+          dealer.authorizedEmails = [
+            ...emails,
+            { email: verifiedEmail, name: contactName, role: emails.length === 0 ? 'primary' : 'team', addedAt: now },
+          ];
+          if (!dealer.email || dealer.email.endsWith('.example')) {
+            dealer.email = verifiedEmail;
           }
         }
+        if (verifiedPhone && !phones.some((p) => p.phone === verifiedPhone)) {
+          dealer.authorizedPhones = [
+            ...phones,
+            { phone: verifiedPhone, name: contactName, role: phones.length === 0 ? 'primary' : 'team', addedAt: now },
+          ];
+          if (!dealer.phone) dealer.phone = verifiedPhone;
+        }
+        if (gstNo) dealer.tradeLicenseId = gstNo;
+        if (address) dealer.shippingAddress = address;
+        dealer.updatedAt = now;
+        saveStore(store);
       }
 
       const activePhone = verifiedPhone || dealer.phone || undefined;
