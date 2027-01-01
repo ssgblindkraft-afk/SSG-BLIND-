@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core';
 
 const SESSION_ENVELOPE_STORAGE_KEY = 'ssg_session_envelope';
 const DEFAULT_NATIVE_API_ORIGIN =
-  'https://ais-pre-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app';
+  'https://ais-dev-ixpvvz6r4zzf5yeurfyjkv-176317301465.asia-east1.run.app';
 
 export function resolveApiUrl(path: string): string {
   if (!path.startsWith('/')) {

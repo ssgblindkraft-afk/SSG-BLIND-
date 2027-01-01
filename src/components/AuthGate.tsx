@@ -113,27 +113,35 @@ async function authFetchWithRetry(
   retries = 1
 ): Promise<Response> {
   let lastErr: unknown;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, {
-        ...init,
-        signal: controller.signal,
-      });
-      if (attempt < retries && (res.status === 502 || res.status === 503 || res.status === 504)) {
-        await new Promise((r) => window.setTimeout(r, 450));
-        continue;
+  const altUrls: string[] = [url];
+  if (url.includes('ais-dev-')) {
+    altUrls.push(url.replace('ais-dev-', 'ais-pre-'));
+  } else if (url.includes('ais-pre-')) {
+    altUrls.push(url.replace('ais-pre-', 'ais-dev-'));
+  }
+  for (const targetUrl of altUrls) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(targetUrl, {
+          ...init,
+          signal: controller.signal,
+        });
+        if (attempt < retries && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          await new Promise((r) => window.setTimeout(r, 450));
+          continue;
+        }
+        return res;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < retries) {
+          await new Promise((r) => window.setTimeout(r, 450));
+          continue;
+        }
+      } finally {
+        window.clearTimeout(timer);
       }
-      return res;
-    } catch (err) {
-      lastErr = err;
-      if (attempt < retries) {
-        await new Promise((r) => window.setTimeout(r, 450));
-        continue;
-      }
-    } finally {
-      window.clearTimeout(timer);
     }
   }
   throw lastErr;
