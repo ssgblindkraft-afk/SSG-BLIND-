@@ -4,6 +4,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -2051,10 +2052,21 @@ export async function createOrderInFirestore(params: {
     ) {
       const reasons: string[] = [];
       const curUser = auth.currentUser;
+      let tokenVerified: boolean | null = null;
       if (!curUser) {
         reasons.push('not-signed-in');
-      } else if (!curUser.emailVerified) {
-        reasons.push('email-unverified');
+      } else {
+        if (!curUser.emailVerified) {
+          reasons.push('email-unverified');
+        }
+        const tokenRes = await curUser.getIdTokenResult(false).catch(() => null);
+        tokenVerified =
+          typeof tokenRes?.claims?.email_verified === 'boolean'
+            ? tokenRes.claims.email_verified
+            : null;
+        if (tokenVerified === false) {
+          reasons.push('token-email-unverified');
+        }
       }
 
       // Check local payload against firestore.rules constraints
@@ -2065,20 +2077,36 @@ export async function createOrderInFirestore(params: {
         typeof val === 'number' && Number.isFinite(val) && val >= min && val <= max;
 
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(orderId)) reasons.push('bad-order-id');
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) reasons.push('bad-uid');
       if (!strCheck(sampleOrder.orderNumber, 3, 40)) reasons.push('order.orderNumber');
+      if (!strCheck(sampleOrder.dealerCode, 0, 40)) reasons.push('order.dealerCode');
       if (!strCheck(sampleOrder.dealerCompany, 1, 120)) reasons.push('order.dealerCompany');
       if (!strCheck(sampleOrder.dealerEmail, 3, 150)) reasons.push('order.dealerEmail');
       if (!strCheck(sampleOrder.poNumber, 1, 60)) reasons.push('order.poNumber');
+      if (!strCheck(sampleOrder.projectRef, 0, 120)) reasons.push('order.projectRef');
+      if (!strCheck(sampleOrder.requestedDeliveryDate, 0, 30)) reasons.push('order.requestedDeliveryDate');
+      if (!strCheck(sampleOrder.shadeSummary, 0, 240)) reasons.push('order.shadeSummary');
       if (!strCheck(sampleOrder.summaryPreview, 1, 240)) reasons.push('order.summaryPreview');
       if (!strCheck(sampleOrder.shippingAddress, 1, 300)) reasons.push('order.shippingAddress');
+      if (!strCheck(sampleOrder.notes, 0, 500)) reasons.push('order.notes');
       if (!numCheck(sampleOrder.itemCount, 1, 300)) reasons.push('order.itemCount');
       if (!numCheck(sampleOrder.totalUnits, 1, 50000)) reasons.push('order.totalUnits');
+      if (!numCheck(sampleOrder.totalSqFt, 0, 1000000)) reasons.push('order.totalSqFt');
       if (!numCheck(sampleOrder.wholesaleTotal, 0, 100000000)) reasons.push('order.wholesaleTotal');
+      if (!numCheck(sampleOrder.gst5Taxable, 0, 100000000)) reasons.push('order.gst5Taxable');
+      if (!numCheck(sampleOrder.gst5Amount, 0, 100000000)) reasons.push('order.gst5Amount');
+      if (!numCheck(sampleOrder.gst18Taxable, 0, 100000000)) reasons.push('order.gst18Taxable');
+      if (!numCheck(sampleOrder.gst18Amount, 0, 100000000)) reasons.push('order.gst18Amount');
+      if (!numCheck(sampleOrder.gstTotal, 0, 100000000)) reasons.push('order.gstTotal');
       if (!numCheck(sampleOrder.grandTotal, 0, 100000000)) reasons.push('order.grandTotal');
+      if (!numCheck(sampleOrder.totalWeightKg, 0, 1000000)) reasons.push('order.totalWeightKg');
+      if (!numCheck(sampleOrder.chargeableWeightKg, 0, 1000000)) reasons.push('order.chargeableWeightKg');
+      if (!numCheck(sampleOrder.transportCharge, 0, 1000000)) reasons.push('order.transportCharge');
 
       normalizedItems.forEach((ni, idx) => {
         const p = ni.payload;
         if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ni.itemId)) reasons.push(`item${idx}.id`);
+        if (!strCheck(p.roomTag, 0, 80)) reasons.push(`item${idx}.roomTag`);
         if (!strCheck(p.shadeType, 1, 60)) reasons.push(`item${idx}.shadeType`);
         if (!strCheck(p.productId, 1, 80)) reasons.push(`item${idx}.productId`);
         if (!strCheck(p.productName, 1, 120)) reasons.push(`item${idx}.productName`);
@@ -2086,32 +2114,55 @@ export async function createOrderInFirestore(params: {
         if (!strCheck(p.materialCode, 1, 40)) reasons.push(`item${idx}.materialCode`);
         if (!strCheck(p.swatchHex, 4, 20)) reasons.push(`item${idx}.swatchHex`);
         if (!strCheck(p.pelmetType, 1, 80)) reasons.push(`item${idx}.pelmetType`);
-        if (!(p.width > 0 && p.width <= 2000)) reasons.push(`item${idx}.width`);
-        if (!(p.widthInches >= 6 && p.widthInches <= 400)) reasons.push(`item${idx}.widthInches`);
-        if (!(p.heightInches >= 0 && p.heightInches <= 400)) reasons.push(`item${idx}.heightInches`);
-        if (!(p.areaSqFt >= 0 && p.areaSqFt <= 2000)) reasons.push(`item${idx}.areaSqFt`);
-        if (!(p.calculatedMoq >= 1 && p.calculatedMoq <= 100)) reasons.push(`item${idx}.moq`);
-        if (!(p.quantity >= p.calculatedMoq && p.quantity <= 10000)) reasons.push(`item${idx}.qty`);
+        if (!numCheck(p.width, 0.0001, 2000)) reasons.push(`item${idx}.width`);
+        if (!numCheck(p.height, 0, 2000)) reasons.push(`item${idx}.height`);
+        if (!numCheck(p.widthInches, 6, 400)) reasons.push(`item${idx}.widthInches`);
+        if (!numCheck(p.heightInches, 0, 400)) reasons.push(`item${idx}.heightInches`);
+        if (!numCheck(p.areaSqFt, 0, 2000)) reasons.push(`item${idx}.areaSqFt`);
+        if (!numCheck(p.calculatedMoq, 1, 100)) reasons.push(`item${idx}.moq`);
+        if (!numCheck(p.quantity, p.calculatedMoq, 10000)) reasons.push(`item${idx}.qty`);
+        if (!numCheck(p.rrpUnitPrice, 0, 1000000)) reasons.push(`item${idx}.rrp`);
+        if (!numCheck(p.discountPercent, 0, 90)) reasons.push(`item${idx}.disc`);
+        if (!numCheck(p.unitWholesalePrice, 0, 1000000)) reasons.push(`item${idx}.unitPrice`);
+        if (!numCheck(p.lineTotal, 0, 100000000)) reasons.push(`item${idx}.lineTotal`);
         if (![5, 9, 18].includes(p.blindGstRate)) reasons.push(`item${idx}.gstRate`);
+        if (!numCheck(p.blindGstAmount, 0, 10000000)) reasons.push(`item${idx}.blindGst`);
+        if (!numCheck(p.motorUnitPrice, 0, 100000)) reasons.push(`item${idx}.motorPrice`);
+        if (!numCheck(p.motorGstAmount, 0, 10000000)) reasons.push(`item${idx}.motorGst`);
+        if (!numCheck(p.gstAmount, 0, 10000000)) reasons.push(`item${idx}.gstAmt`);
+        if (!numCheck(p.lineTotalWithGst, 0, 100000000)) reasons.push(`item${idx}.totalWithGst`);
+        if (!numCheck(p.unitWeightGrams, 0, 100000)) reasons.push(`item${idx}.unitWt`);
+        if (!numCheck(p.lineWeightKg, 0, 100000)) reasons.push(`item${idx}.lineWt`);
         if (![1, 2, 3, 4].includes(p.splitParts)) reasons.push(`item${idx}.splitParts`);
+        if (!numCheck(p.windowQuantity, 1, 10000)) reasons.push(`item${idx}.winQty`);
+        if (!numCheck(p.windowWidth, 0, 2000)) reasons.push(`item${idx}.winW`);
+        if (!numCheck(p.windowWidthInches, 0, 500)) reasons.push(`item${idx}.winWIn`);
+        if (!['none', 'single', 'dual', 'multi'].includes(p.remoteType)) reasons.push(`item${idx}.remoteType`);
+        if (p.customSpecsText !== undefined && !strCheck(p.customSpecsText, 0, 400)) reasons.push(`item${idx}.customSpecs`);
+        if (p.customDesignLink !== undefined && !strCheck(p.customDesignLink, 0, 300)) reasons.push(`item${idx}.customLink`);
       });
 
-      const dealerSnap = await getDoc(dealerRef).catch((dErr) => {
+      const dealerSnap = await getDocFromServer(dealerRef).catch(() => getDoc(dealerRef)).catch((dErr) => {
         reasons.push(`dealer-read-err:${dErr instanceof Error ? dErr.message.slice(0, 40) : 'fail'}`);
         return null;
       });
+      let serverStatus = 'unknown';
       if (!dealerSnap || !dealerSnap.exists()) {
         if (!reasons.some((r) => r.startsWith('dealer-read-err'))) {
           throw new Error(
-            'Your dealer profile was not found in the cloud database for this login account. Please sign in with your approved Google account or contact SSG Admin.'
+            'Your dealer profile was not found in the cloud database for this login account. Please sign in with your Google account and complete firm registration.'
           );
         }
       } else {
         const dData = dealerSnap.data();
-        if (dData?.accountStatus !== 'approved') {
+        serverStatus = String(dData?.accountStatus || 'empty');
+        if (serverStatus === 'suspended') {
           throw new Error(
-            `Your account status is currently "${String(dData?.accountStatus || 'review')}". Only approved accounts can place orders.`
+            'Your account has been suspended by SSG Admin. Please contact support before placing orders.'
           );
+        }
+        if (serverStatus !== 'approved' && serverStatus !== 'review') {
+          reasons.push(`dealer.status=${serverStatus}`);
         }
         const rawCreatedAt = dData?.createdAt;
         if (!(rawCreatedAt instanceof Timestamp)) {
@@ -2123,7 +2174,10 @@ export async function createOrderInFirestore(params: {
         }
       }
 
-      const diagTag = reasons.length > 0 ? reasons.join(', ') : `rules-denied(email=${curUser?.email || 'none'},verified=${String(curUser?.emailVerified)})`;
+      const diagTag =
+        reasons.length > 0
+          ? reasons.join(', ')
+          : `rules-denied(email=${curUser?.email || 'none'},verified=${String(curUser?.emailVerified)},tokenVerified=${String(tokenVerified)},status=${serverStatus})`;
       throw new Error(`Order save rejected by cloud security rules [${diagTag}].`);
     }
     handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
