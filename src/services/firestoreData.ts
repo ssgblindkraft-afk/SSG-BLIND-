@@ -1096,14 +1096,14 @@ export async function submitNewDealerSignup(params: {
         ],
         tradeLicenseId: cleanGst,
         shippingAddress: cleanAddress,
-        accountStatus: 'approved',
+        accountStatus: 'review',
         paymentTerms: 'Prepaid',
         creditLimit: 0,
         committedBalance: 0,
         tier: 'Trade Standard',
         discountPercent: 0,
-        approvedAt: nowIso,
-        approvedBy: 'Auto-Approved',
+        approvedAt: '',
+        approvedBy: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1771,9 +1771,9 @@ export async function createOrderInFirestore(params: {
         rrpUnitPrice: clampNum(item.rrpUnitPrice ?? unitWholesale, 0, 1000000, 0),
         discountPercent: clampNum(item.discountPercent ?? dealerDiscount, 0, 90, 0),
         unitWholesalePrice: unitWholesale,
-        lineTotal,
+        lineTotal: clampNum(lineTotal, 0, 100000000, 0),
         blindGstRate: gst.blindGstRate,
-        blindGstAmount: gst.blindGstAmount,
+        blindGstAmount: clampNum(gst.blindGstAmount, 0, 10000000, 0),
         motorUnitPrice: clampNum(gst.motorUnitPrice, 0, 100000, 0),
         motorGstAmount: clampNum(gst.motorGstAmount, 0, 10000000, 0),
         gstAmount: clampNum(gst.gstAmount, 0, 10000000, 0),
@@ -2049,23 +2049,82 @@ export async function createOrderInFirestore(params: {
       errCode.includes('permission-denied') ||
       errMsg.includes('missing or insufficient permissions')
     ) {
-      const dealerSnap = await getDoc(dealerRef).catch(() => null);
+      const reasons: string[] = [];
+      const curUser = auth.currentUser;
+      if (!curUser) {
+        reasons.push('not-signed-in');
+      } else if (!curUser.emailVerified) {
+        reasons.push('email-unverified');
+      }
+
+      // Check local payload against firestore.rules constraints
+      const sampleOrder = buildOrderDocPayload(assignedOrderNumber || `SSG-${fyYear}/9999`);
+      const strCheck = (val: unknown, min: number, max: number) =>
+        typeof val === 'string' && val.length >= min && val.length <= max;
+      const numCheck = (val: unknown, min: number, max: number) =>
+        typeof val === 'number' && Number.isFinite(val) && val >= min && val <= max;
+
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(orderId)) reasons.push('bad-order-id');
+      if (!strCheck(sampleOrder.orderNumber, 3, 40)) reasons.push('order.orderNumber');
+      if (!strCheck(sampleOrder.dealerCompany, 1, 120)) reasons.push('order.dealerCompany');
+      if (!strCheck(sampleOrder.dealerEmail, 3, 150)) reasons.push('order.dealerEmail');
+      if (!strCheck(sampleOrder.poNumber, 1, 60)) reasons.push('order.poNumber');
+      if (!strCheck(sampleOrder.summaryPreview, 1, 240)) reasons.push('order.summaryPreview');
+      if (!strCheck(sampleOrder.shippingAddress, 1, 300)) reasons.push('order.shippingAddress');
+      if (!numCheck(sampleOrder.itemCount, 1, 300)) reasons.push('order.itemCount');
+      if (!numCheck(sampleOrder.totalUnits, 1, 50000)) reasons.push('order.totalUnits');
+      if (!numCheck(sampleOrder.wholesaleTotal, 0, 100000000)) reasons.push('order.wholesaleTotal');
+      if (!numCheck(sampleOrder.grandTotal, 0, 100000000)) reasons.push('order.grandTotal');
+
+      normalizedItems.forEach((ni, idx) => {
+        const p = ni.payload;
+        if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ni.itemId)) reasons.push(`item${idx}.id`);
+        if (!strCheck(p.shadeType, 1, 60)) reasons.push(`item${idx}.shadeType`);
+        if (!strCheck(p.productId, 1, 80)) reasons.push(`item${idx}.productId`);
+        if (!strCheck(p.productName, 1, 120)) reasons.push(`item${idx}.productName`);
+        if (!strCheck(p.materialName, 1, 120)) reasons.push(`item${idx}.materialName`);
+        if (!strCheck(p.materialCode, 1, 40)) reasons.push(`item${idx}.materialCode`);
+        if (!strCheck(p.swatchHex, 4, 20)) reasons.push(`item${idx}.swatchHex`);
+        if (!strCheck(p.pelmetType, 1, 80)) reasons.push(`item${idx}.pelmetType`);
+        if (!(p.width > 0 && p.width <= 2000)) reasons.push(`item${idx}.width`);
+        if (!(p.widthInches >= 6 && p.widthInches <= 400)) reasons.push(`item${idx}.widthInches`);
+        if (!(p.heightInches >= 0 && p.heightInches <= 400)) reasons.push(`item${idx}.heightInches`);
+        if (!(p.areaSqFt >= 0 && p.areaSqFt <= 2000)) reasons.push(`item${idx}.areaSqFt`);
+        if (!(p.calculatedMoq >= 1 && p.calculatedMoq <= 100)) reasons.push(`item${idx}.moq`);
+        if (!(p.quantity >= p.calculatedMoq && p.quantity <= 10000)) reasons.push(`item${idx}.qty`);
+        if (![5, 9, 18].includes(p.blindGstRate)) reasons.push(`item${idx}.gstRate`);
+        if (![1, 2, 3, 4].includes(p.splitParts)) reasons.push(`item${idx}.splitParts`);
+      });
+
+      const dealerSnap = await getDoc(dealerRef).catch((dErr) => {
+        reasons.push(`dealer-read-err:${dErr instanceof Error ? dErr.message.slice(0, 40) : 'fail'}`);
+        return null;
+      });
       if (!dealerSnap || !dealerSnap.exists()) {
-        throw new Error(
-          'Your dealer profile was not found in the cloud database for this login account. Please sign in with your approved Google account or contact SSG Admin.'
-        );
+        if (!reasons.some((r) => r.startsWith('dealer-read-err'))) {
+          throw new Error(
+            'Your dealer profile was not found in the cloud database for this login account. Please sign in with your approved Google account or contact SSG Admin.'
+          );
+        }
+      } else {
+        const dData = dealerSnap.data();
+        if (dData?.accountStatus !== 'approved') {
+          throw new Error(
+            `Your account status is currently "${String(dData?.accountStatus || 'review')}". Only approved accounts can place orders.`
+          );
+        }
+        const rawCreatedAt = dData?.createdAt;
+        if (!(rawCreatedAt instanceof Timestamp)) {
+          reasons.push(`dealer.createdAt-not-timestamp(${typeof rawCreatedAt})`);
+        } else if (rawCreatedAt.toMillis() < ACCOUNT_RESET_EPOCH_MS) {
+          throw new Error(
+            'Your account requires re-verification by SSG Admin before placing new orders. Please contact support.'
+          );
+        }
       }
-      const dData = dealerSnap.data();
-      if (dData?.accountStatus !== 'approved') {
-        throw new Error(
-          `Your account status is currently "${String(dData?.accountStatus || 'review')}". Only approved accounts can place orders.`
-        );
-      }
-      if (isPreResetTimestamp(dData?.createdAt)) {
-        throw new Error(
-          'Your account requires re-verification by SSG Admin before placing new orders. Please contact support.'
-        );
-      }
+
+      const diagTag = reasons.length > 0 ? reasons.join(', ') : `rules-denied(email=${curUser?.email || 'none'},verified=${String(curUser?.emailVerified)})`;
+      throw new Error(`Order save rejected by cloud security rules [${diagTag}].`);
     }
     handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
   }
