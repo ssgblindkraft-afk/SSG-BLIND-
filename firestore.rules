@@ -689,7 +689,7 @@ service cloud.firestore {
             && (!('additionalDiscountPercent' in incoming()) || incoming().additionalDiscountPercent == 0)
             && !('manualCourierCharge' in incoming())
             && exists(/databases/$(database)/documents/dealers/$(request.auth.uid))
-            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus == 'approved'
+            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus in ['approved', 'review']
             && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.createdAt)
           )
         );
@@ -869,7 +869,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             exists(/databases/$(database)/documents/dealers/$(request.auth.uid))
-            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus == 'approved'
+            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus in ['approved', 'review']
             && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.createdAt)
           )
         );
@@ -883,7 +883,7 @@ service cloud.firestore {
           (
             incoming().lastSerial == existing().lastSerial + 1
             && exists(/databases/$(database)/documents/dealers/$(request.auth.uid))
-            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus == 'approved'
+            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus in ['approved', 'review']
             && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.createdAt)
           )
         );
