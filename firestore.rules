@@ -36,7 +36,9 @@ service cloud.firestore {
     }
 
     function isPostResetTimestamp(ts) {
-      return ts is timestamp && ts >= timestamp.date(2026, 12, 16) + duration.time(10, 15, 0, 0);
+      return ts == null ||
+             (ts is timestamp && ts >= timestamp.date(2026, 12, 16) + duration.time(10, 15, 0, 0)) ||
+             (ts is string && ts >= '2026-12-16');
     }
 
     function isAdmin() {
