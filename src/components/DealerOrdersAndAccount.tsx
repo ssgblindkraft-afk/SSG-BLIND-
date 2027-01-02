@@ -1250,6 +1250,13 @@ export function DealerOrdersAndAccount({
               </h2>
             </div>
             <p className="text-xs font-bold text-[#475569] dark:text-slate-400">{t.teamSectionDesc}</p>
+            <div className="mt-2.5 p-3 rounded-xl bg-[#EFF6FF] dark:bg-blue-950/40 border border-[#BFDBFE] dark:border-blue-800 text-xs font-semibold text-[#1E3A8A] dark:text-blue-200 leading-relaxed">
+              Team login AMD Code:{' '}
+              <span className="font-mono font-extrabold text-[#1D4ED8] dark:text-blue-300">
+                {dealer.dealerCode || '—'}
+              </span>
+              . Any mobile number added below can log in from the <strong>AMD + Mobile</strong> tab without OTP.
+            </div>
           </div>
 
           <form onSubmit={handleAddTeamPhone} className="grid grid-cols-1 md:grid-cols-12 gap-3">

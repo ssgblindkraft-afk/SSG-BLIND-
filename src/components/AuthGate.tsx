@@ -18,9 +18,7 @@ import {
   Clock,
   Eye,
   Globe,
-  KeyRound,
   LogOut,
-  Mail,
   MessageCircle,
   Phone,
   RefreshCw,
@@ -37,10 +35,13 @@ import {
   ensureAdminPreviewDealer,
   fetchDealerInviteByEmail,
   fetchDealerProfile,
+  fetchLinkedDealerProfile,
   isBootstrappedAdminEmail,
+  linkMemberByAmdAndPhone,
   reconcileServerAndFirestoreDealer,
   submitNewDealerSignup,
   subscribeDealerProfile,
+  syncDealerPhoneKeys,
   upsertCustomerLead,
 } from '../services/firestoreData';
 import {
@@ -83,8 +84,7 @@ const PENDING_STATUS_TOKEN_KEY = 'ssg_pending_dealer_status_token_v1';
 
 type AuthStep = 'google' | 'mobile' | 'firm' | 'pending';
 type PortalView = 'dealer' | 'admin';
-type EntryMode = 'google' | 'otp';
-type OtpSubStep = 'identifier' | 'needs_email' | 'verify_otp';
+type EntryMode = 'google' | 'amd_phone';
 
 function savePendingStatusToken(token: string | null) {
   try {
@@ -175,6 +175,9 @@ function formatFriendlyAuthError(err: unknown, fallback: string): string {
   if (lower.includes('aborterror') || lower.includes('timed out') || lower.includes('aborted')) {
     return 'Connection took too long. Please try again.';
   }
+  if (msg.trim().startsWith('{') && lower.includes('"operationtype"')) {
+    return 'Unable to verify right now. Please check your internet and try again.';
+  }
   return msg || fallback;
 }
 
@@ -212,18 +215,10 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
   const [onboardingToken, setOnboardingToken] = useState('');
   const [resumingState, setResumingState] = useState(true);
 
-  // Email / Mobile OTP login states
-  const [otpSubStep, setOtpSubStep] = useState<OtpSubStep>('identifier');
-  const [otpEmailInput, setOtpEmailInput] = useState('');
-  const [otpPhoneInput, setOtpPhoneInput] = useState('');
-  const [otpPhoneForEmailBind, setOtpPhoneForEmailBind] = useState('');
-  const [otpEmailForBind, setOtpEmailForBind] = useState('');
-  const [otpChallengeId, setOtpChallengeId] = useState('');
-  const [otpMaskedEmail, setOtpMaskedEmail] = useState('');
-  const [otpDeliveryMode, setOtpDeliveryMode] = useState<'email' | 'preview'>('email');
-  const [otpPreviewCode, setOtpPreviewCode] = useState('');
-  const [otpCodeInput, setOtpCodeInput] = useState('');
-  const [otpBusy, setOtpBusy] = useState(false);
+  // Direct AMD Code + Authorized Mobile login states (Zero OTP)
+  const [amdCodeInput, setAmdCodeInput] = useState('');
+  const [amdPhoneInput, setAmdPhoneInput] = useState('');
+  const [amdBusy, setAmdBusy] = useState(false);
 
   // Firm signup form states (Mandatory details for new dealers)
   const [verifiedEmail, setVerifiedEmail] = useState('');
@@ -386,6 +381,31 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
           }
           if (!active) return;
 
+          // Resume linked AMD Code + Authorized Mobile team member session across page refresh
+          if (!existingDealer) {
+            const linkedDealer = await withTimeout(
+              fetchLinkedDealerProfile(uid).catch(() => null),
+              4000,
+              null
+            );
+            if (!active) return;
+            if (linkedDealer) {
+              savePendingStatusToken(null);
+              if (linkedDealer.accountStatus === 'approved') {
+                onDealerLogin(
+                  idToken,
+                  linkedDealer,
+                  linkedDealer.phone,
+                  email || linkedDealer.email
+                );
+                return;
+              }
+              setPendingDealer(linkedDealer);
+              setStep('pending');
+              return;
+            }
+          }
+
           const reconciledDealer = reconcileServerAndFirestoreDealer(
             existingDealer,
             serverRes?.dealer || null
@@ -397,6 +417,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
               await signOut(auth).catch(() => {});
               return;
             }
+            void syncDealerPhoneKeys(reconciledDealer);
             if (reconciledDealer.accountStatus === 'approved') {
               savePendingStatusToken(null);
               onDealerLogin(
@@ -667,85 +688,6 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
     return () => unsub();
   }, [step, pendingDealer?.uid, onDealerLogin]);
 
-  // Step 1A: Send Email + Mobile OTP (captures both Email & Mobile immediately as a sales lead!)
-  async function handleSendOtp(e: React.FormEvent) {
-    e.preventDefault();
-    if (otpBusy) return;
-    setAuthError('');
-    setInfoMessage('');
-
-    const cleanEmail = (otpSubStep === 'needs_email' ? otpEmailForBind : otpEmailInput)
-      .trim()
-      .toLowerCase();
-    const rawPhone = otpSubStep === 'needs_email' ? otpPhoneForEmailBind : otpPhoneInput;
-    const phoneDigits = rawPhone.replace(/\D/g, '');
-    const normalizedPhone10 =
-      phoneDigits.length === 10
-        ? phoneDigits
-        : phoneDigits.length === 12 && phoneDigits.startsWith('91')
-          ? phoneDigits.slice(2)
-          : phoneDigits.length === 11 && phoneDigits.startsWith('0')
-            ? phoneDigits.slice(1)
-            : '';
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setAuthError('Please enter a valid Email Address.');
-      return;
-    }
-    if (!normalizedPhone10) {
-      setAuthError('Please enter a valid 10-digit Mobile Number.');
-      return;
-    }
-
-    setOtpBusy(true);
-    try {
-      const res = await authFetchWithRetry(
-        resolveApiUrl('/api/auth/dealer/send-otp'),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-          credentials: 'include',
-          body: JSON.stringify({ email: cleanEmail, phone: normalizedPhone10 }),
-        },
-        15000,
-        1
-      );
-      const jsonOk = isJsonResponse(res);
-      if (!jsonOk || !res.ok) {
-        const data = jsonOk ? await res.json().catch(() => ({})) : {};
-        throw new Error(data?.error || 'Email / Mobile OTP service is unavailable. Please check backend connection or use Google Sign-In.');
-      }
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || 'Could not send OTP.');
-      }
-
-      if (data.status === 'needs_email') {
-        setOtpPhoneForEmailBind(data.phone || normalizedPhone10);
-        setOtpSubStep('needs_email');
-        setInfoMessage(
-          `Mobile +91 ${data.phone || normalizedPhone10} is not linked to an account yet. Enter your Email ID to verify.`
-        );
-        return;
-      }
-
-      setOtpChallengeId(data.challengeId || '');
-      setOtpMaskedEmail(data.maskedEmail || '');
-      setOtpDeliveryMode(data.deliveryMode === 'preview' ? 'preview' : 'email');
-      setOtpPreviewCode(data.previewOtp || '');
-      setOtpCodeInput('');
-      setVerifiedEmail(cleanEmail);
-      setPhoneInput(data.phone || normalizedPhone10);
-      setOtpPhoneForEmailBind(data.phone || normalizedPhone10);
-      setOtpSubStep('verify_otp');
-    } catch (err) {
-      setAuthError(formatFriendlyAuthError(err, 'Unable to send OTP. Please try again.'));
-    } finally {
-      setOtpBusy(false);
-    }
-  }
-
   // Step 1.5 (Google Sign-In new users): capture mobile immediately before firm setup
   async function handleSaveMobileLead(e: React.FormEvent) {
     e.preventDefault();
@@ -807,129 +749,6 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
       setStep('firm');
     } finally {
       setSavingMobileStep(false);
-    }
-  }
-
-  async function handleResendOtp() {
-    if (!otpChallengeId || otpBusy) return;
-    setAuthError('');
-    setOtpBusy(true);
-    try {
-      const res = await authFetchWithRetry(
-        resolveApiUrl('/api/auth/dealer/send-otp'),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-          credentials: 'include',
-          body: JSON.stringify({ resendChallengeId: otpChallengeId }),
-        },
-        15000,
-        1
-      );
-      if (!isJsonResponse(res)) {
-        throw new Error('Unable to resend OTP. Please try again.');
-      }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || 'Unable to resend OTP.');
-      }
-      setOtpChallengeId(data.challengeId || otpChallengeId);
-      setOtpDeliveryMode(data.deliveryMode === 'preview' ? 'preview' : 'email');
-      setOtpPreviewCode(data.previewOtp || '');
-      setInfoMessage('A new 6-digit verification code has been sent.');
-    } catch (err) {
-      setAuthError(formatFriendlyAuthError(err, 'Unable to resend OTP. Please try again.'));
-    } finally {
-      setOtpBusy(false);
-    }
-  }
-
-  // Step 1B: Verify OTP Code
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    if (otpBusy) return;
-    setAuthError('');
-    setInfoMessage('');
-    setOtpBusy(true);
-    try {
-      const typedOtp = otpCodeInput.replace(/\D/g, '');
-      const res = await authFetchWithRetry(
-        resolveApiUrl('/api/auth/dealer/verify-otp'),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-          credentials: 'include',
-          body: JSON.stringify({
-            challengeId: otpChallengeId,
-            otp: typedOtp,
-          }),
-        },
-        12000,
-        1
-      );
-      if (!isJsonResponse(res)) {
-        throw new Error('OTP verification service is unavailable. Please try again.');
-      }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || 'Invalid OTP code.');
-      }
-
-      if (data.status === 'authenticated' && data.dealer) {
-        savePendingStatusToken(null);
-        onDealerLogin(
-          data.token,
-          data.dealer,
-          data.phone || data.dealer.phone,
-          data.email || data.dealer.email,
-          data.sessionEnvelope
-        );
-        return;
-      }
-
-      if (data.status === 'pending_approval') {
-        const pendingObj: DealerAccount = {
-          uid: `pending-${data.dealerCode || 'dealer'}`,
-          dealerCode: data.dealerCode || '',
-          companyName: data.companyName || 'Your Firm',
-          contactName: data.companyName || 'Primary Buyer',
-          email: data.email || '',
-          phone: data.phone || '',
-          authorizedPhones: [],
-          authorizedEmails: [],
-          tradeLicenseId: data.gstNo || '',
-          shippingAddress: data.address || '',
-          accountStatus: 'review',
-          paymentTerms: 'Prepaid',
-          creditLimit: 0,
-          committedBalance: 0,
-          tier: 'Trade Standard',
-          discountPercent: 0,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        setPendingDealer(pendingObj);
-        if (data.pendingStatusToken) {
-          setPendingStatusToken(data.pendingStatusToken);
-          savePendingStatusToken(data.pendingStatusToken);
-        }
-        setStep('pending');
-        return;
-      }
-
-      if (data.status === 'needs_firm_binding') {
-        setOnboardingToken(data.onboardingToken || '');
-        setVerifiedEmail(data.email || '');
-        if (data.phone) setPhoneInput(data.phone);
-        setStep('firm');
-        return;
-      }
-
-      throw new Error('Unexpected verification response.');
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'OTP verification failed.');
-    } finally {
-      setOtpBusy(false);
     }
   }
 
@@ -1228,7 +1047,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
             lower.includes('10:')
           ) {
             setAuthError(
-              'Android Google Sign-In needs SHA-1 setup in Firebase Console for package com.ssg.blinds (solid-scheme-h4flp). Open GitHub Actions → latest APK build summary to copy your SHA-1 fingerprint, or use Email OTP for Dealer login.'
+              'Android Google Sign-In needs SHA-1 setup in Firebase Console for package com.ssg.blinds (solid-scheme-h4flp). Open GitHub Actions → latest APK build summary to copy your SHA-1 fingerprint.'
             );
             return;
           }
@@ -1347,6 +1166,26 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
         }
       }
 
+      // If not a direct firm owner, check if already linked via AMD Code + Authorized Mobile
+      if (!existingDealer) {
+        const linkedDealer = await fetchLinkedDealerProfile(uid).catch(() => null);
+        if (linkedDealer) {
+          savePendingStatusToken(null);
+          if (linkedDealer.accountStatus === 'approved') {
+            onDealerLogin(
+              idToken,
+              linkedDealer,
+              linkedDealer.phone,
+              email || linkedDealer.email
+            );
+            return;
+          }
+          setPendingDealer(linkedDealer);
+          setStep('pending');
+          return;
+        }
+      }
+
       const reconciledDealer = reconcileServerAndFirestoreDealer(
         existingDealer,
         serverRes?.dealer || null
@@ -1358,6 +1197,7 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
           await signOut(auth).catch(() => {});
           return;
         }
+        void syncDealerPhoneKeys(reconciledDealer);
         if (reconciledDealer.accountStatus === 'approved') {
           savePendingStatusToken(null);
           onDealerLogin(
@@ -1694,12 +1534,12 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
 
                   <div>
                     <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 mb-1">
-                      {entryMode === 'google' ? 'SSG Dealer Sign In' : 'SSG OTP Login'}
+                      {entryMode === 'google' ? 'Dealer / Customer Login' : 'Team Login (AMD + Mobile)'}
                     </h2>
                     <p className="text-xs sm:text-sm font-medium text-slate-600 leading-relaxed">
                       {entryMode === 'google'
-                        ? 'Instant verification with SSG Partner Google Sign-In. First-time buyers share their mobile number next.'
-                        : 'Enter your Email Address and 10-Digit Mobile Number to continue — both help us share rates & quick approval.'}
+                        ? 'Tap Google Login below — no OTP needed. First time here? Add your mobile number on the next screen.'
+                        : 'Enter your firm AMD Code and the mobile number added by your owner — no OTP needed.'}
                     </p>
                   </div>
 
@@ -1718,22 +1558,22 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Google Sign-In
+                      Google Login
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setEntryMode('otp');
+                        setEntryMode('amd_phone');
                         setAuthError('');
                         setInfoMessage('');
                       }}
                       className={`py-2 px-3 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                        entryMode === 'otp'
+                        entryMode === 'amd_phone'
                           ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Email / Mobile OTP
+                      AMD + Mobile
                     </button>
                   </div>
 
@@ -1775,179 +1615,166 @@ export function AuthGate({ onDealerLogin, onAdminLogin }: AuthGateProps) {
                             d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                           />
                         </svg>
-                        <span>{googleLoading ? 'Connecting to Google...' : 'Sign in with Google'}</span>
+                        <span>{googleLoading ? 'Signing in...' : 'Continue with Google'}</span>
                       </button>
                       <p className="text-[11px] text-center font-medium text-slate-500">
-                        Recommended: Fast wholesale login without waiting for OTP emails.
+                        Recommended — 1-tap login, free, no OTP wait.
                       </p>
                     </div>
-                  ) : otpSubStep === 'verify_otp' ? (
-                    <form onSubmit={handleVerifyOtp} className="space-y-4">
-                      {otpDeliveryMode === 'email' ? (
-                        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-start gap-2.5">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                          <span>
-                            6-digit OTP sent to <strong className="font-mono">{otpMaskedEmail}</strong>. Check your inbox or spam folder.
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-xs text-amber-950 space-y-2">
-                          <div className="font-bold flex items-center gap-1.5">
-                            <Mail className="w-4 h-4 text-amber-700 shrink-0" />
-                            <span>Email Server Not Connected Yet</span>
-                          </div>
-                          <p className="leading-relaxed">
-                            Live email delivery (Resend / SMTP) is not configured in Environment Secrets, so OTP cannot reach your Gmail inbox. Use this generated code for <strong className="font-mono">{otpMaskedEmail}</strong>, or switch to <strong>Google Sign-In</strong>:
-                          </p>
-                          {otpPreviewCode && (
-                            <div className="flex items-center justify-between gap-2 bg-white border border-amber-300 rounded-lg px-3 py-2">
-                              <span className="font-mono text-lg font-extrabold tracking-widest text-blue-700">
-                                {otpPreviewCode}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setOtpCodeInput(otpPreviewCode)}
-                                className="px-2.5 py-1 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-md cursor-pointer"
-                              >
-                                Fill Code
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-900 mb-1">
-                          Enter 6-Digit OTP *
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          required
-                          maxLength={6}
-                          value={otpCodeInput}
-                          onChange={(e) => setOtpCodeInput(e.target.value.replace(/\D/g, ''))}
-                          placeholder="6-digit OTP"
-                          className="w-full px-3.5 py-2.5 text-center text-lg font-mono font-extrabold tracking-[0.35em] bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm"
-                        />
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={otpBusy || otpCodeInput.length !== 6}
-                        className="w-full flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-all cursor-pointer shadow-md"
-                      >
-                        <KeyRound className="w-4 h-4 stroke-[2.5]" />
-                        <span>{otpBusy ? 'Verifying...' : 'Verify & Continue'}</span>
-                      </button>
-
-                      <div className="flex items-center justify-between text-xs font-semibold text-slate-600 pt-1">
-                        <button
-                          type="button"
-                          disabled={otpBusy}
-                          onClick={handleResendOtp}
-                          className="text-blue-700 hover:underline cursor-pointer"
-                        >
-                          Resend OTP
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOtpSubStep('identifier');
-                            setOtpPreviewCode('');
-                            setOtpCodeInput('');
-                            setAuthError('');
-                            setInfoMessage('');
-                          }}
-                          className="text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
-                        >
-                          Change Email / Mobile
-                        </button>
-                      </div>
-                    </form>
                   ) : (
-                    <form onSubmit={handleSendOtp} className="space-y-4">
-                      {otpSubStep === 'needs_email' ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setAuthError('');
+                        setInfoMessage('');
+                        const cleanCode = amdCodeInput.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+                        const cleanPhone = amdPhoneInput.replace(/\D/g, '').slice(-10);
+                        if (cleanCode.length < 2) {
+                          setAuthError('Please enter a valid Firm AMD Code (e.g. AMD001).');
+                          return;
+                        }
+                        if (cleanPhone.length !== 10) {
+                          setAuthError('Please enter a valid 10-digit Mobile Number.');
+                          return;
+                        }
+                        setAmdBusy(true);
+                        try {
+                          let activeUser = auth.currentUser;
+                          if (!activeUser) {
+                            const isNative = Capacitor.isNativePlatform() || window.location.protocol === 'capacitor:';
+                            if (isNative) {
+                              if (firebaseConfig.oAuthClientId) {
+                                await SocialLogin.initialize({
+                                  google: {
+                                    webClientId: firebaseConfig.oAuthClientId,
+                                    mode: 'online',
+                                  },
+                                });
+                              } else {
+                                throw new Error('Google OAuth Web Client ID is not configured.');
+                              }
+                              const nativeRes = await SocialLogin.login({
+                                provider: 'google',
+                                options: {
+                                  style: 'standard',
+                                  filterByAuthorizedAccounts: false,
+                                },
+                              });
+                              const nativeIdToken =
+                                nativeRes?.result && 'idToken' in nativeRes.result
+                                  ? String((nativeRes.result as { idToken?: string }).idToken || '')
+                                  : '';
+                              if (!nativeIdToken) {
+                                throw new Error('Google sign-in did not return a session token.');
+                              }
+                              const cred = GoogleAuthProvider.credential(nativeIdToken);
+                              const signedIn = await signInWithCredential(auth, cred);
+                              activeUser = signedIn.user;
+                            } else {
+                              try {
+                                const signedIn = await signInWithPopup(auth, googleProvider);
+                                activeUser = signedIn.user;
+                              } catch (popupErr: unknown) {
+                                const code =
+                                  typeof popupErr === 'object' && popupErr !== null && 'code' in popupErr
+                                    ? String((popupErr as { code?: string }).code || '')
+                                    : '';
+                                if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+                                  return;
+                                }
+                                if (
+                                  code === 'auth/popup-blocked' ||
+                                  code === 'auth/operation-not-supported-in-this-environment'
+                                ) {
+                                  await signInWithRedirect(auth, googleProvider);
+                                  return;
+                                }
+                                throw popupErr;
+                              }
+                            }
+                          }
+                          const idToken = await activeUser.getIdToken(true);
+                          const linkedDealer = await linkMemberByAmdAndPhone({
+                            amdCode: cleanCode,
+                            phone: cleanPhone,
+                          });
+                          savePendingStatusToken(null);
+                          if (linkedDealer.accountStatus === 'approved') {
+                            onDealerLogin(
+                              idToken,
+                              linkedDealer,
+                              cleanPhone,
+                              activeUser.email || linkedDealer.email
+                            );
+                            return;
+                          }
+                          setPendingDealer(linkedDealer);
+                          setStep('pending');
+                        } catch (err) {
+                          const friendly = formatFriendlyAuthError(
+                            err,
+                            'AMD Code and Mobile Number could not be verified. Please check both and try again.'
+                          );
+                          if (friendly) setAuthError(friendly);
+                        } finally {
+                          setAmdBusy(false);
+                        }
+                      }}
+                      className="space-y-4"
+                    >
+                      <div className="space-y-3">
                         <div>
                           <label className="block text-xs font-bold text-slate-900 mb-1">
-                            Your Email Address (for +91 {otpPhoneForEmailBind}) *
+                            Firm AMD Code *
                           </label>
                           <input
-                            type="email"
+                            type="text"
                             required
-                            maxLength={150}
-                            value={otpEmailForBind}
-                            onChange={(e) => setOtpEmailForBind(e.target.value)}
-                            placeholder="yourfirm@gmail.com"
-                            className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm"
+                            maxLength={40}
+                            value={amdCodeInput}
+                            onChange={(e) =>
+                              setAmdCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))
+                            }
+                            placeholder="e.g. AMD001"
+                            className="w-full px-3.5 py-2.5 text-sm font-mono font-extrabold tracking-wide bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm uppercase"
                           />
                         </div>
-                      ) : (
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-xs font-bold text-slate-900 mb-1">
-                              Email Address *
-                            </label>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-900 mb-1">
+                            Authorized 10-Digit Mobile Number *
+                          </label>
+                          <div className="flex items-center">
+                            <span className="px-3 py-2.5 text-sm font-mono font-bold text-slate-700 bg-slate-100 border-2 border-r-0 border-slate-300 rounded-l-xl">
+                              +91
+                            </span>
                             <input
-                              type="email"
+                              type="tel"
+                              inputMode="numeric"
                               required
-                              maxLength={150}
-                              value={otpEmailInput}
-                              onChange={(e) => setOtpEmailInput(e.target.value)}
-                              placeholder="e.g. yourfirm@gmail.com"
-                              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border-2 border-slate-300 rounded-xl focus:outline-none focus:border-blue-600 shadow-sm"
+                              maxLength={10}
+                              value={amdPhoneInput}
+                              onChange={(e) =>
+                                setAmdPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))
+                              }
+                              placeholder="98XXXXXXXX"
+                              className="w-full px-3.5 py-2.5 text-sm font-mono font-bold bg-white border-2 border-slate-300 rounded-r-xl focus:outline-none focus:border-blue-600 shadow-sm"
                             />
                           </div>
-                          <div>
-                            <label className="block text-xs font-bold text-slate-900 mb-1">
-                              10-Digit Mobile Number *
-                            </label>
-                            <div className="flex items-center">
-                              <span className="px-3 py-2.5 text-sm font-mono font-bold text-slate-700 bg-slate-100 border-2 border-r-0 border-slate-300 rounded-l-xl">
-                                +91
-                              </span>
-                              <input
-                                type="tel"
-                                inputMode="numeric"
-                                required
-                                maxLength={10}
-                                value={otpPhoneInput}
-                                onChange={(e) =>
-                                  setOtpPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))
-                                }
-                                placeholder="98XXXXXXXX"
-                                className="w-full px-3.5 py-2.5 text-sm font-mono font-bold bg-white border-2 border-slate-300 rounded-r-xl focus:outline-none focus:border-blue-600 shadow-sm"
-                              />
-                            </div>
-                          </div>
-                          <p className="text-[11px] text-slate-500 font-medium">
-                            Our SSG sales team uses your Email &amp; Mobile to assist you with wholesale pricing and quick account activation.
-                          </p>
                         </div>
-                      )}
+                        <p className="text-[11px] text-slate-600 font-medium leading-relaxed">
+                          When you tap below, choose your Google account once to enter this firm&apos;s account — no OTP required.
+                        </p>
+                      </div>
 
                       <button
                         type="submit"
-                        disabled={otpBusy}
+                        disabled={amdBusy}
                         className="w-full flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-all cursor-pointer shadow-md"
                       >
-                        <span>{otpBusy ? 'Sending OTP...' : 'Continue with OTP'}</span>
+                        <ShieldCheck className="w-4 h-4 stroke-[2.5]" />
+                        <span>{amdBusy ? 'Checking...' : 'Verify & Enter Portal'}</span>
                         <ArrowRight className="w-4 h-4 stroke-[2.5]" />
                       </button>
-
-                      {otpSubStep === 'needs_email' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOtpSubStep('identifier');
-                            setAuthError('');
-                            setInfoMessage('');
-                          }}
-                          className="w-full text-center text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
-                        >
-                          Use another Mobile or Email
-                        </button>
-                      )}
                     </form>
                   )}
 

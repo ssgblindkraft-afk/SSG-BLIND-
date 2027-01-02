@@ -586,11 +586,94 @@ service cloud.firestore {
       );
     }
 
-    // Dealers collection (PII isolated to owner, authorized email members, or Admin)
+    // Exact AMD+Phone non-PII lookup index (no listing allowed)
+    function isValidDealerPhoneKey(data) {
+      return data.keys().hasAll(['dealerUid', 'dealerCode', 'phone', 'accountStatus', 'updatedAt'])
+      && data.keys().hasOnly(['dealerUid', 'dealerCode', 'phone', 'accountStatus', 'updatedAt'])
+      && isValidId(data.dealerUid)
+      && isValidStr(data.dealerCode, 2, 40)
+      && isValidStr(data.phone, 10, 15)
+      && data.phone.matches('^[0-9]{10,15}$')
+      && data.accountStatus in ['approved', 'review', 'suspended']
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidDealerMemberLink(data) {
+      return data.keys().hasAll(['dealerUid', 'dealerCode', 'phone', 'verifiedKeyId', 'email', 'updatedAt'])
+      && data.keys().hasOnly(['dealerUid', 'dealerCode', 'phone', 'verifiedKeyId', 'email', 'updatedAt'])
+      && isValidId(data.dealerUid)
+      && isValidStr(data.dealerCode, 2, 40)
+      && isValidStr(data.phone, 10, 15)
+      && data.phone.matches('^[0-9]{10,15}$')
+      && isValidId(data.verifiedKeyId)
+      && isValidStr(data.email, 3, 150)
+      && data.updatedAt is timestamp;
+    }
+
+    function isLinkedFirmMember(targetDealerUid) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/dealerMemberLinks/$(request.auth.uid))
+        && get(/databases/$(database)/documents/dealerMemberLinks/$(request.auth.uid)).data.dealerUid == targetDealerUid
+        && exists(/databases/$(database)/documents/dealerPhoneKeys/$(get(/databases/$(database)/documents/dealerMemberLinks/$(request.auth.uid)).data.verifiedKeyId));
+    }
+
+    // Lookup index collection: AMD Code + Authorized Mobile (exact get only, no listing/scraping)
+    match /dealerPhoneKeys/{keyId} {
+      allow get: if isVerifiedUser() && isValidId(keyId);
+      allow list: if false;
+
+      allow create, update: if isVerifiedUser()
+        && isValidId(keyId)
+        && isValidDealerPhoneKey(incoming())
+        && keyId == incoming().dealerCode + '_' + incoming().phone
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().dealerUid == request.auth.uid ||
+          (
+            exists(/databases/$(database)/documents/dealers/$(incoming().dealerUid)) &&
+            isAuthorizedDealer(get(/databases/$(database)/documents/dealers/$(incoming().dealerUid)).data)
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(keyId) && (
+        isAdmin() ||
+        existing().dealerUid == request.auth.uid ||
+        (
+          exists(/databases/$(database)/documents/dealers/$(existing().dealerUid)) &&
+          isAuthorizedDealer(get(/databases/$(database)/documents/dealers/$(existing().dealerUid)).data)
+        )
+      );
+    }
+
+    // Verified team member links created after proving exact AMD Code + authorized Mobile Number
+    match /dealerMemberLinks/{memberUid} {
+      allow get: if isVerifiedUser() && isValidId(memberUid) && (isOwner(memberUid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create, update: if isVerifiedUser()
+        && isValidId(memberUid)
+        && isOwner(memberUid)
+        && isValidDealerMemberLink(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().verifiedKeyId == incoming().dealerCode + '_' + incoming().phone
+        && request.auth.token.email is string
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && exists(/databases/$(database)/documents/dealerPhoneKeys/$(incoming().verifiedKeyId))
+        && get(/databases/$(database)/documents/dealerPhoneKeys/$(incoming().verifiedKeyId)).data.dealerUid == incoming().dealerUid
+        && get(/databases/$(database)/documents/dealerPhoneKeys/$(incoming().verifiedKeyId)).data.dealerCode == incoming().dealerCode
+        && get(/databases/$(database)/documents/dealerPhoneKeys/$(incoming().verifiedKeyId)).data.phone == incoming().phone
+        && get(/databases/$(database)/documents/dealerPhoneKeys/$(incoming().verifiedKeyId)).data.accountStatus != 'suspended';
+
+      allow delete: if isVerifiedUser() && isValidId(memberUid) && (isOwner(memberUid) || isAdmin());
+    }
+
+    // Dealers collection (PII isolated to owner, authorized email members, linked AMD+Phone members, or Admin)
     match /dealers/{dealerId} {
       allow get: if isVerifiedUser() && isValidId(dealerId) && (
         isOwner(dealerId) ||
         isAdmin() ||
+        isLinkedFirmMember(dealerId) ||
         (resource != null && isAuthorizedDealer(resource.data))
       );
       allow list: if isAdmin();
@@ -671,8 +754,17 @@ service cloud.firestore {
 
     // Orders collection
     match /orders/{orderId} {
-      allow get: if isVerifiedUser() && isValidId(orderId) && (isAdmin() || existing().dealerId == request.auth.uid);
-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.dealerId == request.auth.uid);
+      allow get: if isVerifiedUser() && isValidId(orderId) && (
+        isAdmin() ||
+        existing().dealerId == request.auth.uid ||
+        isLinkedFirmMember(existing().dealerId)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.dealerId == request.auth.uid ||
+          isLinkedFirmMember(resource.data.dealerId)
+        )
+      );
 
       allow create: if isVerifiedUser()
         && isValidId(orderId)
@@ -682,7 +774,7 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
-            incoming().dealerId == request.auth.uid
+            (incoming().dealerId == request.auth.uid || isLinkedFirmMember(incoming().dealerId))
             && incoming().status == 'submitted'
             && incoming().paymentDeferred == true
             && incoming().dispatchCarrier == ''
@@ -690,9 +782,9 @@ service cloud.firestore {
             && incoming().crateCount == 0
             && (!('additionalDiscountPercent' in incoming()) || incoming().additionalDiscountPercent == 0)
             && !('manualCourierCharge' in incoming())
-            && exists(/databases/$(database)/documents/dealers/$(request.auth.uid))
-            && get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.accountStatus in ['approved', 'review']
-            && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.createdAt)
+            && exists(/databases/$(database)/documents/dealers/$(incoming().dealerId))
+            && get(/databases/$(database)/documents/dealers/$(incoming().dealerId)).data.accountStatus in ['approved', 'review']
+            && isPostResetTimestamp(get(/databases/$(database)/documents/dealers/$(incoming().dealerId)).data.createdAt)
           )
         );
 
@@ -753,10 +845,14 @@ service cloud.firestore {
       // Subcollection: Order line items (Master Gate + Atomicity)
       match /items/{itemId} {
         allow get: if isVerifiedUser() && isValidId(orderId) && isValidId(itemId) && (
-          get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid || isAdmin()
+          get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid ||
+          isLinkedFirmMember(get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId) ||
+          isAdmin()
         );
         allow list: if isVerifiedUser() && isValidId(orderId) && (
-          get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid || isAdmin()
+          get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid ||
+          isLinkedFirmMember(get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId) ||
+          isAdmin()
         );
 
         allow create: if isVerifiedUser()
@@ -768,8 +864,8 @@ service cloud.firestore {
           && (
             isAdmin() ||
             (
-              incoming().dealerId == request.auth.uid
-              && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid
+              (incoming().dealerId == request.auth.uid || isLinkedFirmMember(incoming().dealerId))
+              && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == incoming().dealerId
               && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status == 'submitted'
             )
           );
@@ -897,10 +993,13 @@ service cloud.firestore {
     match /orderAttachments/{orderId} {
       allow get: if isVerifiedUser() && isValidId(orderId) && (
         isAdmin() ||
-        (resource != null && existing().dealerId == request.auth.uid) ||
-        (exists(/databases/$(database)/documents/orders/$(orderId)) && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid)
+        (resource != null && (existing().dealerId == request.auth.uid || isLinkedFirmMember(existing().dealerId))) ||
+        (exists(/databases/$(database)/documents/orders/$(orderId)) && (
+          get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid ||
+          isLinkedFirmMember(get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId)
+        ))
       );
-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.dealerId == request.auth.uid);
+      allow list: if isAdmin() || (isVerifiedUser() && (resource.data.dealerId == request.auth.uid || isLinkedFirmMember(resource.data.dealerId)));
 
       allow create, update: if isVerifiedUser()
         && isValidId(orderId)
@@ -910,10 +1009,10 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
-            incoming().dealerId == request.auth.uid
+            (incoming().dealerId == request.auth.uid || isLinkedFirmMember(incoming().dealerId))
             && incoming().status == 'pending'
             && exists(/databases/$(database)/documents/orders/$(orderId))
-            && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == request.auth.uid
+            && get(/databases/$(database)/documents/orders/$(orderId)).data.dealerId == incoming().dealerId
           )
         );
 

@@ -1193,13 +1193,171 @@ export async function updateDealerSelfProfile(
     if (updates.authorizedEmails !== undefined) {
       payload.authorizedEmails = updates.authorizedEmails.slice(0, 25);
     }
+    const shouldSyncKeys =
+      updates.authorizedPhones !== undefined || updates.phone !== undefined;
+    let previousPhones: string[] = [];
+    if (shouldSyncKeys) {
+      const prevSnap = await getDoc(doc(db, 'dealers', uid)).catch(() => null);
+      if (prevSnap && prevSnap.exists()) {
+        const prevData = prevSnap.data();
+        const prevPrimary = normalizePhone10(
+          typeof prevData?.phone === 'string' ? prevData.phone : ''
+        );
+        if (prevPrimary) previousPhones.push(prevPrimary);
+        if (Array.isArray(prevData?.authorizedPhones)) {
+          for (const entry of prevData.authorizedPhones as Array<{ phone?: string }>) {
+            const p = normalizePhone10(entry?.phone);
+            if (p) previousPhones.push(p);
+          }
+        }
+      }
+    }
     await updateDoc(doc(db, 'dealers', uid), payload);
     const updated = await fetchDealerProfile(uid);
     if (!updated) throw new Error('Dealer account not found.');
+    if (shouldSyncKeys) {
+      await syncDealerPhoneKeys(updated, previousPhones);
+    }
     return updated;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
+}
+
+function normalizeDealerCodeKey(raw?: string | null): string {
+  return (raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
+
+function buildDealerPhoneKeyId(dealerCode: string, phone10: string): string {
+  return `${normalizeDealerCodeKey(dealerCode)}_${phone10}`;
+}
+
+export async function syncDealerPhoneKeys(
+  dealer: DealerAccount,
+  previousPhones?: string[]
+): Promise<void> {
+  if (!auth.currentUser) return;
+  const cleanCode = normalizeDealerCodeKey(dealer.dealerCode);
+  const safeUid = clampStr(dealer.uid, 128);
+  if (cleanCode.length < 2 || !safeUid) return;
+
+  const activePhones = new Set<string>();
+  const primaryPhone = normalizePhone10(dealer.phone);
+  if (primaryPhone) activePhones.add(primaryPhone);
+  for (const entry of dealer.authorizedPhones || []) {
+    const p = normalizePhone10(entry?.phone);
+    if (p) activePhones.add(p);
+  }
+
+  const tasks: Promise<unknown>[] = [];
+  for (const phone of activePhones) {
+    const keyId = buildDealerPhoneKeyId(cleanCode, phone);
+    tasks.push(
+      setDoc(doc(db, 'dealerPhoneKeys', keyId), {
+        dealerUid: safeUid,
+        dealerCode: cleanCode,
+        phone,
+        accountStatus:
+          dealer.accountStatus === 'approved' || dealer.accountStatus === 'suspended'
+            ? dealer.accountStatus
+            : 'review',
+        updatedAt: serverTimestamp(),
+      }).catch(() => null)
+    );
+  }
+
+  for (const oldPhone of previousPhones || []) {
+    const normOld = normalizePhone10(oldPhone);
+    if (normOld && !activePhones.has(normOld)) {
+      const oldKeyId = buildDealerPhoneKeyId(cleanCode, normOld);
+      tasks.push(deleteDoc(doc(db, 'dealerPhoneKeys', oldKeyId)).catch(() => null));
+    }
+  }
+
+  await Promise.allSettled(tasks);
+}
+
+export async function fetchLinkedDealerProfile(memberUid: string): Promise<DealerAccount | null> {
+  if (!auth.currentUser) return null;
+  try {
+    const linkSnap = await getDoc(doc(db, 'dealerMemberLinks', memberUid));
+    if (!linkSnap.exists()) return null;
+    const linkData = linkSnap.data();
+    const targetDealerUid = clampStr(linkData?.dealerUid, 128);
+    if (!targetDealerUid) return null;
+    const dealer = await fetchDealerProfile(targetDealerUid);
+    if (!dealer || dealer.accountStatus === 'suspended') return null;
+    return dealer;
+  } catch {
+    return null;
+  }
+}
+
+export async function linkMemberByAmdAndPhone(params: {
+  amdCode: string;
+  phone: string;
+}): Promise<DealerAccount> {
+  const curUser = auth.currentUser;
+  if (!curUser) {
+    throw new Error('Please sign in with Google first to link your account.');
+  }
+  const cleanCode = normalizeDealerCodeKey(params.amdCode);
+  const cleanPhone = normalizePhone10(params.phone);
+  if (cleanCode.length < 2) {
+    throw new Error('Please enter a valid AMD Dealer Code (e.g. AMD001).');
+  }
+  if (!cleanPhone) {
+    throw new Error('Please enter a valid 10-digit mobile number.');
+  }
+
+  const keyId = buildDealerPhoneKeyId(cleanCode, cleanPhone);
+  const keySnap = await getDoc(doc(db, 'dealerPhoneKeys', keyId)).catch((err) => {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '').toLowerCase()
+        : '';
+    if (code.includes('unavailable') || code.includes('offline')) {
+      throw new Error('Internet connection slow. Please try again in a moment.');
+    }
+    throw new Error(
+      `Could not check AMD Code "${cleanCode}" right now. Please try again or use Google Login.`
+    );
+  });
+
+  if (!keySnap || !keySnap.exists()) {
+    throw new Error(
+      `AMD Code "${cleanCode}" aur Mobile "+91 ${cleanPhone}" match nahi hua. Main firm owner se apna mobile number Authorized Team mein add karwayein.`
+    );
+  }
+
+  const keyData = keySnap.data();
+  const dealerUid = clampStr(keyData?.dealerUid, 128);
+  const accountStatus = String(keyData?.accountStatus || 'review');
+  if (!dealerUid) {
+    throw new Error('Firm record incomplete. Please contact SSG Admin.');
+  }
+  if (accountStatus === 'suspended') {
+    throw new Error('This firm account has been suspended by SSG Admin.');
+  }
+
+  const email = normalizeEmail(curUser.email) || `${curUser.uid}@member.ssg`;
+  await setDoc(doc(db, 'dealerMemberLinks', curUser.uid), {
+    dealerUid,
+    dealerCode: cleanCode,
+    phone: cleanPhone,
+    verifiedKeyId: keyId,
+    email: clampStr(email, 150),
+    updatedAt: serverTimestamp(),
+  });
+
+  const dealer = await fetchDealerProfile(dealerUid);
+  if (!dealer) {
+    throw new Error('Could not load firm details after linking. Please refresh and try again.');
+  }
+  if (dealer.accountStatus === 'suspended') {
+    throw new Error('This firm account has been suspended by SSG Admin.');
+  }
+  return dealer;
 }
 
 export async function fetchAllDealers(): Promise<DealerAccount[]> {
@@ -1430,6 +1588,9 @@ export async function adminUpdateDealer(
           }
         }
       }
+      if (firestoreUpdated) {
+        await syncDealerPhoneKeys(firestoreUpdated);
+      }
     } catch (err) {
       console.warn(`Firestore update skipped/failed for ${path}:`, err);
     }
@@ -1648,8 +1809,9 @@ export async function createOrderInFirestore(params: {
   requestedAdditionalDiscountNote?: string;
   hasAttachmentPhoto?: boolean;
 }): Promise<{ orderNumber: string; orderId: string; updatedDealer: DealerAccount }> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) throw new Error('Authentication session expired. Please sign in again.');
+  const authUid = auth.currentUser?.uid;
+  if (!authUid) throw new Error('Authentication session expired. Please sign in again.');
+  const uid = clampStr(params.dealer.uid, 128) || authUid;
   if (params.items.length === 0) throw new Error('Add at least one blind line item.');
   if (params.items.length > 300) {
     throw new Error('Maximum 300 line items per purchase order.');

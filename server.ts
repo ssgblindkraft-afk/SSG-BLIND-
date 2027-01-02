@@ -1236,6 +1236,9 @@ async function sendTransactionalEmail(params: {
         host: smtpHost,
         port: smtpPort,
         secure: smtpPort === 465,
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 10000,
         auth: {
           user: smtpUser,
           pass: smtpPass,
@@ -1251,6 +1254,16 @@ async function sendTransactionalEmail(params: {
       return { ok: true, deliveryMode: 'email' };
     } catch (err) {
       console.error('SMTP email error:', err);
+      const errCode =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (errCode === 'ETIMEDOUT' || errCode === 'ESOCKET' || errCode === 'ECONNECTION') {
+        return {
+          ok: false,
+          error: 'Mail server connection timed out (SMTP port may be blocked by host). Use Resend API or Google Sign-In.',
+        };
+      }
       return { ok: false, error: 'Failed to send email via SMTP settings.' };
     }
   }
@@ -1268,6 +1281,91 @@ function isEmailTransportConfigured(): boolean {
   const smtpUser = (process.env.SMTP_USER || '').trim();
   const smtpPass = (process.env.SMTP_PASS || '').trim();
   return resendKey.length > 5 || Boolean(smtpHost && smtpUser && smtpPass);
+}
+
+function isWhatsAppOtpConfigured(): boolean {
+  const token = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+  const phoneId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  return token.length > 10 && phoneId.length > 4;
+}
+
+async function sendWhatsAppOtp(
+  phone10: string,
+  otp: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const token = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+  const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  const templateName = (process.env.WHATSAPP_OTP_TEMPLATE || 'otp_login').trim();
+  const langCode = (process.env.WHATSAPP_OTP_LANG || 'en_US').trim();
+  const apiVersion = (process.env.WHATSAPP_API_VERSION || 'v21.0').trim();
+
+  if (!token || !phoneNumberId) {
+    return { ok: false, error: 'WhatsApp Cloud API is not configured.' };
+  }
+
+  const digits = phone10.replace(/\D/g, '').slice(-10);
+  if (digits.length !== 10) {
+    return { ok: false, error: 'Invalid 10-digit WhatsApp number.' };
+  }
+  const to = `91${digits}`;
+  const endpoint = `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(phoneNumberId)}/messages`;
+
+  const postTemplate = async (withCopyButton: boolean) => {
+    const components: Array<Record<string, unknown>> = [
+      {
+        type: 'body',
+        parameters: [{ type: 'text', text: otp }],
+      },
+    ];
+    if (withCopyButton) {
+      components.push({
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [{ type: 'text', text: otp }],
+      });
+    }
+    return fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'template',
+        template: {
+          name: templateName,
+          language: { code: langCode },
+          components,
+        },
+      }),
+    });
+  };
+
+  try {
+    let resp = await postTemplate(true);
+    let errText = '';
+    if (!resp.ok) {
+      errText = await resp.text().catch(() => '');
+      // Retry without button component if template only uses a body parameter
+      if (errText.includes('132000') || errText.includes('button') || errText.includes('parameter')) {
+        resp = await postTemplate(false);
+        if (!resp.ok) {
+          errText = await resp.text().catch(() => '');
+        }
+      }
+    }
+    if (!resp.ok) {
+      console.error('WhatsApp Cloud API OTP failed:', resp.status, errText);
+      return { ok: false, error: 'Failed to send OTP on WhatsApp.' };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error('WhatsApp Cloud API network error:', err);
+    return { ok: false, error: 'WhatsApp service is unreachable.' };
+  }
 }
 
 async function deliverEmailOtp(
@@ -1699,7 +1797,7 @@ async function createAndSendEmailOtp(
   email: string,
   meta?: { phone?: string; dealerUid?: string; fixedKey?: string }
 ): Promise<
-  | { ok: true; challengeId: string; deliveryMode: 'email' | 'preview'; previewOtp?: string }
+  | { ok: true; challengeId: string; deliveryMode: 'email' | 'whatsapp' | 'both' | 'preview'; previewOtp?: string }
   | { ok: false; error: string }
 > {
   const now = Date.now();
@@ -1710,7 +1808,7 @@ async function createAndSendEmailOtp(
   const lastSentAt = otpEmailCooldowns.get(cooldownKey) || 0;
   if (now - lastSentAt < OTP_RESEND_COOLDOWN_MS) {
     const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - lastSentAt)) / 1000);
-    return { ok: false, error: `Please wait ${waitSec}s before requesting another Email OTP.` };
+    return { ok: false, error: `Please wait ${waitSec}s before requesting another OTP.` };
   }
 
   const otp = String(crypto.randomInt(100000, 1000000));
@@ -1728,16 +1826,50 @@ async function createAndSendEmailOtp(
     attempts: 0,
   });
 
-  const delivery = await deliverEmailOtp(scope, email, otp);
-  if (!delivery.ok) {
-    otpChallenges.delete(challengeId);
-    return delivery;
+  const canSendWhatsApp = Boolean(meta?.phone && isWhatsAppOtpConfigured());
+  const canSendEmail = isEmailTransportConfigured();
+
+  const [waResult, emailResult] = await Promise.all([
+    canSendWhatsApp && meta?.phone
+      ? sendWhatsAppOtp(meta.phone, otp)
+      : Promise.resolve(null),
+    canSendEmail
+      ? deliverEmailOtp(scope, email, otp)
+      : Promise.resolve(null),
+  ]);
+
+  const waSent = Boolean(waResult && waResult.ok);
+  const emailSent = Boolean(emailResult && emailResult.ok && emailResult.deliveryMode === 'email');
+
+  if (waSent && emailSent) {
+    return { ok: true, challengeId, deliveryMode: 'both' };
   }
+  if (waSent) {
+    return { ok: true, challengeId, deliveryMode: 'whatsapp' };
+  }
+  if (emailSent) {
+    return { ok: true, challengeId, deliveryMode: 'email' };
+  }
+
+  // If at least one provider was configured and failed, surface the error
+  if (waResult && !waResult.ok && !emailResult) {
+    otpChallenges.delete(challengeId);
+    return waResult;
+  }
+  if (emailResult && !emailResult.ok && !waResult) {
+    otpChallenges.delete(challengeId);
+    return emailResult;
+  }
+  if (waResult && !waResult.ok && emailResult && !emailResult.ok) {
+    otpChallenges.delete(challengeId);
+    return waResult;
+  }
+
   return {
     ok: true,
     challengeId,
-    deliveryMode: delivery.deliveryMode,
-    ...(delivery.previewOtp ? { previewOtp: delivery.previewOtp } : {}),
+    deliveryMode: 'preview',
+    previewOtp: otp,
   };
 }
 
