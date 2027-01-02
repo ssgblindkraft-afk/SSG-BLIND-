@@ -1713,10 +1713,12 @@ export async function createOrderInFirestore(params: {
     );
 
     totalUnits += qty;
+    const safeWinWIn = Number.isFinite(item.widthInches) && item.widthInches > 0 ? item.widthInches : 48;
+    const safeWinHIn = Number.isFinite(item.heightInches) && item.heightInches >= 0 ? item.heightInches : 0;
     const sqFtPerUnit =
       Number.isFinite(item.areaSqFt) && item.areaSqFt > 0
         ? Math.max(12, item.areaSqFt)
-        : Math.max(12, (item.widthInches * item.heightInches) / 144);
+        : Math.max(12, (safeWinWIn * safeWinHIn) / 144);
     totalSqFtSum += sqFtPerUnit * qty;
     wholesaleTotal += lineTotal;
     totalWeightKg += wt.lineWeightKg;
@@ -1856,6 +1858,14 @@ export async function createOrderInFirestore(params: {
   const orderRef = doc(db, 'orders', orderId);
   const dealerRef = doc(db, 'dealers', uid);
 
+  const safeDealerGstSlab: GstSlab | undefined =
+    params.dealer.gstSlab === 'auto' ||
+    params.dealer.gstSlab === '5' ||
+    params.dealer.gstSlab === '9' ||
+    params.dealer.gstSlab === '18'
+      ? params.dealer.gstSlab
+      : undefined;
+
   const buildOrderDocPayload = (orderNumber: string) => ({
     orderNumber: clampStr(orderNumber, 40) || orderId,
     dealerId: uid,
@@ -1873,22 +1883,26 @@ export async function createOrderInFirestore(params: {
     paymentTerms: params.dealer.paymentTerms === 'Net-60' ? 'Net-60' : 'Prepaid',
     paymentDeferred: true,
     status: 'submitted',
-    itemCount: normalizedItems.length,
-    totalUnits,
-    totalSqFt,
+    itemCount: clampNum(normalizedItems.length, 1, 300, 1),
+    totalUnits: clampNum(Math.floor(totalUnits), 1, 50000, 1),
+    totalSqFt: clampNum(totalSqFt, 0, 1000000, 0),
     shadeSummary,
-    wholesaleTotal: Number(wholesaleTotal.toFixed(2)),
-    gst5Taxable: gstSummary.gst5Taxable,
-    gst5Amount: gstSummary.gst5Amount,
-    ...(gstSummary.gst9Taxable > 0 ? { gst9Taxable: gstSummary.gst9Taxable } : {}),
-    ...(gstSummary.gst9Amount > 0 ? { gst9Amount: gstSummary.gst9Amount } : {}),
-    gst18Taxable: gstSummary.gst18Taxable,
-    gst18Amount: gstSummary.gst18Amount,
-    gstTotal: gstSummary.gstTotal,
-    grandTotal: gstSummary.grandTotal,
-    totalWeightKg: roundedWeightKg,
-    chargeableWeightKg,
-    transportCharge,
+    wholesaleTotal: clampNum(Number(wholesaleTotal.toFixed(2)), 0, 100000000, 0),
+    gst5Taxable: clampNum(gstSummary.gst5Taxable, 0, 100000000, 0),
+    gst5Amount: clampNum(gstSummary.gst5Amount, 0, 100000000, 0),
+    ...(gstSummary.gst9Taxable > 0
+      ? { gst9Taxable: clampNum(gstSummary.gst9Taxable, 0, 100000000, 0) }
+      : {}),
+    ...(gstSummary.gst9Amount > 0
+      ? { gst9Amount: clampNum(gstSummary.gst9Amount, 0, 100000000, 0) }
+      : {}),
+    gst18Taxable: clampNum(gstSummary.gst18Taxable, 0, 100000000, 0),
+    gst18Amount: clampNum(gstSummary.gst18Amount, 0, 100000000, 0),
+    gstTotal: clampNum(gstSummary.gstTotal, 0, 100000000, 0),
+    grandTotal: clampNum(gstSummary.grandTotal, 0, 100000000, 0),
+    totalWeightKg: clampNum(roundedWeightKg, 0, 1000000, 0),
+    chargeableWeightKg: clampNum(chargeableWeightKg, 0, 1000000, 0),
+    transportCharge: clampNum(transportCharge, 0, 1000000, 0),
     summaryPreview,
     shippingAddress:
       clampStr(
@@ -1901,7 +1915,7 @@ export async function createOrderInFirestore(params: {
     trackingNumber: '',
     estimatedDispatchDate: '',
     crateCount: 0,
-    ...(params.dealer.gstSlab ? { gstSlab: params.dealer.gstSlab } : {}),
+    ...(safeDealerGstSlab ? { gstSlab: safeDealerGstSlab } : {}),
     ...(typeof params.requestedAdditionalDiscountPercent === 'number' &&
     params.requestedAdditionalDiscountPercent > 0
       ? {
@@ -1933,6 +1947,19 @@ export async function createOrderInFirestore(params: {
   });
 
   let assignedOrderNumber = '';
+
+  const commitOrderBatch = async () => {
+    const fallbackSerial =
+      5000 + (Math.floor(Date.now() / 1000) % 90000) + Math.floor(Math.random() * 9);
+    assignedOrderNumber = `SSG-${fyYear}/${String(fallbackSerial).padStart(5, '0')}`;
+    const batch = writeBatch(db);
+    batch.set(orderRef, buildOrderDocPayload(assignedOrderNumber));
+    for (const ni of normalizedItems) {
+      const itemRef = doc(db, 'orders', orderId, 'items', ni.itemId);
+      batch.set(itemRef, ni.payload);
+    }
+    await batch.commit();
+  };
 
   try {
     try {
@@ -1967,15 +1994,27 @@ export async function createOrderInFirestore(params: {
     } catch (txErr) {
       // If counter contention or counter rule failed, still commit the order + items atomically in Firestore
       console.warn('Order counter transaction failed; retrying via direct Firestore batch:', txErr);
-      const fallbackSerial = 5000 + (Math.floor(Date.now() / 1000) % 90000) + Math.floor(Math.random() * 9);
-      assignedOrderNumber = `SSG-${fyYear}/${String(fallbackSerial).padStart(5, '0')}`;
-      const batch = writeBatch(db);
-      batch.set(orderRef, buildOrderDocPayload(assignedOrderNumber));
-      for (const ni of normalizedItems) {
-        const itemRef = doc(db, 'orders', orderId, 'items', ni.itemId);
-        batch.set(itemRef, ni.payload);
+      try {
+        await commitOrderBatch();
+      } catch (batchErr) {
+        const errCode =
+          batchErr && typeof batchErr === 'object' && 'code' in batchErr
+            ? String((batchErr as { code?: unknown }).code || '').toLowerCase()
+            : '';
+        const errMsg = batchErr instanceof Error ? batchErr.message.toLowerCase() : '';
+        if (
+          auth.currentUser &&
+          (errCode.includes('permission-denied') ||
+            errCode.includes('unauthenticated') ||
+            errMsg.includes('missing or insufficient permissions'))
+        ) {
+          // Force-refresh Firebase ID token once and retry batch commit
+          await auth.currentUser.getIdToken(true).catch(() => null);
+          await commitOrderBatch();
+        } else {
+          throw batchErr;
+        }
       }
-      await batch.commit();
     }
 
     // Update dealer committed balance non-fatally so legacy/imperfect dealer docs never abort an order
@@ -2001,6 +2040,33 @@ export async function createOrderInFirestore(params: {
       updatedDealer: refreshedDealer,
     };
   } catch (err) {
+    const errCode =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '').toLowerCase()
+        : '';
+    const errMsg = err instanceof Error ? err.message.toLowerCase() : '';
+    if (
+      errCode.includes('permission-denied') ||
+      errMsg.includes('missing or insufficient permissions')
+    ) {
+      const dealerSnap = await getDoc(dealerRef).catch(() => null);
+      if (!dealerSnap || !dealerSnap.exists()) {
+        throw new Error(
+          'Your dealer profile was not found in the cloud database for this login account. Please sign in with your approved Google account or contact SSG Admin.'
+        );
+      }
+      const dData = dealerSnap.data();
+      if (dData?.accountStatus !== 'approved') {
+        throw new Error(
+          `Your account status is currently "${String(dData?.accountStatus || 'review')}". Only approved accounts can place orders.`
+        );
+      }
+      if (isPreResetTimestamp(dData?.createdAt)) {
+        throw new Error(
+          'Your account requires re-verification by SSG Admin before placing new orders. Please contact support.'
+        );
+      }
+    }
     handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
   }
 }
@@ -3130,14 +3196,15 @@ export async function dealerRespondToOrderQuote(
   const nextOrderStatus: OrderStatus = accept ? 'in_production' : order.status;
 
   let firestoreResult: OrderRecord | null = null;
+  let firestoreError: unknown = null;
   if (auth.currentUser) {
-    try {
+    const runQuoteUpdate = async () => {
       const snap = await getDoc(doc(db, 'orders', order.id));
       if (snap.exists()) {
         await updateDoc(doc(db, 'orders', order.id), {
           quoteStatus: nextQuoteStatus,
           quoteRespondedAt: nowIso,
-          status: nextOrderStatus,
+          ...(accept ? { status: nextOrderStatus } : {}),
           updatedAt: serverTimestamp(),
         });
         const updatedSnap = await getDoc(doc(db, 'orders', order.id));
@@ -3145,9 +3212,35 @@ export async function dealerRespondToOrderQuote(
           firestoreResult = mapOrderDoc(updatedSnap.id, updatedSnap.data());
         }
       }
+    };
+    try {
+      await auth.currentUser.getIdToken(false).catch(() => null);
+      await runQuoteUpdate();
     } catch (err) {
-      if (!token) {
-        handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+      const errCode =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '').toLowerCase()
+          : '';
+      const errMsg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (
+        errCode.includes('permission-denied') ||
+        errCode.includes('unauthenticated') ||
+        errMsg.includes('missing or insufficient permissions')
+      ) {
+        try {
+          await auth.currentUser.getIdToken(true).catch(() => null);
+          await runQuoteUpdate();
+        } catch (retryErr) {
+          firestoreError = retryErr;
+          if (!token) {
+            handleFirestoreError(retryErr, OperationType.UPDATE, `orders/${order.id}`);
+          }
+        }
+      } else {
+        firestoreError = err;
+        if (!token) {
+          handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+        }
       }
     }
   }
@@ -3164,7 +3257,23 @@ export async function dealerRespondToOrderQuote(
     );
     if (res?.order) serverResult = res.order;
   } catch (err) {
-    if (!firestoreResult) throw err instanceof Error ? err : new Error('Failed to update quotation response.');
+    if (!firestoreResult) {
+      const srvStatus =
+        err && typeof err === 'object' && 'status' in err
+          ? Number((err as { status?: unknown }).status)
+          : 0;
+      if ((srvStatus === 405 || srvStatus === 404) && firestoreError) {
+        const raw = firestoreError instanceof Error ? firestoreError.message : String(firestoreError);
+        const lower = raw.toLowerCase();
+        if (lower.includes('permission') || lower.includes('insufficient')) {
+          throw new Error(
+            'Unable to confirm quotation right now. Please refresh, sign in again, or contact SSG Admin.'
+          );
+        }
+        throw new Error(raw || 'Failed to update quotation response.');
+      }
+      throw err instanceof Error ? err : new Error('Failed to update quotation response.');
+    }
   }
 
   return firestoreResult || serverResult!;

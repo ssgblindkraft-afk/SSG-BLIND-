@@ -142,6 +142,12 @@ export function DraftPoDrawer({
     });
   }, [dealer.uid, poNumber, projectRef, requestedDeliveryDate, shippingAddress, notes]);
 
+  useEffect(() => {
+    if (open) {
+      setSubmitError('');
+    }
+  }, [open, step]);
+
   if (!open) return null;
 
   const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
@@ -312,6 +318,7 @@ export function DraftPoDrawer({
 
       if (auth.currentUser) {
         try {
+          await auth.currentUser.getIdToken(false).catch(() => null);
           const fsRes = await createOrderInFirestore({
             dealer,
             poNumber: poNumber.trim(),
@@ -331,13 +338,35 @@ export function DraftPoDrawer({
         } catch (fsErr) {
           console.error('Firestore order creation failed:', fsErr);
           const rawMsg = fsErr instanceof Error ? fsErr.message : String(fsErr);
-          // Only fall back to Express if user truly is not Firebase-verified; otherwise surface error so order is never silently lost
-          if (rawMsg.includes('permission-denied') || !token) {
+          let parsedMsg = rawMsg;
+          if (rawMsg.trim().startsWith('{')) {
+            try {
+              const parsed = JSON.parse(rawMsg) as { error?: string };
+              if (parsed?.error) parsedMsg = parsed.error;
+            } catch {
+              // keep rawMsg
+            }
+          }
+          const lower = parsedMsg.toLowerCase();
+          if (
+            lower.includes('permission-denied') ||
+            lower.includes('missing or insufficient permissions') ||
+            lower.includes('insufficient permissions')
+          ) {
             throw new Error(
-              'Order could not be saved permanently to cloud database. Please refresh, sign in again, or contact admin.'
+              'Order could not be saved permanently to cloud database. Please refresh, sign in again, or contact SSG Admin.'
             );
           }
-          throw fsErr;
+          if (
+            lower.includes('client is offline') ||
+            lower.includes('unavailable') ||
+            lower.includes('network')
+          ) {
+            throw new Error(
+              'Internet connection lost while confirming order. Please check your network and tap Confirm & Place Order again.'
+            );
+          }
+          throw new Error(parsedMsg || t.poSubmitGenericError);
         }
       }
 
@@ -352,29 +381,42 @@ export function DraftPoDrawer({
         }
         const idempotencyKey = submitIdempotencyRef.current.key;
 
-        const srvRes = await apiRequest<{ order: OrderRecord; dealer: DealerAccount }>(
-          '/api/dealer/orders',
-          token || null,
-          {
-            method: 'POST',
-            headers: { 'Idempotency-Key': idempotencyKey },
-            body: JSON.stringify({
-              idempotencyKey,
-              poNumber: poNumber.trim(),
-              projectRef: projectRef.trim(),
-              requestedDeliveryDate: requestedDeliveryDate.trim(),
-              shippingAddress: shippingAddress.trim(),
-              notes: notes.trim(),
-              items,
-              hasAttachmentPhoto: Boolean(effectivePendingPhoto),
-              ...(reqDiscPct !== undefined && reqDiscPct > 0 ? { requestedAdditionalDiscountPercent: reqDiscPct } : {}),
-              ...(reqDiscNote ? { requestedAdditionalDiscountNote: reqDiscNote } : {}),
-            }),
+        try {
+          const srvRes = await apiRequest<{ order: OrderRecord; dealer: DealerAccount }>(
+            '/api/dealer/orders',
+            token || null,
+            {
+              method: 'POST',
+              headers: { 'Idempotency-Key': idempotencyKey },
+              body: JSON.stringify({
+                idempotencyKey,
+                poNumber: poNumber.trim(),
+                projectRef: projectRef.trim(),
+                requestedDeliveryDate: requestedDeliveryDate.trim(),
+                shippingAddress: shippingAddress.trim(),
+                notes: notes.trim(),
+                items,
+                hasAttachmentPhoto: Boolean(effectivePendingPhoto),
+                ...(reqDiscPct !== undefined && reqDiscPct > 0 ? { requestedAdditionalDiscountPercent: reqDiscPct } : {}),
+                ...(reqDiscNote ? { requestedAdditionalDiscountNote: reqDiscNote } : {}),
+              }),
+            }
+          );
+          orderNumber = srvRes.order.orderNumber;
+          createdOrderId = srvRes.order.id;
+          updatedDealer = srvRes.dealer || dealer;
+        } catch (srvErr) {
+          const srvStatus =
+            srvErr && typeof srvErr === 'object' && 'status' in srvErr
+              ? Number((srvErr as { status?: unknown }).status)
+              : 0;
+          if (srvStatus === 405 || srvStatus === 404) {
+            throw new Error(
+              'Please sign in with Google once to confirm and save your order directly on this domain.'
+            );
           }
-        );
-        orderNumber = srvRes.order.orderNumber;
-        createdOrderId = srvRes.order.id;
-        updatedDealer = srvRes.dealer || dealer;
+          throw srvErr;
+        }
       }
 
       if (effectivePendingPhoto && createdOrderId) {
@@ -1046,16 +1088,22 @@ export function DraftPoDrawer({
                     {t.poNotApprovedWarning(dealer.accountStatus)}
                   </p>
                 )}
-                {submitError && (
-                  <p className="text-xs font-bold text-[#B91C1C]">{submitError}</p>
-                )}
               </form>
             </>
           )}
         </div>
 
         {items.length > 0 && (
-          <div className="px-4 sm:px-6 py-3 sm:py-4 pb-[calc(0.85rem+env(safe-area-inset-bottom,0px))] border-t-2 border-[#CBD5E1] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-3">
+          <div className="px-4 sm:px-6 py-3 sm:py-4 pb-[calc(0.85rem+env(safe-area-inset-bottom,0px))] border-t-2 border-[#CBD5E1] bg-[#F8FAFC] flex flex-col gap-2.5">
+            {submitError && (
+              <div
+                role="alert"
+                className="w-full rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs font-bold text-[#B91C1C]"
+              >
+                {submitError}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
               <span className="text-xs font-bold text-[#334155] block">
                 {t.gstGrandTotalInclLabel} ({items.length} / {totalUnits} {t.cfgUnitsWord(totalUnits)})
@@ -1117,6 +1165,7 @@ export function DraftPoDrawer({
                 Preview Proforma &amp; Confirm →
               </button>
             )}
+            </div>
           </div>
         )}
       </div>
