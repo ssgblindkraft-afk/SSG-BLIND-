@@ -1811,7 +1811,15 @@ export async function createOrderInFirestore(params: {
 }): Promise<{ orderNumber: string; orderId: string; updatedDealer: DealerAccount }> {
   const authUid = auth.currentUser?.uid;
   if (!authUid) throw new Error('Authentication session expired. Please sign in again.');
-  const uid = clampStr(params.dealer.uid, 128) || authUid;
+  let uid = clampStr(params.dealer.uid, 128) || authUid;
+  if (uid !== authUid) {
+    const linkSnap = await getDoc(doc(db, 'dealerMemberLinks', authUid)).catch(() => null);
+    const linkedDealerUid =
+      linkSnap && linkSnap.exists() ? clampStr(linkSnap.data()?.dealerUid, 128) : '';
+    if (!linkedDealerUid || linkedDealerUid !== uid) {
+      uid = authUid;
+    }
+  }
   if (params.items.length === 0) throw new Error('Add at least one blind line item.');
   if (params.items.length > 300) {
     throw new Error('Maximum 300 line items per purchase order.');
@@ -1834,7 +1842,8 @@ export async function createOrderInFirestore(params: {
   const seenLabels = new Set<string>();
 
   const normalizedItems = params.items.map((item) => {
-    const qty = Math.max(Math.max(1, item.calculatedMoq || 1), Math.floor(item.quantity || 1));
+    const safeMoq = Math.max(1, Math.floor(clampNum(item.calculatedMoq, 1, 100, 1)));
+    const qty = Math.floor(clampNum(Math.max(safeMoq, Math.floor(item.quantity || 1)), safeMoq, 10000, safeMoq));
     const unitWholesale = clampNum(item.unitWholesalePrice, 0, 1000000, 0);
     const lineTotal = Number((unitWholesale * qty).toFixed(2));
     const isStdProduct =
@@ -1929,8 +1938,8 @@ export async function createOrderInFirestore(params: {
             ? item.controlSide
             : 'Right',
         mechanismSide: item.mechanismSide === 'Left' ? 'Left' : 'Right',
-        calculatedMoq: clampNum(item.calculatedMoq, 1, 100, 1),
-        quantity: clampNum(qty, 1, 10000, 1),
+        calculatedMoq: safeMoq,
+        quantity: qty,
         rrpUnitPrice: clampNum(item.rrpUnitPrice ?? unitWholesale, 0, 1000000, 0),
         discountPercent: clampNum(item.discountPercent ?? dealerDiscount, 0, 90, 0),
         unitWholesalePrice: unitWholesale,
@@ -2171,8 +2180,22 @@ export async function createOrderInFirestore(params: {
             errCode.includes('unauthenticated') ||
             errMsg.includes('missing or insufficient permissions'))
         ) {
-          // Force-refresh Firebase ID token once and retry batch commit
+          // Force-refresh Firebase ID token and auto-claim missing dealer profile from invite if needed
           await auth.currentUser.getIdToken(true).catch(() => null);
+          if (uid === authUid && auth.currentUser.email) {
+            const existingProfileSnap = await getDoc(doc(db, 'dealers', authUid)).catch(() => null);
+            if (!existingProfileSnap || !existingProfileSnap.exists()) {
+              const invite = await fetchDealerInviteByEmail(auth.currentUser.email).catch(() => null);
+              if (invite) {
+                await claimDealerFromInvite(
+                  authUid,
+                  auth.currentUser.email,
+                  auth.currentUser.displayName || invite.companyName,
+                  invite
+                ).catch(() => null);
+              }
+            }
+          }
           await commitOrderBatch();
         } else {
           throw batchErr;

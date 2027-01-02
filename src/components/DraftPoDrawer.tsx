@@ -315,6 +315,7 @@ export function DraftPoDrawer({
       let orderNumber = '';
       let createdOrderId = '';
       let updatedDealer = dealer;
+      let lastFsError = '';
 
       if (auth.currentUser) {
         try {
@@ -349,15 +350,6 @@ export function DraftPoDrawer({
           }
           const lower = parsedMsg.toLowerCase();
           if (
-            lower.includes('permission-denied') ||
-            lower.includes('missing or insufficient permissions') ||
-            lower.includes('insufficient permissions')
-          ) {
-            throw new Error(
-              'Order could not be saved permanently to cloud database. Please refresh, sign in again, or contact SSG Admin.'
-            );
-          }
-          if (
             lower.includes('client is offline') ||
             lower.includes('unavailable') ||
             lower.includes('network')
@@ -366,7 +358,11 @@ export function DraftPoDrawer({
               'Internet connection lost while confirming order. Please check your network and tap Confirm & Place Order again.'
             );
           }
-          throw new Error(parsedMsg || t.poSubmitGenericError);
+          // Fall through to backend API backup below; remember Firestore error if backup also fails
+          if (!token) {
+            throw new Error(parsedMsg || t.poSubmitGenericError);
+          }
+          lastFsError = parsedMsg || t.poSubmitGenericError;
         }
       }
 
@@ -412,8 +408,12 @@ export function DraftPoDrawer({
               : 0;
           if (srvStatus === 405 || srvStatus === 404) {
             throw new Error(
-              'Please sign in with Google once to confirm and save your order directly on this domain.'
+              lastFsError ||
+                'Please sign in with Google once to confirm and save your order directly on this domain.'
             );
+          }
+          if (lastFsError) {
+            throw new Error(lastFsError);
           }
           throw srvErr;
         }
