@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import {
   AlertCircle,
   ArrowRight,
@@ -12,6 +12,7 @@ import {
   Edit3,
   FileSpreadsheet,
   Hexagon,
+  Image as ImageIcon,
   Layers,
   MapPin,
   Minus,
@@ -30,6 +31,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { apiRequest } from '../api';
+import { auth } from '../firebase';
 import {
   downloadCsvOrderTemplate,
   downloadDecoratedExcelTemplate,
@@ -294,11 +296,99 @@ export function QuickOrderSheet({
     rows: HandwrittenReviewRow[];
     summaryNote?: string;
   } | null>(null);
+  const [showScanPicker, setShowScanPicker] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [cameraError, setCameraError] = useState('');
 
   const hydratedUidRef = useRef<string | null>(dealerUid || null);
   const prevSavedUidRef = useRef<string>('');
   const prevResetSignalRef = useRef<number>(resetSignal);
   const lastScannedRowIdsRef = useRef<string[]>([]);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+
+  function stopLiveCamera() {
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+      cameraStreamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      stopLiveCamera();
+    };
+  }, []);
+
+  async function openLiveCamera() {
+    setShowScanPicker(false);
+    setCameraError('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    setCameraModalOpen(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      });
+      cameraStreamRef.current = stream;
+      window.setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => {});
+        }
+      }, 60);
+    } catch {
+      stopLiveCamera();
+      setCameraModalOpen(false);
+      // Automatically open native phone camera input if browser/iframe blocks getUserMedia
+      cameraInputRef.current?.click();
+    }
+  }
+
+  function handleCaptureFromLiveCamera() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setCameraError('Camera preview is still loading. Please wait a second and tap Capture.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setCameraError('Unable to capture frame.');
+      return;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          setCameraError('Failed to save captured photo.');
+          return;
+        }
+        const capturedFile = new File([blob], `order-sheet-${Date.now()}.jpg`, {
+          type: 'image/jpeg',
+        });
+        stopLiveCamera();
+        setCameraModalOpen(false);
+        void handleQuickPhotoSelect([capturedFile] as unknown as FileList);
+      },
+      'image/jpeg',
+      0.9
+    );
+  }
 
   useEffect(() => {
     if (!dealerUid) {
@@ -546,18 +636,47 @@ export function QuickOrderSheet({
     if (!files || files.length === 0) return;
     const file = files[0];
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const sheetName = wb.SheetNames[0];
-      if (!sheetName) {
-        setExcelNotice({ type: 'err', text: 'Uploaded spreadsheet has no sheets.' });
+      const lowerName = (file.name || '').toLowerCase();
+      let matrix: unknown[][] = [];
+
+      if (lowerName.endsWith('.csv')) {
+        const text = await file.text();
+        matrix = parseCsvMatrix(text);
+      } else if (lowerName.endsWith('.xls') && !lowerName.endsWith('.xlsx')) {
+        setExcelNotice({
+          type: 'err',
+          text: 'Old .xls format is not supported. Please open it in Excel and Save As .xlsx or .csv, then upload again.',
+        });
         return;
+      } else {
+        const buf = await file.arrayBuffer();
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(buf);
+        const ws = wb.worksheets[0];
+        if (!ws) {
+          setExcelNotice({ type: 'err', text: 'Uploaded spreadsheet has no sheets.' });
+          return;
+        }
+        ws.eachRow({ includeEmpty: false }, (row) => {
+          const vals = row.values as unknown[];
+          // ExcelJS row.values is 1-indexed
+          const cells = vals.slice(1).map((v) => {
+            if (v === null || v === undefined) return '';
+            if (typeof v === 'object') {
+              if ('result' in v) return (v as { result?: unknown }).result ?? '';
+              if ('richText' in v && Array.isArray((v as { richText?: Array<{ text: string }> }).richText)) {
+                return (v as { richText: Array<{ text: string }> }).richText
+                  .map((part) => part.text)
+                  .join('');
+              }
+              if ('text' in v) return String((v as { text?: unknown }).text ?? '');
+            }
+            return v;
+          });
+          matrix.push(cells);
+        });
       }
 
-      const matrix = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], {
-        header: 1,
-        defval: '',
-      });
       if (matrix.length === 0) {
         setExcelNotice({ type: 'err', text: 'No order rows found in the uploaded file.' });
         return;
@@ -738,6 +857,17 @@ export function QuickOrderSheet({
     setAiStatus(null);
     const resolvedName = fileName || scannedPhoto?.fileName || 'Order Sheet Photo';
     try {
+      let activeToken = token || null;
+      if (auth.currentUser) {
+        try {
+          const freshIdToken = await auth.currentUser.getIdToken();
+          if (freshIdToken && (!activeToken || activeToken.split('.').length === 3)) {
+            activeToken = freshIdToken;
+          }
+        } catch {
+          // Keep existing token
+        }
+      }
       const res = await apiRequest<{
         rows: Array<{
           shadeCode?: string;
@@ -754,7 +884,7 @@ export function QuickOrderSheet({
           rawNote?: string;
         }>;
         summaryNote?: string;
-      }>('/api/extract-handwritten-order', token || null, {
+      }>('/api/extract-handwritten-order', activeToken, {
         method: 'POST',
         body: JSON.stringify({ imageDataUrl }),
       });
@@ -984,8 +1114,8 @@ export function QuickOrderSheet({
     lastScannedRowIdsRef.current = [];
     try {
       const file = files[0];
-      const dataUrl = await compressImageFileToDataUrl(file, 1280, 0.84, 180000);
-      setScannedPhoto({ dataUrl, fileName: file.name });
+      const dataUrl = await compressImageFileToDataUrl(file, 1600, 0.86, 1200000);
+      setScannedPhoto({ dataUrl, fileName: file.name || `photo-${Date.now()}.jpg` });
       setPhotoBusy(false);
       await handleExtractFromPhoto(dataUrl, file.name);
     } catch (err) {
@@ -1887,8 +2017,11 @@ export function QuickOrderSheet({
               className="hidden"
             />
           </label>
-          <label
-            title="Printed SSG Excel sheet ya handwritten size list ka photo upload karein — AI automatically sizes detect karke table me fill kar dega"
+          <button
+            type="button"
+            disabled={photoBusy || aiExtracting}
+            onClick={() => setShowScanPicker(true)}
+            title="Camera se photo kheench kar ya Gallery se sheet upload karein — AI automatically sizes fill kar dega"
             className={`inline-flex items-center justify-center gap-1 h-8 px-2 sm:px-3 text-[11px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg cursor-pointer whitespace-nowrap ${
               photoBusy || aiExtracting ? 'opacity-60 pointer-events-none' : ''
             }`}
@@ -1906,16 +2039,28 @@ export function QuickOrderSheet({
                     ? 'Scan Another'
                     : 'Scan Size Photo'}
             </span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => {
-                void handleQuickPhotoSelect(e.target.files);
-                e.target.value = '';
-              }}
-              className="hidden"
-            />
-          </label>
+          </button>
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => {
+              void handleQuickPhotoSelect(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => {
+              void handleQuickPhotoSelect(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
         </div>
       </div>
 
@@ -3626,6 +3771,163 @@ export function QuickOrderSheet({
           </div>
         </div>
       )}
+
+      {/* Scan Source Picker Modal (Camera vs Gallery) */}
+      {showScanPicker && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowScanPicker(false)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-sm overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Scan Order Sheet Photo</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Take a clear photo with Camera or pick from Gallery
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowScanPicker(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 grid grid-cols-1 gap-2.5">
+              <button
+                type="button"
+                onClick={() => void openLiveCamera()}
+                className="flex items-center gap-3 w-full px-4 py-3.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm cursor-pointer transition shadow-sm"
+              >
+                <div className="h-9 w-9 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+                  <Camera className="w-5 h-5" />
+                </div>
+                <div className="text-left">
+                  <div>Open Camera (Take Photo)</div>
+                  <div className="text-[11px] font-normal text-blue-100">
+                    Click photo of printed Excel or handwritten list
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowScanPicker(false);
+                  galleryInputRef.current?.click();
+                }}
+                className="flex items-center gap-3 w-full px-4 py-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold text-sm cursor-pointer transition"
+              >
+                <div className="h-9 w-9 rounded-lg bg-white flex items-center justify-center shrink-0 shadow-sm">
+                  <ImageIcon className="w-5 h-5 text-slate-700" />
+                </div>
+                <div className="text-left">
+                  <div>Choose from Gallery</div>
+                  <div className="text-[11px] font-normal text-slate-500">
+                    Upload an already saved photo from phone/PC
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Live In-App Camera Capture Modal */}
+      {cameraModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black flex flex-col">
+          <div className="px-4 py-3 flex items-center justify-between text-white bg-black/80">
+            <span className="text-sm font-bold">Take Order Sheet Photo</span>
+            <button
+              type="button"
+              onClick={() => {
+                stopLiveCamera();
+                setCameraModalOpen(false);
+              }}
+              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex-1 relative flex items-center justify-center overflow-hidden bg-black">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="max-h-full max-w-full w-full h-full object-contain"
+            />
+            {cameraError && (
+              <div className="absolute bottom-4 left-4 right-4 bg-red-600 text-white text-xs font-semibold px-3 py-2 rounded-xl text-center">
+                {cameraError}
+              </div>
+            )}
+          </div>
+          <div className="px-5 py-5 bg-black/90 flex items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                stopLiveCamera();
+                setCameraModalOpen(false);
+                cameraInputRef.current?.click();
+              }}
+              className="px-4 py-2.5 rounded-xl bg-white/15 text-white text-xs font-bold cursor-pointer hover:bg-white/25"
+            >
+              Use Phone Camera
+            </button>
+            <button
+              type="button"
+              onClick={handleCaptureFromLiveCamera}
+              className="h-16 w-16 rounded-full bg-white border-4 border-slate-400 hover:scale-105 transition cursor-pointer flex items-center justify-center shadow-lg"
+              aria-label="Capture photo"
+            >
+              <span className="h-12 w-12 rounded-full bg-[#2563EB] flex items-center justify-center text-white">
+                <Camera className="w-6 h-6" />
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+function parseCsvMatrix(csvText: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  const clean = csvText.replace(/^\uFEFF/, '');
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && clean[i + 1] === '\n') i++;
+      row.push(cell);
+      if (row.some((c) => c.trim().length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim().length > 0)) rows.push(row);
+  return rows;
 }

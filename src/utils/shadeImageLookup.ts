@@ -120,17 +120,37 @@ export async function compressImageFileToDataUrl(
     throw new Error('Image processing requires browser environment');
   }
 
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Invalid image file'));
-      el.src = objectUrl;
-    });
+  let drawable: CanvasImageSource | null = null;
+  let bitmapToClose: ImageBitmap | null = null;
+  let objectUrl = '';
+  let srcW = 800;
+  let srcH = 800;
 
-    const srcW = img.naturalWidth || img.width || 800;
-    const srcH = img.naturalHeight || img.height || 800;
+  try {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        bitmapToClose = bitmap;
+        drawable = bitmap;
+        srcW = bitmap.width || 800;
+        srcH = bitmap.height || 800;
+      } catch {
+        // Fallback to HTMLImageElement below
+      }
+    }
+
+    if (!drawable) {
+      objectUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Invalid or unsupported image file. Please try JPEG or PNG.'));
+        el.src = objectUrl;
+      });
+      drawable = img;
+      srcW = img.naturalWidth || img.width || 800;
+      srcH = img.naturalHeight || img.height || 800;
+    }
 
     let currentMaxDim = maxDim;
     let currentQuality = quality;
@@ -150,7 +170,7 @@ export async function compressImageFileToDataUrl(
       }
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, dstW, dstH);
-      ctx.drawImage(img, 0, 0, dstW, dstH);
+      ctx.drawImage(drawable, 0, 0, dstW, dstH);
 
       // Try WebP first (smallest format for Cloud Firestore), fallback to JPEG if unsupported or larger
       const webpCandidate = canvas.toDataURL('image/webp', currentQuality);
@@ -172,6 +192,11 @@ export async function compressImageFileToDataUrl(
 
     return bestResult;
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    if (bitmapToClose) {
+      bitmapToClose.close();
+    }
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
   }
 }

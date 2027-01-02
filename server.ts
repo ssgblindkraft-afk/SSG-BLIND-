@@ -2143,6 +2143,46 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
   next();
 }
 
+async function requireSignedInUser(req: AuthedRequest, res: Response, next: NextFunction) {
+  const { session, viaCookie } = extractAuthSession(req);
+  if (session && session.role !== 'pending_dealer') {
+    if (viaCookie && !verifyCsrfOnCookieMutation(req)) {
+      res.status(403).json({ error: 'Cross-site request verification failed' });
+      return;
+    }
+    req.session = session;
+    next();
+    return;
+  }
+  if (firebaseProjectId) {
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ')) {
+      const bearerToken = authHeader.slice(7).trim();
+      if (bearerToken && bearerToken.split('.').length === 3) {
+        try {
+          const decoded = await verifyFirebaseIdToken(bearerToken, firebaseProjectId);
+          if (decoded.uid && decoded.email && decoded.email_verified) {
+            const normalized = normalizeEmail(decoded.email);
+            const store = loadStore();
+            const isAdmin = normalized ? isAdminEmailAllowed(normalized, store) : false;
+            req.session = {
+              role: isAdmin ? 'admin' : 'dealer',
+              uid: decoded.uid,
+              email: normalized || undefined,
+              exp: Date.now() + 3600000,
+            };
+            next();
+            return;
+          }
+        } catch {
+          // Fall through to 401
+        }
+      }
+    }
+  }
+  res.status(401).json({ error: 'Please sign in again to scan order sheet photos.' });
+}
+
 function requireOnboardingToken(req: AuthedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) {
@@ -4901,9 +4941,9 @@ async function startServer() {
     res.json({ order: serializeOrderSummary(order) });
   });
 
-  app.post('/api/extract-handwritten-order', requireAuth, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/extract-handwritten-order', requireSignedInUser, async (req: AuthedRequest, res: Response) => {
     const rawDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl.trim() : '';
-    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(rawDataUrl);
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp|heic|heif));base64,([\s\S]+)$/i.exec(rawDataUrl);
     if (!match) {
       res.status(400).json({ error: 'Please upload a valid JPEG, PNG, or WEBP photo.' });
       return;
@@ -4918,8 +4958,9 @@ async function startServer() {
       return;
     }
 
-    const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
-    const base64Data = match[2];
+    const rawMime = match[1].toLowerCase();
+    const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    const base64Data = match[2].replace(/\s+/g, '');
 
     try {
       const ai = new GoogleGenAI({
@@ -4927,13 +4968,21 @@ async function startServer() {
         httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
 
+      const systemInstruction = [
+        'The system must accept images from either live camera capture or gallery upload.',
+        'Provided an image of a window (with marked/annotated measurements or visible tape/ruler), a printed 11-column SSG Excel Order Sheet, or a handwritten measurement list, analyze the image to extract precise width and height dimensions (and any shade/order details present).',
+        'Output the result strictly in JSON format with keys "width" and "height" representing the numeric dimension values inside each row so the backend can auto-fill the order sheet.',
+        'Never invent or guess measurements if none are legible; use 0 for unreadable values and note that clearly in summaryNote.',
+      ].join(' ');
+
       const promptText = [
-        'You are reading a customer window blinds order sheet image for SSG Window Blinds.',
-        'ORIENTATION NOTE: The photo may be rotated 90°, 180° (upside down), or 270°. Mentally orient the sheet upright first so headers and handwritten rows read accurately from top to bottom and left to right.',
+        'You are reading a customer window or blinds order image (from live camera capture or gallery upload) for SSG Window Blinds.',
+        'ORIENTATION NOTE: The photo may be rotated 90°, 180° (upside down), or 270°. Mentally orient the image upright first so headers, window labels, and handwritten rows read accurately from top to bottom and left to right.',
         'The image may be EITHER:',
         '  A) A printed or hand-filled 11-column SSG Excel Order Sheet (columns: Shade Code, Width, Height, Unit (in/cm), Qty, Parts (1-4), Pelmet (Yes/No), Drive (Manual/Motorized), Side (Left/Right), Remote (none/single/dual/multi), Location / Room).',
         '  B) A handwritten notebook page or paper measurement list.',
-        'Extract EVERY actual customer blind row in top-to-bottom order as clean JSON so it can auto-fill the Quick Order Excel table.',
+        '  C) A photo of a window with width and height dimensions written/annotated on the image or shown via measuring tape.',
+        'Extract EVERY actual customer blind row in top-to-bottom order strictly as JSON with numeric "width" and "height" keys so it can auto-fill the Quick Order Excel table.',
         'Rules:',
         '- IMPORTANT FOR PRINTED EXCEL SHEETS: Skip instruction banners, column header rows, and pre-printed sample "(Example)" rows such as "Living Room (Example)" or "Master Bedroom (Example)" UNLESS the customer clearly wrote over them with new order items.',
         '- shadeCode: Shade code or fabric name (e.g. "101", "SSG-101", "8001", "Z-104", "Blackout", "Zebra", "Wooden", "Roman"). Leave "" if blank/unreadable.',
@@ -4948,7 +4997,7 @@ async function startServer() {
         '- remote: Only applicable when drive is "Motorized". One of "none", "single", "dual", or "multi" (match remote channel column or notes like "single ch", "dual", "multi ch", "1ch", "2ch", "5ch", "15ch"; default "single" for Motorized and "none" for Manual).',
         '- room: Location or room label if written (e.g. "Living Room", "Bedroom", "Kitchen", "Office"). Strip "(Example)" if present.',
         '- rawNote: Short summary of unclear text if helpful.',
-        '- summaryNote: One concise sentence summarizing what was detected (and note any unclear rows).',
+        '- summaryNote: One concise sentence summarizing what was detected (and note any unclear rows or missing dimensions).',
       ].join('\n');
 
       const candidateModels = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
@@ -4959,6 +5008,7 @@ async function startServer() {
         try {
           interaction = await ai.interactions.create({
             model: candidateModel,
+            system_instruction: systemInstruction,
             input: [
               {
                 type: 'image',
@@ -5002,6 +5052,9 @@ async function startServer() {
                 required: ['rows'],
               },
             },
+            generation_config: {
+              thinking_level: 'low',
+            },
             store: false,
           });
           if (interaction?.output_text) break;
@@ -5014,7 +5067,16 @@ async function startServer() {
         throw lastAiErr || new Error('No response generated by AI model.');
       }
 
-      const rawJsonText = interaction.output_text?.trim() || '{}';
+      let rawJsonText = (interaction.output_text || '{}').trim();
+      rawJsonText = rawJsonText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      const firstBrace = rawJsonText.indexOf('{');
+      const lastBrace = rawJsonText.lastIndexOf('}');
+      if (firstBrace >= 0 && lastBrace > firstBrace) {
+        rawJsonText = rawJsonText.slice(firstBrace, lastBrace + 1);
+      }
       const parsed = JSON.parse(rawJsonText) as {
         summaryNote?: string;
         rows?: Array<{

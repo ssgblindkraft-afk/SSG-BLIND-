@@ -1,8 +1,48 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { ALL_SHADE_INDEX } from './shadeResolver';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+const PDFJS_CDN_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+const PDFJS_WORKER_CDN_URL =
+  'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+
+interface PdfJsLike {
+  GlobalWorkerOptions: { workerSrc: string };
+  getDocument: (src: { data: Uint8Array }) => {
+    promise: Promise<{
+      numPages: number;
+      getPage: (n: number) => Promise<{
+        getViewport: (opts: { scale: number }) => { width: number; height: number };
+        render: (opts: {
+          canvasContext: CanvasRenderingContext2D;
+          viewport: { width: number; height: number };
+        }) => { promise: Promise<void> };
+        getTextContent: () => Promise<{ items: unknown[] }>;
+      }>;
+    }>;
+  };
+}
+
+let pdfjsLoaderPromise: Promise<PdfJsLike> | null = null;
+
+async function loadPdfJs(): Promise<PdfJsLike> {
+  if (!pdfjsLoaderPromise) {
+    pdfjsLoaderPromise = import(/* @vite-ignore */ PDFJS_CDN_URL)
+      .then((mod) => {
+        const lib = (mod?.default || mod) as PdfJsLike;
+        if (!lib?.getDocument) {
+          throw new Error('PDF reader failed to initialize.');
+        }
+        lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN_URL;
+        return lib;
+      })
+      .catch(() => {
+        pdfjsLoaderPromise = null;
+        throw new Error(
+          'Unable to load the PDF reader. Please check your internet connection and try again.'
+        );
+      });
+  }
+  return pdfjsLoaderPromise;
+}
 
 export interface DetectedPdfShade {
   code: string;
@@ -114,6 +154,7 @@ export async function extractPdfCataloguePages(
   file: File,
   onProgress?: (done: number, total: number) => void
 ): Promise<{ pages: ExtractedPdfPage[]; totalPdfPages: number }> {
+  const pdfjsLib = await loadPdfJs();
   const buf = await file.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buf) });
   const pdf = await loadingTask.promise;
@@ -141,7 +182,6 @@ export async function extractPdfCataloguePages(
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     await page.render({
-      canvas,
       canvasContext: ctx,
       viewport,
     }).promise;
